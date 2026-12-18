@@ -14,9 +14,11 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Ignore heavy model weights, binary caches, and cloned third-party corpora
-# while preserving lightweight experiment JSON/JSONL reports in data/
+# Ignore heavy third-party pretrained binaries (CLIP 577MB), embedding caches, and cloned corpora
+# while preserving all trained JEPA model weights (all < 95 MiB) and experiment JSON/JSONL reports
 data/*
+!data/*.pt
+!data/code_jepa_v*.npz
 !data/last_*.json
 !data/*_meta.json
 !data/*.meta.json

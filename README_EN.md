@@ -71,4 +71,4 @@ At the very beginning of the project, we briefly pursued a **wrong direction**: 
 - `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`) & `77/77` passing unit tests.
 - `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin (`4/4` tests passing).
 - `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, and `rtx4060_jepa_guard_server.py`.
-- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, and lightweight reproducible `last_*.json` logs (heavy `.pt`/`.npz`/`.bin` checkpoints and `.env` are excluded via `.gitignore`).
+- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `*.jsonl` logs, and **all 16 trained JEPA checkpoints** (`data/*.pt` & `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).

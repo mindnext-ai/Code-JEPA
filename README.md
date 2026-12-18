@@ -142,4 +142,4 @@ node --test packages\dsh-jepa-plugin\tests\plugin.test.ts
 .\.venv-torch\Scripts\python.exe scripts\rtx4060_jepa_guard_server.py
 ```
 
-> **说明**：为遵守 GitHub 单文件 `100 MB` 限制与密钥安全规范，仓库未提交 `.env`、`vendor/` 第三方基准环境及 `.pt` / `.npz` / `.bin` 大体积权重缓存；所有核心源码、评测脚本、实验日志（`data/last_*.json`）、PDF 研究报告及全部测试对比截图均已完整收录。
+> **说明**：仓库已包含全部 **16 份自研训练好的 JEPA 模型权重**（`data/*.pt` 与 `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。
