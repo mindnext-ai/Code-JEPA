@@ -1,17 +1,20 @@
 # Code-JEPA / Omni-JEPA / Spatial-Hunk True-JEPA 研究总库
+### Research Archive: From Sub-Flagship Reviewer & V1–V8 Harness to 100% Self-Supervised Spatial-Hunk True-JEPA V2
 
-> **硬件平台**：单张 **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB)** + Python 3.12 (`PyTorch 2.14.1+cu126`) + TypeScript (`Node 24`)  
-> **研究原则**：零隐藏测试泄漏、零标签捷径、训练集与 OOD 测试集严格 `0%` 仓库/任务/应用重叠；**所有成功、失败、证伪假设与阶段性盲区均如实记录并附原始 JSON 数据与实测截图。**
+**[中文完整版 (以下正文)](#一全-4-版本统一零泄漏同台实测总览终点快照) | [English Full Version (README_EN.md)](README_EN.md)**
+
+> **硬件平台 / Hardware**：单张 **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB)** + Python 3.12 (`PyTorch 2.14.1+cu126`) + TypeScript (`Node 24`)  
+> **研究原则 / Principles**：零隐藏测试泄漏、零标签捷径、训练集与 OOD 测试集严格 `0%` 重叠（Zero leakage, zero shortcuts, strict `0%` train/test overlap）；**所有成功、失败、证伪假设与阶段性盲区均如实记录（All wins, failures, refuted hypotheses, and blind spots reported honestly）。**
 
 ---
 
-## 一、全 4 版本统一零泄漏同台实测总览（终点快照）
+## 一、全 4 版本统一零泄漏同台实测总览 / 4-Version Zero-Leakage Benchmark
 
-为彻底回答 **“原版模型 vs 类 JEPA vs 100% 纯自监督全 JEPA V1 vs 架构升级后的全 JEPA V2 到底有多大差距”**，我们在 RTX 4060 上用**同一批训练集 0% 重叠 OOD 基准**进行了 4 版本同台对比（共 `18` 场 5-Way 候选决策 + `228` 条真实转换）：
+为彻底回答 **“原版模型 vs 类 JEPA vs 100% 纯自监督全 JEPA V1 vs 架构升级后的全 JEPA V2 到底有多大差距”**（*Vanilla vs JEPA-Like vs Full True-JEPA V1 vs Spatial-Hunk V2*），我们在 RTX 4060 上用**同一批训练集 0% 重叠 OOD 基准**进行了 4 版本同台对比（共 `18` 场 5-Way 候选决策 + `228` 条真实转换）：
 
-- **基准 A**：`15` 个严格未见真实 GitHub 开源前端项目（含 `gabrielecirulli/2048`、`StartBootstrap/clean-blog`、`50projects50days` 末 12 个未见应用；精确对齐同一批 `168` 条 OOD 转移 / `11` 场 5-Way 决策）
-- **基准 B**：`6` 个严格未见内联 `<style>` SaaS 仪表盘 SPA（`BioLab / AeroTrack / EnergyGrid / MedChart / RetailPOS / ShipRoute`；`60` 条 OOD 转移 / `6` 场 5-Way 决策）
-- **基准 C**：全新未见过 `29 KB` `DeepSeek-V4.1-Flash` 生成的 AI GPU 集群监控控制台 `5` 候选实时决策（含 `10,430 B` 全量 `<style>` 删空退化补丁 `C4_bug_strip_css`）
+- **基准 A (Benchmark A)**：`15` 个严格未见真实 GitHub 开源前端项目（`gabrielecirulli/2048`、`StartBootstrap/clean-blog`、`50projects50days` 末 12 个未见应用；精确对齐同一批 `168` 条 OOD 转移 / `11` 场 5-Way 决策）
+- **基准 B (Benchmark B)**：`6` 个严格未见内联 `<style>` SaaS 仪表盘 SPA（`BioLab / AeroTrack / EnergyGrid / MedChart / RetailPOS / ShipRoute`；`60` 条 OOD 转移 / `6` 场 5-Way 决策）
+- **基准 C (Benchmark C)**：全新未见过 `29 KB` `DeepSeek-V4.1-Flash` 生成的 AI GPU 集群监控控制台 `5` 候选实时决策（含 `10,430 B` 全量 `<style>` 删空退化补丁 `C4_bug_strip_css`）
 
 ![全 4 版本统一零泄漏对比基准](docs/three_arm_ablation/four_arm_unified_report_card.png)
 

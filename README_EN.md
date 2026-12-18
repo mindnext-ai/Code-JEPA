@@ -1,0 +1,74 @@
+# Code-JEPA / Omni-JEPA / Spatial-Hunk True-JEPA Research Archive
+
+**[中文主文档 (Chinese README)](README.md) | English Version**
+
+> **Hardware**: Single **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB)** · Python 3.12 (`PyTorch 2.14.1+cu126`) · TypeScript (`Node 24`)  
+> **Scientific Discipline**: Zero hidden-test leakage, zero commit-message/label shortcuts, strict `0%` repo/task/app overlap between train and OOD evaluation. **Every success, failure, refuted hypothesis, and blind spot is documented honestly alongside raw JSON logs and screenshots.**
+
+---
+
+## 1. Unified 4-Version Zero-Leakage Benchmark (Final Snapshot)
+
+To rigorously measure **Vanilla vs JEPA-Like vs 100% Self-Supervised True-JEPA V1 vs Spatial-Hunk True-JEPA V2**, we ran a single controlled comparison on RTX 4060 across **3 strictly unseen OOD benchmarks** (`18` 5-way candidate decisions + `228` real transitions, `0%` overlap with training):
+
+- **Benchmark A**: `15` strictly unseen open-source GitHub frontend apps (`gabrielecirulli/2048`, `StartBootstrap/clean-blog`, last `12` unseen `50projects50days` apps; exact `168` matched OOD transitions / `11` 5-way decisions).
+- **Benchmark B**: `6` strictly unseen inline-`<style>` SaaS dashboard SPAs (`BioLab / AeroTrack / EnergyGrid / MedChart / RetailPOS / ShipRoute`; `60` OOD transitions / `6` 5-way decisions).
+- **Benchmark C**: Brand-new unseen `29 KB` `DeepSeek-V4.1-Flash` AI GPU Cluster Monitoring Console (`5` candidates, including `C4_bug_strip_css` — a `10,430 B` full inline `<style>` deletion that broke V1).
+
+![4-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/four_arm_unified_report_card.png)
+
+| Version | Mechanism / Supervision | 18-Task Unseen 5-Way Win Rate | Mean OOD AUC (A+B) | Next-Frame Cosine | Real Browser Renders | 29 KB Console 5-Cand Latency |
+|---|---|---:|---:|---:|---:|---:|
+| **Arm 1 · Vanilla** | No world model, blind pick | `~3.6/18` (`20.0%`) | `0.2509` | — | `0` | `0.0 ms` (cannot rank diffs) |
+| **Arm 2 · JEPA-Like (Edge+Critic)** | Real headless Edge render + supervised `VisualUIQualityHead` | `14/18` (`77.8%`) | Head `0.8595` / Oracle `0.8850` | Oracle `1.000` | **`233`** | `8,821.5 ms` (picked `C1`, PASS) |
+| **Arm 3 · Full True-JEPA V1** | 100% self-supervised (`17.0M`, `1×512` + `1800`-char clip) | `17/18` (`94.4%`) | `0.8894` | `0.8362` | **`0`** | `60.0 ms` (picked `C4`, **FAIL**) |
+| **Arm 4 · Full True-JEPA V2** | 100% self-supervised (`10.89M`, `7×7` spatial + zero-truncation `12-Hunk`) | **`18/18` (`100.0%`)** | **`0.9508`** | **`0.8940`** | **`0`** | **`98.4 ms`** (picked `C1`, **`89.6×` faster**) |
+
+- Raw summary: [four_arm_unified_summary.json](docs/three_arm_ablation/four_arm_unified_summary.json) | Repro script: [eval_4arm_unified_benchmark.py](scripts/eval_4arm_unified_benchmark.py)
+
+---
+
+## 2. Complete Research Chronicle (Phase 0 Wrong Turn → V1–V8 → True-JEPA V2)
+
+### Phase 0: Earliest Wrong Turn & Immediate Course Correction
+At the very beginning of the project, we briefly pursued a **wrong direction**: using a **sub-flagship external LLM as the world-model reviewer** (asking a natural-language LLM to review another LLM's patches in token space).
+- **Why it failed conceptually**: Autoregressive text review has no latent state encoder, shares the coder's blind spots, and incurs high API latency/cost—violating JEPA's core principle of fast abstract-space prediction.
+- **Immediate pivot**: Following the external review ([Code-JEPA-V8-方案与评审报告.pdf](docs/Code-JEPA-V8-方案与评审报告.pdf), [code-jepa-v8pp-final-plan.md](docs/code-jepa-v8pp-final-plan.md)), we immediately halted LLM-as-judge and pivoted to **L1 deterministic structural encoding + counterfactual execution probes**, **L2/L3 trainable latent predictors on RTX 4060 (EMA + FP32 `SIGReg`)**, and finally **100% pure self-supervised `Spatial-Hunk True-JEPA V2`**. Later, Run 5 (`Flash + Qwen4-Max` text Critic) empirically confirmed this decision: even cutting tokens by `35.2%`, text advice alone could not raise pass rate on the 4 hardest tasks (`0/5`).
+
+### Phase 1: Harness Evolution (V1–V8''-Final, 17+ Evaluation Rounds)
+
+| Version | Benchmarks & Rounds | Raw Results | Key Discovery / Turning Point | Logs |
+|---|---|---|---|---|
+| **V1–V2** | Local 3-task / Live 2-task / Hard 2-task (3 rounds); Frontier R1 (5 repos, 10 runs); Frontier-Ultra R1 (5 hard repos, 10 runs) | Local `3/3` (`7 -> 2–5` steps, **`1.95×` faster**); Frontier R1 `ReAct 4/5` vs **`JEPA V2 5/5`**; Ultra R1 `JEPA V2` Public `4/5`, Hidden **`3/5 (60%)`** (`18/25`) | **Discovered "Public Mirage"**: models stop early once public tests pass while silently breaking hidden invariants. | [v2](data/last_v2_benchmark.json) · [r1](data/last_frontier_r1_baseline.json) · [ultra_r1](data/last_frontier_ultra_r1_baseline.json) |
+| **V3** | Frontier-Ultra 5 hard repos (1 round) | Public **`5/5`**, Hidden **`4/5 (80%)`**, hidden assertions `18/25 ->` **`24/25 (96%)`** | **H-JEPA hierarchical milestones + Step-0 counterfactual probes** eliminated most Public Mirages. | [ultra_v3](data/last_frontier_ultra_v3.json) |
+| **V4** | 10-repo offline 5-Fold CV (`285` transitions / `898` paired forks, 3 ablations) | Without `SIGReg`: `EffRank = 7.20–8.04 / 32`; with `SIGReg`: **`20.24 / 32`**; Pair Acc **`74.16%`** (`<0.5ms`); **Top-25% pre-pruning saved `75.44%` sandbox compute at `10/10` pass retention** | `SIGReg` prevented representation collapse, but inter-repo variance masked transition direction (`Fold 4 = 0.359`). | [v4_ablations](data/last_v4_ablations.json) · [Report](docs/code-jepa-v4-experiments.md) |
+| **V5** | Offline 5-Fold (`373` transitions); Ultra 5 repos + targeted check; **TB 4.1 Docker Runs 1–3** (`7` + `5`×2) | Offline Hid-AUROC `0.6024 -> 0.6780`, **saved `80.16%` compute**; Ultra **`4/5 (96%)`** in **`1733.1s (-27.9%)`** (`reactive` hit `5/5`); TB 4.1: Run 1 (`0/7`) -> Run 2 (`0/5`) -> Run 3 (`tools + SpecProbe + docker commit`): **`1/5 (20.0%)`** (`embedding` PASS, `cargo 32/40`) | **`Delta-SIGReg` + RMSNorm Delta Critic** fixed Fold-4 Simpson's paradox; TB 4.1 exposed single-step static AST ceiling (`ast_flip`) and `1800s` timeout limits. | [v5_ablations](data/last_v5_ablations.json) · [ultra_v5](data/last_frontier_ultra_v5.json) · [tb_run3](data/last_terminal_bench_v41_fast5_v2.json) |
+| **V6** | Offline 32/36 semantic AST-Diff; Ultra 5 repos; **TB 4.1 Run 4** (5 tasks) | Offline `AllPair Acc = 0.6709` (highest), AUROC slightly below `V5-Core`; Ultra `3/5 (23/25)`; TB 4.1 Run 4: repeatable **`1/5 (20.0%)`** (`data-anonymization` `-25.4%` tokens) | Static operator polarity counts cannot replace dynamic execution; frequent `52k` compaction (`163`×) broke KV cache (`13.77M` tokens). | [v6_ablations](data/last_v6_ablations.json) · [ultra_v6](data/last_frontier_ultra_v6.json) · [tb_run4](data/last_terminal_bench_v41_fast5_v3.json) |
+| **V7** | **TB 4.1 Run 5** (`Flash` Actor + `Qwen4-Max` text Critic, 5 tasks) | Total tokens cut **`-35.2%`** (`13.77M -> 8.92M`, `Qwen4-Max` only `78k / 0.87%`); `cargo` peaked at **`37/40`**, rerun `0/5` (1 late TLS EOF) | **Refuted Hypothesis**: strong text-only Critic advice cannot bypass a weaker Actor's coding ceiling on complex multi-file invariants. | [tb_run5](data/last_terminal_bench_v41_fast5_v4_hybrid.json) · [TB4.1](docs/terminal-bench-v41-report.md) |
+| **V8 / V8''-Final** | Stage 1 equal-budget `B0` vs `B1` (`5` tasks each); Stage 2 `Group C` (`2`) & `D/E` (`4`); **12-task frozen blind test** (`673` live steps) | `B0` vs `B1`: both **`1/5 (20.0%)`** (`V8-L1` `-3.7%` tokens); `Group C` `0/2`, `D/E` `0/4`; **12-task blind: `1/12 (8.33%)`** (`mvcc-lsm-compaction` PASS, live `P2 StepAUC = 0.7487`) | Mapped the exact ceiling of L1 orchestration on a single Flash model—motivating full transition to **RTX 4060 Neural World Models (Phases 2–4)**. | [b0](data/last_stage1_b0_v5.json) · [b1](data/last_stage1_b1_v8l1.json) · [heldout12](data/last_heldout12_v8_final.json) |
+
+### Phase 2: RTX 4060 Neural World Models (`Code-JEPA V1 -> V2.1 -> V3 -> Omni V4` & `Terminal-JEPA P2`)
+- **Sprint 1A / 1B** (`23.14M` `UniXcoder-768`, `27,395` commits): Unseen Go+TS **AUC `0.9171`**, **PairAcc `90.61%`**, zero-shot unseen Rust (`serde`) **PairAcc `87.85%`** ($r_{\text{eff}}=33.0$).
+- **Sprint 2A / 2B** (`9.33M` `BGE-384` `P2`, `2,719` TB 4.1 steps across 17 tasks): 5-Fold GroupKFold **`StepAUC = 0.8164`** (`+34.9%` over rules `0.4677`, **`5.68×` Recall@10%**), winning **7/7 Leave-One-DOMAIN-Out** splits.
+- **Sprint 3 → 4 → 5** (Sandbox & 1-Token Operator-Flip Breakthrough): Sprint 3 hit `10/10` sandbox Top-1 (`0.8981` AUC) while honestly exposing a **`0/5` blind spot on same-line 1-token operator flips**; Sprint 4 (`Hunk-V2.1`) raised Go+TS 1-Token accuracy to `71.51%` (`3/5` sandbox); Sprint 5 (`Code-JEPA V3`, unfreezing top 3 `UniXcoder` layers) reached **`80.50%` Go+TS** and **`89.65%` zero-shot Rust (`AUC 0.9667`)**.
+- **Omni-Code V4 (`4.47M` 5-Head)** across `37,141` commits (`7,761` OOD): **Mean OOD AUC `0.8947`**, `12/12 (100%)` PR blind audit. Full report: [code-jepa-rtx4060-empirical-report.md](docs/code-jepa-rtx4060-empirical-report.md) · [PDF](docs/Code-JEPA-RTX4060-终版实证研究报告.pdf).
+
+### Phase 3: Omni-JEPA Visual World Model (Zero-Domain-Leak Showdowns)
+- **Pelican on a Bicycle (3-Way Fair Zero-Leak SVG Showdown)**: `0.741` Vanilla vs `0.749` Blind Harness vs **`0.819` Omni Visual-JEPA**.
+  ![Pelican 3-Way](docs/pelican_demo/pelican_omni_3way_compare.png)
+- **1280×800 SaaS Risk Dashboard**: Vanilla (`0.504`, silent blank charts) vs **`Omni-JEPA` (`0.869`)**.
+  ![Dashboard Compare](docs/omni_showdown/dashboard_compare_side_by_side.png)
+
+### Phase 4: True-JEPA V1 → Spatial-Hunk True-JEPA V2 (100% Pure Self-Supervised)
+- **True-JEPA V1** (`17.0M`, `1×512`, `0` risk labels, `0` browser renders): Achieved `0.8435` Bug AUC & `11/11` MPC on 15 unseen GitHub apps, and `StepAUC = 0.8103` via frozen linear probe on 17 terminal tasks—but **failed on `C4_bug_strip_css`** (`arm1_vanilla.html`, 29 KB SPA) because `diff[:1800]` / `320` tokens truncated inline `<style>` deletion.
+  ![3-Arm Ablation](docs/three_arm_ablation/three_arm_unified_report_card.png)
+- **Spatial-Hunk True-JEPA V2** (`10.89M`, `50×768` `[CLS]+7×7` spatial patches + `12-Hunk` zero-truncation Cross-Attention + 50/50 topology fusion + full-patch FP32 `SIGReg` keeping $r_{\text{eff}}=9.09$, recovering from `4.55`): Boosted unseen GitHub Bug AUC from **`0.8435 -> 0.9630`** (`+0.1195`, beating even the real-browser Critic!) and caught `C4`'s spatial shock (`7×7` peak `18.193` vs `C1 6.105`) in `98.4 ms` with **0 browser renders**.
+  ![V1 vs V2 Revenge](docs/three_arm_ablation/v1_vs_v2_revenge_card.png)
+
+---
+
+## 3. Repository Structure & Reproduction
+- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`) & `77/77` passing unit tests.
+- `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin (`4/4` tests passing).
+- `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, and `rtx4060_jepa_guard_server.py`.
+- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, and lightweight reproducible `last_*.json` logs (heavy `.pt`/`.npz`/`.bin` checkpoints and `.env` are excluded via `.gitignore`).
