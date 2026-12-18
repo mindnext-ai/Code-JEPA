@@ -15,8 +15,10 @@ dist/
 Thumbs.db
 
 # Ignore heavy model weights, binary caches, and cloned third-party corpora
-# while preserving lightweight experiment JSON reports in data/
+# while preserving lightweight experiment JSON/JSONL reports in data/
 data/*
 !data/last_*.json
 !data/*_meta.json
+!data/*.meta.json
 !data/terminal_bench_*.json
+!data/*.jsonl
