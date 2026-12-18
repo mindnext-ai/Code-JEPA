@@ -27,6 +27,23 @@
 
 - 原始数据：[four_arm_unified_summary.json](docs/three_arm_ablation/four_arm_unified_summary.json) | 复现脚本：[eval_4arm_unified_benchmark.py](scripts/eval_4arm_unified_benchmark.py)
 
+### 1.2 增量扩展：全 5 版本统一零泄漏评测（保留上方 4 版本记录，新增 Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
+
+在完全保留上述 4 版本单步评测结果的基础上，新增 **基准 D（严格未见多步闭环 Rollout：`443` 条 GitHub `H=2` + `72` 条 SaaS `H=3` + `109` 场 `H=2` 序列规划）**，将 5 个版本统一拉齐对比：
+
+![全 5 版本统一零泄漏对比基准](docs/three_arm_ablation/five_arm_unified_report_card.png)
+
+| 版本 | 18 场单步 5-Way | 均值 OOD AUC (A+B) | 29 KB 控制台耗时 | GH `k=2` 闭环 Cos / AUC | SaaS `k=3` 闭环 Cos / R@3 | `H=2` 规划 (109 场) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · 原版模型（Vanilla）** | `~3.6/18` (`20.0%`) | `0.2509` | `0.0 ms`（盲选） | — | — | 无（盲选） |
+| **Arm 2 · 类 JEPA（Edge+Critic）** | `14/18` (`77.8%`) | H `0.8595` / O `0.8850` | `8,821.5 ms`（`233` 次渲染） | 需重渲染 | 需重渲染 | 需多倍渲染 |
+| **Arm 3 · 全 JEPA V1（1×512+截断）** | `17/18` (`94.4%`) | `0.8894` | `60.0 ms`（`C4` 误判） | `0.7783` / —（45 条） | — | — |
+| **Arm 4 · 全 JEPA V2（7×7+12Hunk）** | **`18/18` (`100.0%`)** | **`0.9508`**（单步最强） | **`98.4 ms`**（快 **`89.6×`**） | `0.7803` / `0.8541` | `0.8830` / `73.61%` | `109/109`（1步贪心 `93/109`） |
+| **Arm 5 · 全 JEPA V2.5（Rollout+MPC）** | **`18/18` (`100.0%`)** | **`0.9465`**（GH R@1 `12.5%` / SaaS Cos `0.9585`） | **`113.2 ms`**（快 **`77.9×`**，0 渲染） | **`0.8012` / `0.9586`**（**`+0.1045`**） | **`0.9304` / `91.67%`**（**`+18.06%`**） | **`109/109` (`100.0%`)**（`9.32 ms/场`） |
+
+- 原始数据：[five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | 复现脚本：[eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
+- 客观分工：**V2** 保持单步 GitHub OOD AUC 最高（`0.9630`）；**V2.5** 以极小的单步 AUC 波动（`0.9542`，18/18 仍满贯）换来多步闭环预测质变与 `H=2` Beam-Search MPC 规划能力。
+
 ---
 
 ## 二、研究演进全历程（从早期弯路到 Spatial-Hunk True-JEPA V2）

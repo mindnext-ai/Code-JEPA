@@ -26,6 +26,22 @@ To rigorously measure **Vanilla vs JEPA-Like vs 100% Self-Supervised True-JEPA V
 
 - Raw summary: [four_arm_unified_summary.json](docs/three_arm_ablation/four_arm_unified_summary.json) | Repro script: [eval_4arm_unified_benchmark.py](scripts/eval_4arm_unified_benchmark.py)
 
+### 1.2 Additive Extension: Unified 5-Version Zero-Leakage Benchmark (4-Version Results Retained Above)
+
+Keeping all 4-version single-step results intact above, we add **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `H=2` sequences + `72` unseen SaaS `H=3` sequences + `109` `H=2` planning tasks):
+
+![5-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/five_arm_unified_report_card.png)
+
+| Version | 18-Task 5-Way | Mean OOD AUC (A+B) | 29 KB Console Latency | GH `k=2` Cos / AUC | SaaS `k=3` Cos / R@3 | `H=2` Planning (109 Tasks) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · Vanilla** | `~3.6/18` (`20.0%`) | `0.2509` | `0.0 ms` (blind) | — | — | None (blind) |
+| **Arm 2 · JEPA-Like** | `14/18` (`77.8%`) | H `0.8595` / O `0.8850` | `8,821.5 ms` (`233` renders) | Requires render | Requires render | Multi-render cost |
+| **Arm 3 · True-JEPA V1** | `17/18` (`94.4%`) | `0.8894` | `60.0 ms` (`C4` FAIL) | `0.7783` / — (45 seqs) | — | — |
+| **Arm 4 · True-JEPA V2** | **`18/18` (`100.0%`)** | **`0.9508`** (1-step best) | **`98.4 ms`** (**`89.6×`** faster) | `0.7803` / `0.8541` | `0.8830` / `73.61%` | `109/109` (Greedy `93/109`) |
+| **Arm 5 · True-JEPA V2.5** | **`18/18` (`100.0%`)** | **`0.9465`** (GH R@1 `12.5%` / SaaS Cos `0.9585`) | **`113.2 ms`** (**`77.9×`** faster, 0 renders) | **`0.8012` / `0.9586`** (**`+0.1045`**) | **`0.9304` / `91.67%`** (**`+18.06%`**) | **`109/109` (`100.0%`)** (`9.32 ms/plan`) |
+
+- Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
+
 ---
 
 ## 2. Complete Research Chronicle (Phase 0 Wrong Turn → V1–V8 → True-JEPA V2)
