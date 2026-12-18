@@ -1,0 +1,706 @@
+"""Unified RTX 4060 JEPA World Model + Dual-Expert Patch Guard HTTP Server.
+
+Drop-in GPU-accelerated replacement for `python -m jepa_world_model.server` running inside
+`.venv-torch/Scripts/python.exe` (default `http://127.0.0.1:8765`).
+
+Serves ALL standard `dsh-jepa-plugin` endpoints (`/health`, `/models`, `/memory`, `/encode`,
+`/inspect`, `/predict`, `/plan-fork`, `/shadow-eval`, `/calibrate`) PLUS GPU-accelerated neural
+code & terminal gating:
+  1. `V1 (23.1M UniXcoder)` + `V3 (23.8M E2E Unfrozen UniXcoder)` Dual-Expert Patch Guard:
+       - Automatically scores diffs/patches inside `POST /predict` (`write`/`apply_patch`)
+       - Exposes `POST /guard-diff` for ~25 ms `git pre-commit` hooks & multi-candidate patch ranking
+  2. `P2 (9.3M BGE-384)` Terminal Action Risk Predictor:
+       - Automatically scores shell commands inside `POST /predict` (`shell`/`exec`) in ~10 ms
+       - Flags high-risk commands before execution (`Rec@20% = 71.6%`, `3.58x` lift on 17 TB tasks)
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "packages" / "world-model" / "src"
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+for _p in (str(SRC_DIR), str(SCRIPTS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from jepa_patch_guard import CodeJEPAPatchGuard  # noqa: E402
+from jepa_world_model.config import WorldModelConfig  # noqa: E402
+from jepa_world_model.engine import JEPAWorldModelEngine  # noqa: E402
+from jepa_world_model.terminal_features import (  # noqa: E402
+    TERMINAL_ACTION_DIM,
+    TERMINAL_STATE_DIM,
+    _EpisodeFeatureTracker,
+    build_action_text,
+)
+from jepa_world_model.torch_terminal_jepa import TerminalProjectStateJEPA  # noqa: E402
+from train_code_world_model import FrozenCodeEncoder  # noqa: E402
+
+
+def _extract_diff_from_raw_action(raw_action: dict[str, Any]) -> str:
+    """Extract unified diff text from `dsh-jepa-plugin` write/apply_patch/edit_file tool args."""
+    args = raw_action.get("raw_arguments") if isinstance(raw_action.get("raw_arguments"), dict) else {}
+    for key in ("diff", "patch", "input"):
+        val = args.get(key)
+        if isinstance(val, str) and ("@@" in val or "\n+" in val or "\n-" in val):
+            return val
+    old_s = args.get("old_str") or args.get("Target") or args.get("TargetContent") or ""
+    new_s = args.get("new_str") or args.get("Replacement") or args.get("ReplacementContent") or ""
+    if isinstance(old_s, str) and isinstance(new_s, str) and (old_s or new_s) and old_s != new_s:
+        files = raw_action.get("target_files") or []
+        fname = str(files[0]) if files else str(args.get("path") or args.get("Path") or "patch.py")
+        return "".join(
+            difflib.unified_diff(
+                old_s.splitlines(keepends=True),
+                new_s.splitlines(keepends=True),
+                fromfile=f"a/{fname}",
+                tofile=f"b/{fname}",
+                n=1,
+            )
+        )
+    return ""
+
+
+class RTX4060GuardBundle:
+    """Thread-safe holder for RTX 4060 Patch Guard (V1+V3) + Terminal Action Guard (P2)."""
+
+    def __init__(
+        self,
+        *,
+        v1_ckpt: Path,
+        v2_ckpt: Path | None,
+        v3_ckpt: Path | None,
+        v4_ckpt: Path | None = REPO_ROOT / "data" / "omni_code_jepa_v4_5head.pt",
+        visual_ckpt: Path | None = REPO_ROOT / "data" / "visual_ui_jepa_clip_head.pt",
+        p2_ckpt: Path | None = None,
+        patch_block_threshold: float = 0.72,
+        patch_ask_threshold: float = 0.55,
+        shell_ask_threshold: float = 0.82,
+    ) -> None:
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.patch_block_threshold = patch_block_threshold
+        self.patch_ask_threshold = patch_ask_threshold
+        self.shell_ask_threshold = shell_ask_threshold
+        self._lock = threading.Lock()
+        self.started_at = time.time()
+        self.patch_scores = 0
+        self.shell_scores = 0
+        self.visual_scores = 0
+        self.imaginations = 0
+        self._visual_ckpt = visual_ckpt
+        self._true_visual_jepa_ckpt = REPO_ROOT / "data" / "true_code_to_visual_jepa.pt"
+        self._spatial_true_jepa_v2_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v2.pt"
+        self.visual_guard: Any = None
+        self.true_visual_jepa: Any = None
+        self.spatial_true_jepa_v2: Any = None
+        self._fallback_code_encoder: FrozenCodeEncoder | None = None
+
+        print(f"[RTX4060-OmniGuard] Initializing on {self.device} ...", flush=True)
+        self.patch_guard: CodeJEPAPatchGuard | None = None
+        if v1_ckpt.exists():
+            self.patch_guard = CodeJEPAPatchGuard(
+                ckpt_path=v1_ckpt,
+                hunk_ckpt_path=v2_ckpt if (v2_ckpt and v2_ckpt.exists()) else None,
+                e2e_v3_ckpt_path=v3_ckpt if (v3_ckpt and v3_ckpt.exists()) else None,
+                omni_v4_ckpt_path=v4_ckpt if (v4_ckpt and v4_ckpt.exists()) else None,
+                encoder_name="microsoft/unixcoder-base",
+            )
+            tags = ["V1"]
+            if self.patch_guard.e2e_v3_model is not None:
+                tags.append("V3(E2E)")
+            elif self.patch_guard.hunk_model is not None:
+                tags.append("V2.1(Hunk)")
+            if self.patch_guard.omni_v4_model is not None:
+                tags.append("V4(5-Head)")
+            print(f"[RTX4060-OmniGuard] Code Patch Guard READY ({'+'.join(tags)})", flush=True)
+
+        self.p2_model: TerminalProjectStateJEPA | None = None
+        self.p2_encoder: FrozenCodeEncoder | None = None
+        self._session_trackers: dict[str, tuple[_EpisodeFeatureTracker, np.ndarray, str]] = {}
+        if p2_ckpt is not None and p2_ckpt.exists():
+            self.p2_encoder = FrozenCodeEncoder("BAAI/bge-small-en-v1.5", device=self.device, max_length=256)
+            pm, _ = TerminalProjectStateJEPA.load_checkpoint(p2_ckpt, map_location=self.device)
+            self.p2_model = pm.to(self.device).eval()
+            print("[RTX4060-OmniGuard] Terminal Action Guard READY (P2 BGE-384 9.3M)", flush=True)
+
+    def _ensure_visual_guard(self) -> Any:
+        if self.visual_guard is None:
+            from jepa_world_model.visual_ui_jepa import VisualUIJEPAPredictor
+
+            self.visual_guard = VisualUIJEPAPredictor(
+                quality_ckpt=self._visual_ckpt if (self._visual_ckpt and self._visual_ckpt.exists()) else None,
+                device=self.device,
+            )
+        return self.visual_guard
+
+    def _ensure_true_visual_jepa(self) -> Any:
+        if self.true_visual_jepa is None:
+            from jepa_world_model.true_jepa import TrueLatentJEPA
+
+            if not self._true_visual_jepa_ckpt.exists():
+                raise FileNotFoundError(f"True Code-to-Visual JEPA checkpoint missing: {self._true_visual_jepa_ckpt}")
+            tm, _ = TrueLatentJEPA.load_checkpoint(self._true_visual_jepa_ckpt, map_location=self.device)
+            self.true_visual_jepa = tm.to(self.device).eval()
+        return self.true_visual_jepa
+
+    def _ensure_spatial_true_jepa_v2(self) -> Any:
+        if self.spatial_true_jepa_v2 is None:
+            from jepa_world_model.spatial_true_jepa import SpatialHunkTrueJEPAV2
+
+            if not self._spatial_true_jepa_v2_ckpt.exists():
+                raise FileNotFoundError(f"Spatial-Hunk True-JEPA V2 checkpoint missing: {self._spatial_true_jepa_v2_ckpt}")
+            tm, _ = SpatialHunkTrueJEPAV2.load_checkpoint(self._spatial_true_jepa_v2_ckpt, map_location=self.device)
+            self.spatial_true_jepa_v2 = tm.to(self.device).eval()
+        return self.spatial_true_jepa_v2
+
+    def _ensure_code_encoder(self) -> FrozenCodeEncoder:
+        if self.patch_guard is not None:
+            return self.patch_guard.encoder
+        if self._fallback_code_encoder is None:
+            self._fallback_code_encoder = FrozenCodeEncoder("microsoft/unixcoder-base", device=self.device, max_length=320)
+        return self._fallback_code_encoder
+
+    @torch.no_grad()
+    def imagine_visual_diff(
+        self,
+        *,
+        current_image_path: str,
+        diff_text: str,
+        goal_prompt: str = "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table",
+        defect_prompt: str = "broken blank empty dashboard box, clipped cut off page, or raw unstyled plain white HTML wireframe",
+    ) -> dict[str, Any]:
+        """Zero-browser pure latent visual imagination (prefers Spatial-Hunk True-JEPA V2, falls back to V1)."""
+        from PIL import Image
+
+        t0 = time.time()
+        with self._lock:
+            vg = self._ensure_visual_guard()
+            code_enc = self._ensure_code_encoder()
+            pos_v = vg.encode_texts([goal_prompt])[0]
+            neg_v = vg.encode_texts([defect_prompt])[0]
+
+            if self._spatial_true_jepa_v2_ckpt.exists():
+                from jepa_world_model.spatial_true_jepa import (
+                    encode_clip_spatial_and_global,
+                    extract_zero_truncation_diff_topology,
+                    split_diff_into_multi_hunks,
+                )
+
+                v2 = self._ensure_spatial_true_jepa_v2()
+                with Image.open(current_image_path) as im:
+                    p0, s0 = encode_clip_spatial_and_global(
+                        vg.clip,
+                        vg.processor,
+                        [im.convert("RGB")],
+                        device=self.device,
+                        batch_size=1,
+                    )
+                max_h = int(v2.cfg.max_hunks)
+                hs = split_diff_into_multi_hunks(diff_text, max_hunks=max_h, chunk_chars=700)
+                topo = extract_zero_truncation_diff_topology(diff_text)
+                h_arr = np.zeros((1, max_h, int(v2.cfg.hunk_dim)), dtype=np.float32)
+                h_msk = np.zeros((1, max_h), dtype=bool)
+                if hs:
+                    he = code_enc.encode_texts(hs, batch_size=max_h).astype(np.float32)
+                    h_arr[0, : len(hs)] = he
+                    h_msk[0, : len(hs)] = True
+                im_out = v2.imagine_next(
+                    torch.tensor(p0, dtype=torch.float32, device=self.device),
+                    torch.tensor(s0, dtype=torch.float32, device=self.device),
+                    torch.tensor(h_arr, dtype=torch.float32, device=self.device),
+                    torch.tensor(h_msk, dtype=torch.bool, device=self.device),
+                    torch.tensor(topo[None, :], dtype=torch.float32, device=self.device),
+                )
+                s_hat = im_out["s_hat_global"].cpu().numpy()[0]
+                grid = im_out["patch_delta_7x7"].cpu().numpy()[0]
+                pos_sim = float(np.dot(s_hat, pos_v))
+                neg_sim = float(np.dot(s_hat, neg_v))
+                cur_pos = float(np.dot(s0[0], pos_v))
+                cur_neg = float(np.dot(s0[0], neg_v))
+                energy_after = neg_sim - pos_sim
+                energy_before = cur_neg - cur_pos
+                energy_delta = energy_after - energy_before
+                self.imaginations += 1
+                return {
+                    "mode": "zero_browser_true_jepa_imagination",
+                    "model_version": "v2_spatial_hunk",
+                    "predicted_energy": round(energy_after, 4),
+                    "energy_delta": round(energy_delta, 4),
+                    "predicted_goal_cosine": round(pos_sim, 4),
+                    "predicted_defect_cosine": round(neg_sim, 4),
+                    "latent_delta_norm": round(float(im_out["delta_norm"][0].item()), 4),
+                    "patch_delta_peak": round(float(grid.max()), 4),
+                    "patch_delta_mean": round(float(grid.mean()), 4),
+                    "hunks_used": len(hs),
+                    "needs_browser_verify": abs(energy_delta) < 0.012,
+                    "verdict": "IMAGINED_DEGRADATION" if energy_delta > 0.015 else "IMAGINED_OK",
+                    "latency_ms": round((time.time() - t0) * 1000.0, 2),
+                }
+
+            tm = self._ensure_true_visual_jepa()
+            with Image.open(current_image_path) as im:
+                s0 = vg.encode_images([im])  # (1, 512)
+            a0 = code_enc.encode_texts([diff_text[:1800]], batch_size=1).astype(np.float32)  # (1, 768)
+            im_out = tm.imagine_next(
+                torch.tensor(s0, dtype=torch.float32, device=self.device),
+                torch.tensor(a0, dtype=torch.float32, device=self.device),
+            )
+            s_hat = im_out["s_hat"].cpu().numpy()[0]  # (512,)
+            pos_sim = float(np.dot(s_hat, pos_v))
+            neg_sim = float(np.dot(s_hat, neg_v))
+            cur_pos = float(np.dot(s0[0], pos_v))
+            cur_neg = float(np.dot(s0[0], neg_v))
+            energy_after = neg_sim - pos_sim
+            energy_before = cur_neg - cur_pos
+            energy_delta = energy_after - energy_before
+            self.imaginations += 1
+        return {
+            "mode": "zero_browser_true_jepa_imagination",
+            "model_version": "v1_global",
+            "predicted_energy": round(energy_after, 4),
+            "energy_delta": round(energy_delta, 4),
+            "predicted_goal_cosine": round(pos_sim, 4),
+            "predicted_defect_cosine": round(neg_sim, 4),
+            "latent_delta_norm": round(float(im_out["delta_norm"][0].item()), 4),
+            "needs_browser_verify": abs(energy_delta) < 0.012,
+            "verdict": "IMAGINED_DEGRADATION" if energy_delta > 0.015 else "IMAGINED_OK",
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
+
+    def score_visual_artifact(
+        self,
+        *,
+        markup: str = "",
+        image_path: str = "",
+        prompt: str = "",
+        width: int = 800,
+        height: int = 600,
+    ) -> dict[str, Any]:
+        from PIL import Image
+
+        with self._lock:
+            vg = self._ensure_visual_guard()
+            if image_path and Path(image_path).exists():
+                with Image.open(image_path) as im:
+                    res = vg.score_image(im, prompt_text=prompt)
+            elif markup.strip():
+                res = vg.score_markup(markup, prompt_text=prompt, width=width, height=height)
+            else:
+                raise ValueError("Provide either 'markup' (SVG/HTML) or existing 'image_path'")
+            self.visual_scores += 1
+            return res
+
+    def score_patch_diff(self, diff_text: str, name: str = "diff") -> dict[str, Any] | None:
+        if self.patch_guard is None or not diff_text.strip():
+            return None
+        with self._lock:
+            res = self.patch_guard.score_diff(diff_text, name=name)
+            self.patch_scores += 1
+            return res
+
+    def rank_patch_diffs(self, patches: list[tuple[str, str]]) -> list[dict[str, Any]]:
+        if self.patch_guard is None or not patches:
+            return []
+        with self._lock:
+            ranked = self.patch_guard.rank_patches(patches)
+            self.patch_scores += len(ranked)
+            return ranked
+
+    @torch.no_grad()
+    def score_shell_action(self, session_id: str, tool_name: str, command: str) -> dict[str, Any] | None:
+        if self.p2_model is None or self.p2_encoder is None or not command.strip():
+            return None
+        t0 = time.time()
+        with self._lock:
+            if session_id not in self._session_trackers:
+                tr = _EpisodeFeatureTracker()
+                self._session_trackers[session_id] = (tr, tr.initial_state(), "[INIT] terminal session")
+            tr, s_num, s_txt = self._session_trackers[session_id]
+            row = {"category": "Software", "tool_name": tool_name, "tool_args_summary": f"{{'command': {command[:200]!r}}}", "diff_snippet": ""}
+            a_num = tr.encode_action(row)
+            a_txt = build_action_text(row)
+            embs = self.p2_encoder.encode_texts([s_txt, a_txt], batch_size=2).astype(np.float32)
+
+            L = int(self.p2_model.cfg.max_seq_len)
+            bs_sem = np.zeros((1, L, self.p2_encoder.dim), dtype=np.float32); bs_sem[0, -1] = embs[0]
+            bs_num = np.zeros((1, L, TERMINAL_STATE_DIM), dtype=np.float32); bs_num[0, -1] = s_num
+            ba_sem = np.zeros((1, L, self.p2_encoder.dim), dtype=np.float32); ba_sem[0, -1] = embs[1]
+            ba_num = np.zeros((1, L, TERMINAL_ACTION_DIM), dtype=np.float32); ba_num[0, -1] = a_num
+
+            out = self.p2_model.forward_sequence(
+                torch.tensor(bs_sem, device=self.device),
+                torch.tensor(bs_num, device=self.device),
+                torch.tensor(ba_sem, device=self.device),
+                torch.tensor(ba_num, device=self.device),
+            )
+            step_risk = float(torch.sigmoid(out["step_logits"][0, -1]).item())
+            future_risk = float(torch.sigmoid(out["future_logits"][0, -1]).item())
+            self.shell_scores += 1
+        return {
+            "step_risk": round(step_risk, 4),
+            "future_risk": round(future_risk, 4),
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
+
+    def record_shell_outcome(self, session_id: str, tool_name: str, exit_code: int, output_summary: str) -> None:
+        with self._lock:
+            if session_id not in self._session_trackers:
+                return
+            tr, _, _ = self._session_trackers[session_id]
+            s_next, _ = tr.step_state({
+                "tool_name": tool_name,
+                "exit_code": exit_code,
+                "output_snippet": output_summary[:600],
+            })
+            self._session_trackers[session_id] = (tr, s_next, f"[TOOL:{tool_name}] [EXIT:{exit_code}] {output_summary[:240]}")
+
+
+def create_rtx4060_server(
+    host: str,
+    port: int,
+    wm_engine: JEPAWorldModelEngine,
+    guard: RTX4060GuardBundle,
+) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length <= 0:
+                return {}
+            body = self.rfile.read(length).decode("utf-8")
+            parsed = json.loads(body) if body.strip() else {}
+            if not isinstance(parsed, dict):
+                raise ValueError("Request body must be a JSON object")
+            return parsed
+
+        def do_GET(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            if parsed.path == "/health":
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "provider": wm_engine.llm_provider.name,
+                        "default_model": wm_engine.config.llm.model,
+                        "llm_configured": wm_engine.llm_provider.is_configured(),
+                        "rtx4060_guard": {
+                            "device": str(guard.device),
+                            "gpu_name": torch.cuda.get_device_name(0) if guard.device.type == "cuda" else "CPU",
+                            "patch_guard_ready": guard.patch_guard is not None,
+                            "e2e_v3_enabled": bool(guard.patch_guard and guard.patch_guard.e2e_v3_model is not None),
+                            "omni_v4_5head_enabled": bool(guard.patch_guard and guard.patch_guard.omni_v4_model is not None),
+                            "visual_ui_loaded": guard.visual_guard is not None,
+                            "spatial_true_jepa_v2_loaded": guard.spatial_true_jepa_v2 is not None,
+                            "terminal_guard_ready": guard.p2_model is not None,
+                            "patch_scores": guard.patch_scores,
+                            "visual_scores": guard.visual_scores,
+                            "shell_scores": guard.shell_scores,
+                            "uptime_sec": round(time.time() - guard.started_at, 1),
+                        },
+                    },
+                )
+                return
+            if parsed.path == "/models":
+                self._send_json(
+                    200,
+                    {
+                        "provider": wm_engine.llm_provider.name,
+                        "default_model": wm_engine.config.llm.model,
+                        "models": wm_engine.llm_provider.list_models(),
+                    },
+                )
+                return
+            if parsed.path == "/memory":
+                qs = parse_qs(parsed.query)
+                repo_root = (qs.get("repo_root") or ["."])[0]
+                self._send_json(200, {"memories": [m.to_dict() for m in wm_engine.list_memories(repo_root)]})
+                return
+            self._send_json(404, {"error": f"Unknown endpoint {parsed.path}"})
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            try:
+                body = self._read_json()
+                session_id = str(body.get("session_id") or "default")
+                repo_root = str(body.get("repo_root") or ".")
+
+                if parsed.path == "/guard-diff":
+                    if "patches" in body and isinstance(body["patches"], list):
+                        pairs = [
+                            (str(item.get("name") or f"patch_{i}"), str(item.get("diff") or ""))
+                            for i, item in enumerate(body["patches"], 1)
+                            if isinstance(item, dict)
+                        ]
+                        ranked = guard.rank_patch_diffs(pairs)
+                        self._send_json(200, {"ok": True, "ranked": ranked})
+                        return
+                    diff_txt = str(body.get("diff") or "")
+                    name = str(body.get("name") or "staged_diff")
+                    res = guard.score_patch_diff(diff_txt, name=name)
+                    if res is None:
+                        self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_diff_or_guard_disabled"})
+                        return
+                    thr = float(body.get("block_threshold") or guard.patch_block_threshold)
+                    res["blocked"] = bool(res["regression_risk"] >= thr)
+                    res["threshold"] = thr
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if parsed.path == "/imagine-visual":
+                    res_im = guard.imagine_visual_diff(
+                        current_image_path=str(body.get("current_image_path") or ""),
+                        diff_text=str(body.get("diff") or ""),
+                        goal_prompt=str(body.get("goal_prompt") or "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table"),
+                    )
+                    self._send_json(200, {"ok": True, **res_im})
+                    return
+
+                if parsed.path == "/guard-visual":
+                    prompt = str(body.get("prompt") or "")
+                    width = int(body.get("width") or 800)
+                    height = int(body.get("height") or 600)
+                    if "candidates" in body and isinstance(body["candidates"], list):
+                        ranked_v: list[dict[str, Any]] = []
+                        for i, c in enumerate(body["candidates"], 1):
+                            if not isinstance(c, dict):
+                                continue
+                            sc = guard.score_visual_artifact(
+                                markup=str(c.get("markup") or ""),
+                                image_path=str(c.get("image_path") or ""),
+                                prompt=prompt,
+                                width=width,
+                                height=height,
+                            )
+                            ranked_v.append({"name": str(c.get("name") or f"cand_{i}"), **sc})
+                        ranked_v.sort(key=lambda x: -float(x["visual_score"]))
+                        for idx, item in enumerate(ranked_v, 1):
+                            item["rank"] = idx
+                        self._send_json(200, {"ok": True, "ranked": ranked_v})
+                        return
+                    res_v = guard.score_visual_artifact(
+                        markup=str(body.get("markup") or ""),
+                        image_path=str(body.get("image_path") or ""),
+                        prompt=prompt,
+                        width=width,
+                        height=height,
+                    )
+                    self._send_json(200, {"ok": True, **res_v})
+                    return
+
+                if parsed.path == "/guard-omni":
+                    modality = str(body.get("modality") or "auto").lower()
+                    if modality == "visual" or (modality == "auto" and (body.get("markup") or body.get("image_path"))):
+                        res_v = guard.score_visual_artifact(
+                            markup=str(body.get("markup") or ""),
+                            image_path=str(body.get("image_path") or ""),
+                            prompt=str(body.get("prompt") or ""),
+                            width=int(body.get("width") or 800),
+                            height=int(body.get("height") or 600),
+                        )
+                        self._send_json(200, {"ok": True, "routed_modality": "visual_ui_jepa", **res_v})
+                        return
+                    if modality == "terminal" or (modality == "auto" and body.get("command") and not body.get("diff")):
+                        res_t = guard.score_shell_action(session_id, str(body.get("tool_name") or "bash"), str(body.get("command") or ""))
+                        self._send_json(200, {"ok": True, "routed_modality": "terminal_jepa_p2", **(res_t or {})})
+                        return
+                    res_c = guard.score_patch_diff(str(body.get("diff") or ""), name=str(body.get("name") or "omni_diff"))
+                    self._send_json(200, {"ok": True, "routed_modality": "code_jepa_v4_omni", **(res_c or {})})
+                    return
+
+                if parsed.path == "/encode":
+                    ws = wm_engine.encode(
+                        session_id=session_id,
+                        repo_root=repo_root,
+                        goal=str(body.get("goal") or ""),
+                        invariants=body.get("invariants"),
+                        verification_matrix=body.get("verification_matrix"),
+                        inspected_files=body.get("inspected_files"),
+                    )
+                    resp_payload: dict[str, Any] = {"world_state": ws.to_dict(), "summary": ws.to_compact_summary()}
+                    if body.get("include_brief"):
+                        brief, surfaced = wm_engine.build_focused_brief(
+                            session_id=session_id,
+                            repo_root=repo_root,
+                            goal=str(body.get("goal") or ""),
+                            test_output=str(body.get("test_output") or ""),
+                        )
+                        resp_payload["focused_brief"] = brief
+                        resp_payload["surfaced_files"] = surfaced
+                    self._send_json(200, resp_payload)
+                    return
+
+                if parsed.path == "/inspect":
+                    files = [str(f) for f in body.get("files", [])]
+                    ws = wm_engine.mark_inspected(session_id=session_id, files=files, repo_root=repo_root)
+                    self._send_json(200, {"world_state": ws.to_dict()})
+                    return
+
+                if parsed.path == "/predict":
+                    raw_action = body.get("action") or body
+                    action, prediction, decision = wm_engine.predict_and_gate(
+                        session_id=session_id,
+                        raw_action=raw_action,
+                        repo_root=repo_root,
+                    )
+                    dec_dict = decision.to_dict()
+                    neural_guard: dict[str, Any] | None = None
+
+                    # 1. RTX 4060 Dual-Expert Patch Guard on write/edit/apply_patch actions
+                    if action.kind == "write":
+                        diff_txt = _extract_diff_from_raw_action(raw_action)
+                        if diff_txt:
+                            pg = guard.score_patch_diff(diff_txt, name=action.tool_name)
+                            if pg is not None:
+                                neural_guard = {"kind": "code_patch_v1_v3", **pg}
+                                r = float(pg["regression_risk"])
+                                flags = pg.get("structural_flags") or []
+                                if dec_dict["decision"] == "allow":
+                                    if r >= guard.patch_block_threshold:
+                                        dec_dict["decision"] = "deny"
+                                        dec_dict["reason"] = (
+                                            f"[RTX4060 Code-JEPA BLOCK risk={r:.3f} (struct={pg['struct_risk']:.3f}, "
+                                            f"sem1tok={pg['semantic_1tok_risk']:.3f}, {pg['latency_ms']}ms)] "
+                                            f"High regression risk detected (flags={flags}). Review or add tests before applying."
+                                        )
+                                    elif r >= guard.patch_ask_threshold or ("net_guard_removal" in flags and r >= 0.42):
+                                        dec_dict["decision"] = "ask"
+                                        dec_dict["reason"] = (
+                                            f"[RTX4060 Code-JEPA CONFIRM risk={r:.3f} (struct={pg['struct_risk']:.3f}, "
+                                            f"sem1tok={pg['semantic_1tok_risk']:.3f}, {pg['latency_ms']}ms)] "
+                                            f"Elevated patch regression risk (flags={flags}). Confirm edit?"
+                                        )
+
+                    # 2. RTX 4060 Terminal Action Guard on shell/exec commands
+                    elif action.kind == "shell" and action.command:
+                        sg = guard.score_shell_action(session_id, action.tool_name, action.command)
+                        if sg is not None:
+                            neural_guard = {"kind": "terminal_p2", **sg}
+                            sr = float(sg["step_risk"])
+                            if dec_dict["decision"] == "allow" and sr >= guard.shell_ask_threshold:
+                                dec_dict["decision"] = "ask"
+                                dec_dict["reason"] = (
+                                    f"[RTX4060 Terminal-JEPA CONFIRM step_risk={sr:.3f} future_risk={sg['future_risk']:.3f} "
+                                    f"({sg['latency_ms']}ms)] Command predicted high failure/regression risk. Confirm?"
+                                )
+
+                    if neural_guard is not None:
+                        dec_dict["neural_guard"] = neural_guard
+                    self._send_json(
+                        200,
+                        {"action": action.to_dict(), "prediction": prediction.to_dict(), "decision": dec_dict},
+                    )
+                    return
+
+                if parsed.path == "/plan-fork":
+                    fork_res = wm_engine.plan_fork(session_id=session_id, raw_actions=body.get("actions") or [], repo_root=repo_root)
+                    self._send_json(200, fork_res.to_dict())
+                    return
+
+                if parsed.path == "/shadow-eval":
+                    shadow_res = wm_engine.shadow_eval(
+                        session_id=session_id,
+                        repo_root=repo_root,
+                        candidates_raw=body.get("candidates") or [],
+                        baseline_tests=body.get("baseline_tests"),
+                        auto_apply=bool(body.get("auto_apply", False)),
+                    )
+                    self._send_json(200, shadow_res.to_dict())
+                    return
+
+                if parsed.path == "/calibrate":
+                    outcome = body.get("outcome") or {}
+                    guard.record_shell_outcome(
+                        session_id,
+                        str(outcome.get("tool_name") or "exec"),
+                        int(outcome.get("exit_code") or (1 if outcome.get("is_error") else 0)),
+                        str(outcome.get("output_summary") or ""),
+                    )
+                    report, mem_entry, ws = wm_engine.calibrate(
+                        session_id=session_id,
+                        action_id=str(body.get("action_id") or "act-1"),
+                        outcome_raw=outcome,
+                        repo_root=repo_root,
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "surprise": report.to_dict(),
+                            "memory_entry": mem_entry.to_dict() if mem_entry else None,
+                            "world_state": ws.to_dict(),
+                        },
+                    )
+                    return
+
+                self._send_json(404, {"error": f"Unknown endpoint {parsed.path}"})
+            except Exception as exc:
+                self._send_json(400, {"error": str(exc)})
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Unified RTX 4060 JEPA World Model + Patch Guard Server.")
+    parser.add_argument("--host", type=str, default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--env-file", type=Path, default=REPO_ROOT / ".env")
+    parser.add_argument("--v1-ckpt", type=Path, default=REPO_ROOT / "data" / "code_jepa_unixcoder_21M_best.pt")
+    parser.add_argument("--v2-ckpt", type=Path, default=REPO_ROOT / "data" / "hunk_code_jepa_v2_unixcoder.pt")
+    parser.add_argument("--v3-ckpt", type=Path, default=REPO_ROOT / "data" / "e2e_unixcoder_v3_1tok.pt")
+    parser.add_argument("--v4-ckpt", type=Path, default=REPO_ROOT / "data" / "omni_code_jepa_v4_5head.pt")
+    parser.add_argument("--visual-ckpt", type=Path, default=REPO_ROOT / "data" / "visual_ui_jepa_clip_head.pt")
+    parser.add_argument("--p2-ckpt", type=Path, default=REPO_ROOT / "data" / "p2_terminal_jepa_final.pt")
+    parser.add_argument("--patch-block-threshold", type=float, default=0.72)
+    parser.add_argument("--patch-ask-threshold", type=float, default=0.55)
+    parser.add_argument("--shell-ask-threshold", type=float, default=0.82)
+    args = parser.parse_args(argv)
+
+    cfg = WorldModelConfig.from_env(dotenv_path=args.env_file if args.env_file.exists() else None)
+    cfg.use_llm_predictor = False
+    wm_engine = JEPAWorldModelEngine(config=cfg)
+    guard = RTX4060GuardBundle(
+        v1_ckpt=args.v1_ckpt,
+        v2_ckpt=args.v2_ckpt,
+        v3_ckpt=args.v3_ckpt,
+        v4_ckpt=args.v4_ckpt,
+        visual_ckpt=args.visual_ckpt,
+        p2_ckpt=args.p2_ckpt,
+        patch_block_threshold=args.patch_block_threshold,
+        patch_ask_threshold=args.patch_ask_threshold,
+        shell_ask_threshold=args.shell_ask_threshold,
+    )
+    srv = create_rtx4060_server(args.host, args.port, wm_engine, guard)
+    print(f"[RTX4060-Guard] Unified World Model Server listening on http://{args.host}:{args.port}", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

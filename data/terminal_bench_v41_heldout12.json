@@ -1,0 +1,176 @@
+{
+  "benchmark": "terminal-bench-4.1",
+  "tag": "v4.1.0",
+  "split": "frozen_heldout_test",
+  "dev_pool_excluded": [
+    "batched-eval-parity",
+    "bun-sourcemap-leak",
+    "cargo-flight-dispatch",
+    "data-anonymization",
+    "embedding-drift-monitor"
+  ],
+  "selection_rule": "deterministic stratified round-robin over eligible fast-build single-container CPU tasks (excluding Dev fast-5, GPU, compose, heavy Dockerfile keywords, and build_timeout_sec > 600) sorted by (-category_count, category_name) and alphabetical task_id",
+  "eligible_fast_pool_size": 22,
+  "selected_count": 12,
+  "category_distribution": {
+    "Hardware": 2,
+    "ML": 2,
+    "Media": 2,
+    "Operations": 1,
+    "Science": 2,
+    "Security": 1,
+    "Software": 2
+  },
+  "manifest_sha256": "680873fd91c31034e29746d143bdc4f488dfc0e7e9ffe794a4926350e7a4d194",
+  "tasks": [
+    {
+      "task_id": "mvcc-lsm-compaction",
+      "category": "Software",
+      "subcategory": "Databases",
+      "expert_time_estimate_hours": 4,
+      "artifacts": [
+        "/app/Makefile",
+        "/app/crash_report.txt",
+        "/app/include/mvcc_lsm/flush_builder.h",
+        "/app/include/mvcc_lsm/lsm_db.h",
+        "/app/include/mvcc_lsm/snapshot_context.h",
+        "/app/include/mvcc_lsm/types.h",
+        "/app/include/mvcc_lsm/version.h",
+        "/app/include/mvcc_lsm/version_store.h",
+        "/app/src/flush_builder.cc",
+        "/app/src/lsm_db.cc",
+        "/app/src/snapshot_context.cc",
+        "/app/src/version_store.cc",
+        "/app/tests/regression_test.cc",
+        "/app/tests/stress_repro.cc"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 900.0
+    },
+    {
+      "task_id": "foodstuff-beta-activity",
+      "category": "Science",
+      "subcategory": "Chemistry",
+      "expert_time_estimate_hours": 1.5,
+      "artifacts": [
+        "/app/results.txt"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 120.0
+    },
+    {
+      "task_id": "mp-checkpoint-consolidation",
+      "category": "ML",
+      "subcategory": "Inference",
+      "expert_time_estimate_hours": 6.0,
+      "artifacts": [
+        "/app/output/model.safetensors"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 300.0
+    },
+    {
+      "task_id": "cad-model",
+      "category": "Hardware",
+      "subcategory": "CAD",
+      "expert_time_estimate_hours": 2,
+      "artifacts": [
+        "/app/out.step"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 240.0
+    },
+    {
+      "task_id": "music-harmony",
+      "category": "Media",
+      "subcategory": "Music",
+      "expert_time_estimate_hours": 1.0,
+      "artifacts": [
+        "/app/harmony.mxl"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 60.0
+    },
+    {
+      "task_id": "fin-saccr-rwa",
+      "category": "Operations",
+      "subcategory": "Finance",
+      "expert_time_estimate_hours": 8.0,
+      "artifacts": [
+        "/app/output/sa_ccr_results.csv",
+        "/app/output/sa_ccr_workings.xlsx",
+        "/app/inputs/portfolio.csv"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 600.0
+    },
+    {
+      "task_id": "shadow-relay",
+      "category": "Security",
+      "subcategory": "Forensics",
+      "expert_time_estimate_hours": 3,
+      "artifacts": [
+        "/tmp/agent.patch"
+      ],
+      "build_timeout_sec": 300.0,
+      "verifier_timeout_sec": 300.0
+    },
+    {
+      "task_id": "photonic-waveguide-routing",
+      "category": "Software",
+      "subcategory": "Algorithms",
+      "expert_time_estimate_hours": 0.75,
+      "artifacts": [
+        "/app/routing_result_1.json"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 300.0
+    },
+    {
+      "task_id": "glycan-ms2-elucidation",
+      "category": "Science",
+      "subcategory": "Chemistry",
+      "expert_time_estimate_hours": 5.0,
+      "artifacts": [
+        "/results/output.json",
+        "/app/data/unknown_spectrum.xlsx",
+        "/app/data/output_format.txt"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 300.0
+    },
+    {
+      "task_id": "risk-scorer-replay",
+      "category": "ML",
+      "subcategory": "Evaluation",
+      "expert_time_estimate_hours": 4.0,
+      "artifacts": [
+        "/app/"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 300.0
+    },
+    {
+      "task_id": "retro-console-soc",
+      "category": "Hardware",
+      "subcategory": "RTL",
+      "expert_time_estimate_hours": 10,
+      "artifacts": [
+        "/app/src/"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 1200.0
+    },
+    {
+      "task_id": "satb-audio-transcription",
+      "category": "Media",
+      "subcategory": "Music",
+      "expert_time_estimate_hours": 8.0,
+      "artifacts": [
+        "/app/score.musicxml"
+      ],
+      "build_timeout_sec": 600.0,
+      "verifier_timeout_sec": 300.0
+    }
+  ]
+}

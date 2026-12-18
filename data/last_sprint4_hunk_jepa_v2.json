@@ -1,0 +1,28 @@
+{
+  "n_params": 17758979,
+  "encoder": "microsoft/unixcoder-base",
+  "train_sec": 98.25,
+  "peak_vram_mb": 716.0,
+  "ood_github_best": {
+    "n_val": 4336,
+    "ood_auc": 0.8728,
+    "reverse_bug_pair_acc": 0.9794,
+    "reverse_bug_pairs": 969,
+    "same_size_1token_sem_acc": 0.7075,
+    "same_size_1token_pair_acc": 0.705,
+    "same_size_1token_pairs": 1183,
+    "eff_rank": 57.4
+  },
+  "zero_shot_executable_sandbox_v2": {
+    "repos": 10,
+    "patches": 36,
+    "top1_acc": 0.3,
+    "mrr": 0.6,
+    "hidden_fail_auc": 0.5538,
+    "same_size_1token_wins": "3/5",
+    "same_size_1token_acc": 0.6,
+    "public_mirages_caught": "0/4",
+    "mean_latency_ms": 66.99
+  },
+  "saved_checkpoint": "E:\\Desktop\\software\\jepa-agent\\data\\hunk_code_jepa_v2_unixcoder.pt"
+}

@@ -1,0 +1,252 @@
+{
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "encoder_model": "BAAI/bge-small-en-v1.5",
+  "zero_heldout12_overlap_verified": true,
+  "strictly_de_leaked_github_pretrain": true,
+  "tb_dev_tasks": [
+    "batched-eval-parity",
+    "bun-sourcemap-leak",
+    "cargo-flight-dispatch",
+    "data-anonymization",
+    "embedding-drift-monitor"
+  ],
+  "tb_total_transitions": 1827,
+  "stage3a_github_pretrain": {
+    "n_trainable_params": 9333890,
+    "train_samples": 24242,
+    "val_samples": 3153,
+    "val_repos": [
+      "spf13__cobra",
+      "vitest-dev__vitest"
+    ],
+    "elapsed_sec": 41.55,
+    "peak_vram_mb": 667.5,
+    "final": {
+      "epoch": 10,
+      "train_loss": 0.978,
+      "val_repo_auc": 0.9166,
+      "val_repo_ap": 0.8448,
+      "val_pair_acc": 0.8927,
+      "val_pairs_n": 969,
+      "val_mse_gain_pct": 43.5,
+      "val_eff_rank": 16.14
+    },
+    "history": [
+      {
+        "epoch": 1,
+        "train_loss": 1.3446,
+        "val_repo_auc": 0.9162,
+        "val_repo_ap": 0.8519,
+        "val_pair_acc": 0.8431,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 86.48,
+        "val_eff_rank": 15.17
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.9715,
+        "val_repo_auc": 0.9152,
+        "val_repo_ap": 0.8459,
+        "val_pair_acc": 0.8462,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 81.32,
+        "val_eff_rank": 15.86
+      },
+      {
+        "epoch": 3,
+        "train_loss": 1.0187,
+        "val_repo_auc": 0.9153,
+        "val_repo_ap": 0.8476,
+        "val_pair_acc": 0.8483,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 70.71,
+        "val_eff_rank": 16.18
+      },
+      {
+        "epoch": 4,
+        "train_loss": 1.0321,
+        "val_repo_auc": 0.9095,
+        "val_repo_ap": 0.823,
+        "val_pair_acc": 0.8514,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 62.7,
+        "val_eff_rank": 15.76
+      },
+      {
+        "epoch": 5,
+        "train_loss": 1.0722,
+        "val_repo_auc": 0.9181,
+        "val_repo_ap": 0.8342,
+        "val_pair_acc": 0.8906,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 48.31,
+        "val_eff_rank": 15.07
+      },
+      {
+        "epoch": 6,
+        "train_loss": 1.0294,
+        "val_repo_auc": 0.9192,
+        "val_repo_ap": 0.8517,
+        "val_pair_acc": 0.8927,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 47.52,
+        "val_eff_rank": 15.55
+      },
+      {
+        "epoch": 7,
+        "train_loss": 1.0069,
+        "val_repo_auc": 0.9178,
+        "val_repo_ap": 0.8442,
+        "val_pair_acc": 0.8937,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 44.99,
+        "val_eff_rank": 15.89
+      },
+      {
+        "epoch": 8,
+        "train_loss": 0.9956,
+        "val_repo_auc": 0.9159,
+        "val_repo_ap": 0.8411,
+        "val_pair_acc": 0.8937,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 46.05,
+        "val_eff_rank": 15.81
+      },
+      {
+        "epoch": 9,
+        "train_loss": 0.9842,
+        "val_repo_auc": 0.915,
+        "val_repo_ap": 0.8444,
+        "val_pair_acc": 0.8906,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 45.24,
+        "val_eff_rank": 16.12
+      },
+      {
+        "epoch": 10,
+        "train_loss": 0.978,
+        "val_repo_auc": 0.9166,
+        "val_repo_ap": 0.8448,
+        "val_pair_acc": 0.8927,
+        "val_pairs_n": 969,
+        "val_mse_gain_pct": 43.5,
+        "val_eff_rank": 16.14
+      }
+    ]
+  },
+  "stage3b_groupkfold_summary": {
+    "P0_rules": {
+      "step_auc": 0.4885,
+      "step_ap": 0.0305,
+      "step_f1": 0.0679,
+      "future3_auc": 0.4337,
+      "future3_ap": 0.0718,
+      "future3_f1": 0.1644,
+      "future3_spearman": -0.0654,
+      "mean_eff_rank": 0.0,
+      "mean_mse_gain_pct": 0.0
+    },
+    "P1_numpy_ema": {
+      "step_auc": 0.8061,
+      "step_ap": 0.2655,
+      "step_f1": 0.2819,
+      "future3_auc": 0.4833,
+      "future3_ap": 0.0945,
+      "future3_f1": 0.1533,
+      "future3_spearman": -0.0162,
+      "mean_eff_rank": 9.12,
+      "mean_mse_gain_pct": 0.0
+    },
+    "P2_scratch": {
+      "step_auc": 0.8461,
+      "step_ap": 0.3975,
+      "step_f1": 0.4698,
+      "future3_auc": 0.5024,
+      "future3_ap": 0.0851,
+      "future3_f1": 0.1595,
+      "future3_spearman": 0.0024,
+      "mean_eff_rank": 29.84,
+      "mean_mse_gain_pct": 22.18
+    },
+    "P2_github_pretrained": {
+      "step_auc": 0.8145,
+      "step_ap": 0.2373,
+      "step_f1": 0.3221,
+      "future3_auc": 0.4907,
+      "future3_ap": 0.0888,
+      "future3_f1": 0.1568,
+      "future3_spearman": -0.009,
+      "mean_eff_rank": 32.75,
+      "mean_mse_gain_pct": 18.93
+    }
+  },
+  "stage3b_fold_details": [
+    {
+      "held_out_task": "batched-eval-parity",
+      "n_val": 440,
+      "pos_step": 4,
+      "pos_fut": 9,
+      "P0_fut_auc": 0.5093,
+      "P1_fut_auc": 0.5512,
+      "P2_scratch_fut_auc": 0.621,
+      "P2_gh_fut_auc": 0.4282,
+      "P2_gh_step_auc": 0.8303
+    },
+    {
+      "held_out_task": "bun-sourcemap-leak",
+      "n_val": 392,
+      "pos_step": 29,
+      "pos_fut": 78,
+      "P0_fut_auc": 0.4619,
+      "P1_fut_auc": 0.4834,
+      "P2_scratch_fut_auc": 0.4923,
+      "P2_gh_fut_auc": 0.5524,
+      "P2_gh_step_auc": 0.8738
+    },
+    {
+      "held_out_task": "cargo-flight-dispatch",
+      "n_val": 532,
+      "pos_step": 10,
+      "pos_fut": 28,
+      "P0_fut_auc": 0.3495,
+      "P1_fut_auc": 0.4573,
+      "P2_scratch_fut_auc": 0.4722,
+      "P2_gh_fut_auc": 0.5004,
+      "P2_gh_step_auc": 0.7138
+    },
+    {
+      "held_out_task": "data-anonymization",
+      "n_val": 356,
+      "pos_step": 10,
+      "pos_fut": 30,
+      "P0_fut_auc": 0.6661,
+      "P1_fut_auc": 0.4901,
+      "P2_scratch_fut_auc": 0.4863,
+      "P2_gh_fut_auc": 0.4549,
+      "P2_gh_step_auc": 0.6566
+    },
+    {
+      "held_out_task": "embedding-drift-monitor",
+      "n_val": 107,
+      "pos_step": 4,
+      "pos_fut": 11,
+      "P0_fut_auc": 0.6922,
+      "P1_fut_auc": 0.518,
+      "P2_scratch_fut_auc": 0.5066,
+      "P2_gh_fut_auc": 0.4394,
+      "P2_gh_step_auc": 0.7791
+    }
+  ],
+  "abort_gate_4": {
+    "passed": true,
+    "best_step_arm": "P2_scratch",
+    "step_auc_gain_over_P0": 0.3576,
+    "best_fut_arm": "P2_scratch",
+    "future3_auc_gain_over_P0": 0.0687,
+    "best_p2_arm": "P2_scratch",
+    "best_p2_eff_rank": 29.84,
+    "github_pretrain_delta_step_auc": -0.0316,
+    "github_pretrain_delta_fut_auc": -0.0117
+  }
+}

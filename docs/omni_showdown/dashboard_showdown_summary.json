@@ -1,0 +1,68 @@
+{
+  "vanilla": {
+    "meta": {
+      "elapsed_sec": 270.93,
+      "total_tokens": 32924
+    },
+    "visual_jepa": {
+      "verdict": "ACCEPTABLE",
+      "visual_score": 0.5036,
+      "visual_risk": 0.4964,
+      "prompt_alignment": 0.7159,
+      "prompt_cosine": 0.2778,
+      "visual_aesthetics": 0.3152,
+      "visual_integrity": 0.3559,
+      "clip_quality_margin": 0.0051,
+      "pixel_stats": {
+        "fg_coverage": 0.1173,
+        "border_clip_max": 0.1464,
+        "edge_density": 0.0173,
+        "color_entropy": 0.1685,
+        "saturation_mean": 0.5857,
+        "center_offset": 0.1836,
+        "dark_ink_ratio": 0.9337
+      },
+      "visual_critiques": [
+        "heavy_black_outline_or_sketchy_styling",
+        "low_color_depth_or_flat_shading"
+      ],
+      "latency_ms": 298.71
+    },
+    "html": "e:\\Desktop\\software\\jepa-agent\\docs\\omni_showdown\\dashboard_vanilla.html",
+    "png": "e:\\Desktop\\software\\jepa-agent\\docs\\omni_showdown\\dashboard_vanilla.png"
+  },
+  "omni_jepa": {
+    "meta": {
+      "elapsed_sec": 358.83,
+      "total_tokens": 106388,
+      "winner_fork": "world_1_clean_grid",
+      "accepted_refine": true
+    },
+    "visual_jepa": {
+      "verdict": "STRONG",
+      "visual_score": 0.8687,
+      "visual_risk": 0.1313,
+      "prompt_alignment": 0.8325,
+      "prompt_cosine": 0.3202,
+      "visual_aesthetics": 0.8498,
+      "visual_integrity": 0.9831,
+      "clip_quality_margin": 0.0677,
+      "pixel_stats": {
+        "fg_coverage": 0.2612,
+        "border_clip_max": 0.0,
+        "edge_density": 0.0261,
+        "color_entropy": 0.246,
+        "saturation_mean": 0.5416,
+        "center_offset": 0.0704,
+        "dark_ink_ratio": 0.7443
+      },
+      "visual_critiques": [
+        "low_color_depth_or_flat_shading"
+      ],
+      "latency_ms": 73.07
+    },
+    "html": "e:\\Desktop\\software\\jepa-agent\\docs\\omni_showdown\\dashboard_omni.html",
+    "png": "e:\\Desktop\\software\\jepa-agent\\docs\\omni_showdown\\dashboard_omni.png"
+  },
+  "compare_png": "e:\\Desktop\\software\\jepa-agent\\docs\\omni_showdown\\dashboard_compare_side_by_side.png"
+}

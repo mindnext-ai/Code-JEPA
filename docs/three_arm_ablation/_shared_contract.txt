@@ -1,0 +1,9 @@
+**设计契约（内部约定，不输出最终代码）**
+
+1) **1280×800 网格配比**：`body` 固定 `100vh`、`overflow:hidden`；外层 `grid-template-rows: 48px / 1fr / 150px`，`gap:12px; padding:12px`。主区上行 `repeat(4,1fr)` 放 KPI，下行 `1.45fr:1fr` 放趋势图与柱状图；所有卡片 `min-height:0; overflow:hidden`，SVG 由 `viewBox` 等比缩放，保证首屏无滚动条、无截断。
+
+2) **配色与对比度**：底色 `#0b0f16`、卡片 `#131a24`、描边 `#22303f`；正文 `#e6edf5`、次要 `#8b9bb0`（对卡片对比 ≥4.5:1）；强调色 `#2fd4c4 / #4a9eff / #ffb454 / #ff5d6c` 只用于圆点、描边、数值与进度条，不做大面积高饱和填充，深色底上不出现纯黑阴影。
+
+3) **矢量与交互渲染规则**：图表全部为手写内联 SVG（`path/polyline/circle`），坐标由 JS 按固定 viewBox 换算，不使用外部图表库；描边加 `vector-effect:non-scaling-stroke`，防止缩放失真。筛选按钮使用 `data-status` + 事件委托，通过 `aria-pressed` 与行 `display` 切换同步，避免重排抖动；hover 仅改变描边与透明度，不改几何尺寸，保证渲染稳定。
+
+按此契约即可生成单文件实现；最终 `<!DOCTYPE html>` 代码需在下一轮交付。

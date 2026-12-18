@@ -1,0 +1,709 @@
+这是为您生成的深色主题实时风控与服务监控仪表盘HTML文件，包含顶部状态栏、KPI指标卡、SVG趋势图和可筛选告警表，开箱即可运行。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SentinelGuard · 实时风控与服务监控</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root{
+    --bg:#060911;
+    --panel-a:rgba(19,28,44,.92);
+    --panel-b:rgba(11,17,28,.92);
+    --line:rgba(120,160,220,.10);
+    --line-2:rgba(120,160,220,.20);
+    --txt:#e8eefc;
+    --txt-2:#94a3b8;
+    --txt-3:#5b6b87;
+    --cyan:#22d3ee;
+    --green:#34d399;
+    --amber:#fbbf24;
+    --orange:#fb923c;
+    --red:#f43f5e;
+    --violet:#a78bfa;
+  }
+
+  html, body { height:100%; }
+
+  body{
+    margin:0;
+    overflow:hidden;
+    color:var(--txt);
+    font-size:13px;
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+    background:
+      radial-gradient(900px 520px at 8% -12%, rgba(34,211,238,.10), transparent 62%),
+      radial-gradient(760px 480px at 98% -6%, rgba(167,139,250,.10), transparent 62%),
+      radial-gradient(700px 420px at 50% 112%, rgba(56,189,248,.07), transparent 60%),
+      var(--bg);
+  }
+
+  /* ============ 画布 ============ */
+  .app{
+    height:100vh;
+    max-width:1280px;
+    margin:0 auto;
+    padding:14px 18px;
+    display:grid;
+    grid-template-rows: 54px 92px minmax(0,1fr) 276px;
+    gap:12px;
+  }
+
+  /* ============ 通用卡片 ============ */
+  .card{
+    position:relative;
+    border-radius:14px;
+    border:1px solid var(--line);
+    background:linear-gradient(180deg, var(--panel-a), var(--panel-b));
+    box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 28px -18px rgba(0,0,0,.95);
+    overflow:hidden;
+  }
+  .card::before{
+    content:'';
+    position:absolute; left:0; right:0; top:0; height:1px;
+    background:linear-gradient(90deg, transparent, rgba(120,190,255,.22), transparent);
+    pointer-events:none;
+  }
+
+  /* ============ 顶部状态栏 ============ */
+  .topbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:16px;
+    padding:0 16px;
+    border-radius:14px;
+    border:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(19,28,44,.92), rgba(11,17,28,.72));
+    box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 28px -18px rgba(0,0,0,.95);
+  }
+
+  .brand{ display:flex; align-items:center; gap:11px; flex:0 0 auto; }
+
+  .logo{
+    width:34px; height:34px;
+    display:grid; place-items:center;
+    border-radius:10px;
+    background:radial-gradient(circle at 30% 20%, rgba(34,211,238,.28), rgba(34,211,238,.06));
+    border:1px solid rgba(34,211,238,.32);
+    box-shadow:0 0 18px -6px rgba(34,211,238,.75);
+  }
+  .brand-name{ font-size:15px; font-weight:700; letter-spacing:.4px; line-height:1.2; }
+  .brand-sub{ font-size:11px; color:var(--txt-3); letter-spacing:.3px; margin-top:1px; }
+
+  .pills{ display:flex; align-items:center; justify-content:center; gap:8px; flex:1 1 auto; min-width:0; }
+  .pill{
+    display:inline-flex; align-items:center; gap:7px;
+    padding:5px 12px;
+    border-radius:999px;
+    border:1px solid var(--line);
+    background:rgba(120,160,220,.06);
+    font-size:11.5px;
+    color:var(--txt-2);
+    white-space:nowrap;
+  }
+  .pill b{ color:var(--txt); font-weight:600; font-variant-numeric:tabular-nums; }
+  .pill.ok{ color:var(--green); border-color:rgba(52,211,153,.28); background:rgba(52,211,153,.08); }
+  .pill .dot{
+    width:6px; height:6px; border-radius:50%;
+    background:var(--green);
+    box-shadow:0 0 8px var(--green);
+  }
+
+  .top-right{ display:flex; align-items:center; gap:14px; flex:0 0 auto; }
+  .live{
+    display:inline-flex; align-items:center; gap:7px;
+    font-size:11.5px; font-weight:600; color:var(--green);
+    letter-spacing:.4px;
+  }
+  .pulse{
+    position:relative; width:7px; height:7px; border-radius:50%;
+    background:var(--green);
+    box-shadow:0 0 10px var(--green);
+  }
+  .pulse::after{
+    content:'';
+    position:absolute; inset:0; border-radius:50%;
+    background:var(--green);
+    animation:ping 1.9s cubic-bezier(0,0,.2,1) infinite;
+  }
+  @keyframes ping{
+    0%   { transform:scale(1);   opacity:.75; }
+    75%, 100% { transform:scale(2.8); opacity:0; }
+  }
+  .clock{
+    font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size:14px; font-weight:600;
+    color:var(--txt);
+    letter-spacing:.6px;
+    font-variant-numeric:tabular-nums;
+    padding:4px 11px;
+    border-radius:9px;
+    border:1px solid var(--line);
+    background:rgba(120,160,220,.06);
+  }
+
+  /* ============ KPI 卡片 ============ */
+  .kpis{ display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; }
+
+  .kpi{
+    position:relative;
+    display:flex; flex-direction:column; justify-content:space-between;
+    padding:11px 14px 9px 17px;
+    border-radius:14px;
+    border:1px solid var(--line);
+    background:linear-gradient(180deg, var(--panel-a), var(--panel-b));
+    box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 28px -18px rgba(0,0,0,.95);
+    overflow:hidden;
+  }
+  .kpi::before{
+    content:'';
+    position:absolute; left:0; top:16px; bottom:16px; width:3px;
+    border-radius:0 4px 4px 0;
+    background:var(--accent);
+    box-shadow:0 0 14px var(--accent);
+    opacity:.92;
+  }
+  .kpi::after{
+    content:'';
+    position:absolute; right:-34px; top:-34px;
+    width:120px; height:120px; border-radius:50%;
+    background:radial-gradient(circle, var(--accent), transparent 70%);
+    opacity:.11;
+    pointer-events:none;
+  }
+
+  .kpi-top{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .kpi-label{ font-size:11.5px; color:var(--txt-2); letter-spacing:.3px; }
+
+  .badge{
+    font-size:10.5px; font-weight:700;
+    padding:2px 7px; border-radius:6px;
+    letter-spacing:.2px;
+    font-variant-numeric:tabular-nums;
+  }
+  .badge.up{ color:#34d399; background:rgba(52,211,153,.13); }
+  .badge.down{ color:#fb923c; background:rgba(251,146,60,.13); }
+  .badge.warn{ color:#f43f5e; background:rgba(244,63,94,.13); }
+
+  .kpi-mid{ display:flex; align-items:baseline; gap:6px; }
+  .kpi-val{
+    font-size:25px; font-weight:700; line-height:1.05;
+    letter-spacing:-.7px;
+    font-variant-numeric:tabular-nums;
+  }
+  .kpi-unit{ font-size:11px; font-weight:500; color:var(--txt-3); }
+
+  .spark{ display:block; width:100%; height:20px; }
+
+  /* ============ 图表区 ============ */
+  .charts{ display:grid; grid-template-columns:1.7fr 1fr; gap:12px; min-height:0; }
+
+  .chart-card{ display:flex; flex-direction:column; }
+
+  .card-head{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:10px 16px;
+    flex:0 0 auto;
+    border-bottom:1px solid var(--line);
+  }
+  .head-left{ display:flex; align-items:baseline; gap:10px; min-width:0; }
+  .card-title{
+    margin:0;
+    font-size:13.5px; font-weight:600; letter-spacing:.2px;
+    white-space:nowrap;
+  }
+  .card-sub{ font-size:11px; color:var(--txt-3); white-space:nowrap; }
+
+  .legend{ display:flex; align-items:center; gap:14px; font-size:11px; color:var(--txt-2); flex:0 0 auto; }
+  .legend span{ display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .legend i{ width:9px; height:9px; border-radius:3px; display:inline-block; }
+  .legend i.dash{
+    width:13px; height:0; border-radius:0;
+    border-top:2px dashed #fb923c;
+    background:none;
+  }
+
+  .chart-body{ position:relative; flex:1 1 auto; min-height:0; }
+  .chart-svg{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    display:block;
+    overflow:visible;
+  }
+
+  .dot-pulse{
+    transform-box:fill-box;
+    transform-origin:center;
+    animation:dotPulse 2.4s ease-out infinite;
+  }
+  @keyframes dotPulse{
+    0%   { transform:scale(1);   opacity:.65; }
+    70%  { transform:scale(3.4); opacity:0; }
+    100% { transform:scale(3.4); opacity:0; }
+  }
+
+  /* ============ 告警表格 ============ */
+  .table-card{ display:flex; flex-direction:column; }
+
+  .filters{ display:flex; gap:6px; flex:0 0 auto; }
+  .filter{
+    font:inherit;
+    font-size:11.5px;
+    color:var(--txt-2);
+    padding:4px 12px;
+    border-radius:8px;
+    border:1px solid var(--line);
+    background:rgba(120,160,220,.06);
+    cursor:pointer;
+    transition:all .16s ease;
+    white-space:nowrap;
+  }
+  .filter:hover{ color:var(--txt); border-color:var(--line-2); background:rgba(120,160,220,.11); }
+  .filter.active{
+    color:#04121a;
+    font-weight:700;
+    border-color:transparent;
+    background:linear-gradient(180deg, #5ae6f8, #22d3ee);
+    box-shadow:0 0 16px -2px rgba(34,211,238,.55);
+  }
+
+  .tbl-wrap{ flex:1 1 auto; min-height:0; overflow:hidden; }
+
+  table{ width:100%; border-collapse:collapse; table-layout:fixed; }
+
+  thead th{
+    height:28px;
+    padding:0 12px;
+    text-align:left;
+    font-size:10.5px;
+    font-weight:600;
+    letter-spacing:.7px;
+    color:var(--txt-3);
+    background:rgba(120,160,220,.045);
+    border-bottom:1px solid var(--line);
+    white-space:nowrap;
+  }
+  thead th:nth-child(1){ width:92px; }
+  thead th:nth-child(2){ width:124px; }
+  thead th:nth-child(3){ width:86px; }
+  thead th:nth-child(5){ width:142px; }
+  thead th:nth-child(6){ width:130px; }
+  thead th:nth-child(7){ width:106px; }
+
+  tbody td{
+    height:27px;
+    padding:0 12px;
+    font-size:12px;
+    border-bottom:1px solid rgba(120,160,220,.06);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    color:#cbd6e8;
+  }
+  tbody tr:last-child td{ border-bottom:none; }
+  tbody tr:hover td{ background:rgba(120,160,220,.055); }
+
+  .mono{
+    font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size:11.5px;
+    letter-spacing:.2px;
+    font-variant-numeric:tabular-nums;
+  }
+  .dim{ color:var(--txt-2); }
+
+  .lv{
+    display:inline-flex; align-items:center; gap:6px;
+    padding:2px 9px;
+    border-radius:6px;
+    font-size:11px; font-weight:700;
+    letter-spacing:.2px;
+  }
+  .lv::before{
+    content:'';
+    width:5px; height:5px; border-radius:50%;
+    background:currentColor;
+    box-shadow:0 0 7px currentColor;
+  }
+
+  .st{
+    display:inline-flex; align-items:center; gap:5px;
+    padding:2px 9px;
+    border-radius:6px;
+    font-size:11px; font-weight:600;
+    letter-spacing:.2px;
+  }
+  .st-block  { color:#34d399; background:rgba(52,211,153,.12); }
+  .st-review { color:#fbbf24; background:rgba(251,191,36,.12); }
+  .st-watch  { color:#38bdf8; background:rgba(56,189,248,.12); }
+  .st-pass   { color:#94a3b8; background:rgba(148,163,184,.12); }
+
+  .empty{ text-align:center; color:var(--txt-3); padding:26px 0 !important; }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ================= 顶部状态栏 ================= -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none"
+             stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2.2 4.2 5.6v5.9c0 4.9 3.3 8.5 7.8 10.3 4.5-1.8 7.8-5.4 7.8-10.3V5.6L12 2.2Z"/>
+          <path d="M8.9 12.1l2.2 2.2 4.1-4.3"/>
+        </svg>
+      </div>
+      <div class="brand-txt">
+        <div class="brand-name">SentinelGuard</div>
+        <div class="brand-sub">实时风控 · 服务监控平台</div>
+      </div>
+    </div>
+
+    <div class="pills">
+      <div class="pill ok"><i class="dot"></i>核心服务正常</div>
+      <div class="pill"><span>网关延迟</span><b>38 ms</b></div>
+      <div class="pill"><span>规则引擎</span><b>v4.2.1</b></div>
+      <div class="pill"><span>数据延迟</span><b>0.8 s</b></div>
+    </div>
+
+    <div class="top-right">
+      <div class="live"><i class="pulse"></i>实时</div>
+      <div class="clock" id="clock">00:00:00</div>
+    </div>
+  </header>
+
+  <!-- ================= KPI 指标卡 ================= -->
+  <section class="kpis">
+    <div class="kpi" style="--accent:#22d3ee">
+      <div class="kpi-top">
+        <span class="kpi-label">实时吞吐量</span>
+        <span class="badge up">▲ 8.2%</span>
+      </div>
+      <div class="kpi-mid">
+        <span class="kpi-val">12,480</span>
+        <span class="kpi-unit">QPS</span>
+      </div>
+      <svg class="spark" id="spark1"></svg>
+    </div>
+
+    <div class="kpi" style="--accent:#34d399">
+      <div class="kpi-top">
+        <span class="kpi-label">风险拦截率</span>
+        <span class="badge up">▲ 0.3%</span>
+      </div>
+      <div class="kpi-mid">
+        <span class="kpi-val">99.94</span>
+        <span class="kpi-unit">%</span>
+      </div>
+      <svg class="spark" id="spark2"></svg>
+    </div>
+
+    <div class="kpi" style="--accent:#fb923c">
+      <div class="kpi-top">
+        <span class="kpi-label">平均响应延迟</span>
+        <span class="badge up">▼ 12.1%</span>
+      </div>
+      <div class="kpi-mid">
+        <span class="kpi-val">38</span>
+        <span class="kpi-unit">ms</span>
+      </div>
+      <svg class="spark" id="spark3"></svg>
+    </div>
+
+    <div class="kpi" style="--accent:#a78bfa">
+      <div class="kpi-top">
+        <span class="kpi-label">活跃告警</span>
+        <span class="badge warn">▲ 5</span>
+      </div>
+      <div class="kpi-mid">
+        <span class="kpi-val">27</span>
+        <span class="kpi-unit">条</span>
+      </div>
+      <svg class="spark" id="spark4"></svg>
+    </div>
+  </section>
+
+  <!-- ================= 图表区 ================= -->
+  <section class="charts">
+
+    <div class="card chart-card">
+      <div class="card-head">
+        <div class="head-left">
+          <h3 class="card-title">实时吞吐趋势</h3>
+          <span class="card-sub">最近 60 秒 · 每秒请求数</span>
+        </div>
+        <div class="legend">
+          <span><i style="background:#22d3ee"></i>请求吞吐</span>
+          <span><i class="dash"></i>告警阈值</span>
+        </div>
+      </div>
+      <div class="chart-body">
+        <svg class="chart-svg" id="lineChart"></svg>
+      </div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-head">
+        <div class="head-left">
+          <h3 class="card-title">风险维度分布</h3>
+          <span class="card-sub">拦截 / 告警</span>
+        </div>
+        <div class="legend">
+          <span><i style="background:#22d3ee"></i>拦截</span>
+          <span><i style="background:#fbbf24"></i>告警</span>
+        </div>
+      </div>
+      <div class="chart-body">
+        <svg class="chart-svg" id="barChart"></svg>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ================= 告警事件表 ================= -->
+  <section class="card table-card">
+    <div class="card-head">
+      <div class="head-left">
+        <h3 class="card-title">告警事件</h3>
+        <span class="card-sub">最近 15 分钟 · 按风险等级筛选</span>
+      </div>
+      <div class="filters" id="filters">
+        <button class="filter active" data-level="all">全部</button>
+        <button class="filter" data-level="critical">严重</button>
+        <button class="filter" data-level="high">高危</button>
+        <button class="filter" data-level="medium">中危</button>
+        <button class="filter" data-level="low">低危</button>
+      </div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>事件 ID</th>
+            <th>风险等级</th>
+            <th>事件类型</th>
+            <th>来源 IP</th>
+            <th>涉及账户</th>
+            <th>处置状态</th>
+          </tr>
+        </thead>
+        <tbody id="alertBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= 工具函数 ================= */
+  var pad2 = function (n) { return String(n).padStart(2, '0'); };
+  var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
+
+  /* ================= 顶部时钟 ================= */
+  var clockEl = document.getElementById('clock');
+  function tickClock() {
+    var d = new Date();
+    clockEl.textContent = pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  /* ================= KPI 迷你走势图 ================= */
+  function buildSpark(id, color) {
+    var svg = document.getElementById(id);
+    if (!svg) return;
+    var n = 26, W = 100, H = 22;
+    var vals = [], v = 45;
+    for (var i = 0; i < n; i++) {
+      v = clamp(v + (Math.random() - 0.5) * 26, 12, 88);
+      vals.push(v);
+    }
+    var pts = vals.map(function (val, idx) {
+      return [
+        (idx / (n - 1)) * W,
+        H - (val / 100) * (H - 4) - 2
+      ];
+    });
+    var d = 'M' + pts.map(function (p) {
+      return p[0].toFixed(1) + ',' + p[1].toFixed(1);
+    }).join(' L');
+
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.innerHTML =
+      '<path d="' + d + ' L' + W + ',' + H + ' L0,' + H + ' Z" fill="' + color + '" opacity="0.13"/>' +
+      '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.8" ' +
+      'stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>';
+  }
+
+  /* ================= 实时吞吐趋势折线图 ================= */
+  var lineSvg = document.getElementById('lineChart');
+  var N = 60;
+  var Y_MIN = 8000, Y_MAX = 16000, THRESHOLD = 14000;
+  var series = [];
+
+  (function seedSeries() {
+    var v = 11800;
+    for (var i = 0; i < N; i++) {
+      v = clamp(v + (Math.random() - 0.5) * 1500 + (12000 - v) * 0.05, 8600, 15200);
+      series.push(Math.round(v));
+    }
+  })();
+
+  function smoothPath(pts) {
+    var d = 'M ' + pts[0].x.toFixed(2) + ' ' + pts[0].y.toFixed(2);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[i], p1 = pts[i + 1];
+      var mx = (p0.x + p1.x) / 2;
+      d += ' C ' + mx.toFixed(2) + ' ' + p0.y.toFixed(2) +
+           ', ' + mx.toFixed(2) + ' ' + p1.y.toFixed(2) +
+           ', ' + p1.x.toFixed(2) + ' ' + p1.y.toFixed(2);
+    }
+    return d;
+  }
+
+  function renderLine() {
+    if (!lineSvg) return;
+    var rect = lineSvg.getBoundingClientRect();
+    var W = Math.max(320, rect.width);
+    var H = Math.max(150, rect.height);
+
+    lineSvg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+    var padL = 46, padR = 16, padT = 14, padB = 26;
+    var iw = W - padL - padR;
+    var ih = H - padT - padB;
+    var baseY = padT + ih;
+
+    var xAt = function (i) { return padL + (i / (N - 1)) * iw; };
+    var yAt = function (v) { return padT + ih * (1 - (v - Y_MIN) / (Y_MAX - Y_MIN)); };
+
+    /* --- 网格与刻度 --- */
+    var grid = '';
+    for (var g = 0; g <= 4; g++) {
+      var val = Y_MIN + ((Y_MAX - Y_MIN) * g) / 4;
+      var yy = yAt(val);
+      grid += '<line x1="' + padL + '" y1="' + yy.toFixed(1) + '" x2="' + (W - padR) +
+              '" y2="' + yy.toFixed(1) + '" stroke="rgba(140,180,230,0.07)" stroke-width="1"/>';
+      grid += '<text x="' + (padL - 10) + '" y="' + (yy + 3.5).toFixed(1) +
+              '" text-anchor="end" font-size="10.5" fill="#5b6b87">' + (val / 1000) + 'k</text>';
+    }
+
+    var xLabels = ['-60s', '-45s', '-30s', '-15s', '现在'];
+    for (var t = 0; t < 5; t++) {
+      var idx = Math.round((t * (N - 1)) / 4);
+      var xx = xAt(idx);
+      var anchor = (t === 0) ? 'start' : (t === 4 ? 'end' : 'middle');
+      grid += '<text x="' + xx.toFixed(1) + '" y="' + (H - 8) +
+              '" text-anchor="' + anchor + '" font-size="10.5" fill="#5b6b87">' +
+              xLabels[t] + '</text>';
+    }
+
+    /* --- 折线与面积 --- */
+    var pts = series.map(function (v, i) { return { x: xAt(i), y: yAt(v) }; });
+    var lineD = smoothPath(pts);
+    var areaD = lineD +
+                ' L' + pts[N - 1].x.toFixed(2) + ' ' + baseY.toFixed(2) +
+                ' L' + pts[0].x.toFixed(2) + ' ' + baseY.toFixed(2) + ' Z';
+
+    var last = pts[N - 1];
+    var thY = yAt(THRESHOLD).toFixed(1);
+
+    lineSvg.innerHTML =
+      '<defs>' +
+        '<linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%"   stop-color="#22d3ee" stop-opacity="0.42"/>' +
+          '<stop offset="55%"  stop-color="#22d3ee" stop-opacity="0.10"/>' +
+          '<stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>' +
+        '</linearGradient>' +
+      '</defs>' +
+      grid +
+      '<line x1="' + padL + '" y1="' + thY + '" x2="' + (W - padR) + '" y2="' + thY +
+        '" stroke="rgba(251,146,60,0.50)" stroke-width="1" stroke-dasharray="5 5"/>' +
+      '<path d="' + areaD + '" fill="url(#areaGrad)"/>' +
+      '<path d="' + lineD + '" fill="none" stroke="#22d3ee" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + last.x.toFixed(2) + '" cy="' + last.y.toFixed(2) +
+        '" r="3.6" fill="#22d3ee"/>' +
+      '<circle class="dot-pulse" cx="' + last.x.toFixed(2) + '" cy="' + last.y.toFixed(2) +
+        '" r="3.6" fill="none" stroke="#22d3ee" stroke-width="1.6"/>';
+  }
+
+  setInterval(function () {
+    var lastVal = series[series.length - 1];
+    var nv = lastVal + (12000 - lastVal) * 0.06 + (Math.random() - 0.5) * 1400;
+    nv = clamp(nv, 8600, 15200);
+    series.push(Math.round(nv));
+    series.shift();
+    renderLine();
+  }, 1200);
+
+  /* ================= 多维柱状分布图 ================= */
+  var barSvg = document.getElementById('barChart');
+  var BARS = [
+    { name: '设备指纹', block: 820,  alert: 420 },
+    { name: 'IP 信誉',  block: 1240, alert: 680 },
+    { name: '行为特征', block: 960,  alert: 520 },
+    { name: '交易模式', block: 620,  alert: 300 },
+    { name: '地理位置', block: 480,  alert: 260 }
+  ];
+
+  function renderBars() {
+    if (!barSvg) return;
+    var rect = barSvg.getBoundingClientRect();
+    var W = Math.max(280, rect.width);
+    var H = Math.max(130, rect.height);
+
+    barSvg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+    var padL = 34, padR = 12, padT = 16, padB = 30;
+    var iw = W - padL - padR;
+    var ih = H - padT - padB;
+    var MAX = 1600;
+
+    var yAt = function (v) { return padT + ih * (1 - v / MAX); };
+    var baseY = padT + ih;
+
+    var g = '';
+    for (var i = 0; i <= 4; i++) {
+      var val = (MAX * i) / 4;
+      var yy = yAt(val);
+      g += '<line x1="' + padL + '" y1="' + yy.toFixed(1) + '" x2="' + (W - padR) +
+           '" y2="' + yy.toFixed(1) + '" stroke="rgba(140,180,230,0.07)" stroke-width="1"/>';
+      g += '<text x="' + (padL - 8) + '" y="' + (yy + 3.5).toFixed(1) +
+           '" text-anchor="end" font-size="10" fill="#5b6b87">' + val + '</text>';
+    }
+
+    var gw = iw / BARS.length;
+    var bw = Math.min(18, gw * 0.26);
+
+    BARS.forEach(function (b, idx) {
+      var cx = padL + gw * idx + gw / 2;
+      var x1 = cx - bw - 2.5;
+      var x2 = cx + 2.5;
+      var y1 = yAt(b.block);
+      var y2 = yAt(b.alert);
+
+      g += '<rect x="' + x1.toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) +
+           '" height="' + (baseY - y1).toFixed(1) + '" rx="2.5" fill="url(#gBlock)"/>';
+      g += '<rect x="' + x2.toFixed(1) + '" y="' + y2.toFixed(1) + '" width="' + bw.toFixed(1) +
+           '" height="' + (baseY - y2).toFixed(1) + '" rx="2.5" fill="url(#gAlert)"/>';
+      g += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) +
+           '" text-anchor="middle" font-size="10.5" fill="#8b9ab4">' + b.name + '</text>';
+    });
+
+    barSvg.innerHTML =
+      '<def

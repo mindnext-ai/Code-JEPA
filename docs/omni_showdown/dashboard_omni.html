@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RiskPulse · 实时风控与服务监控</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    background: #070A11;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    color: #E9F0FB;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* ===================== 画布 ===================== */
+  .app {
+    width: 1280px;
+    height: 800px;
+    padding: 20px;
+    display: grid;
+    grid-template-rows: 56px 104px 284px 1fr;
+    gap: 16px;
+    overflow: hidden;
+    background:
+      radial-gradient(840px 520px at 6% -12%, rgba(76,141,255,.24), transparent 62%),
+      radial-gradient(760px 460px at 98% 0%, rgba(46,224,166,.13), transparent 58%),
+      radial-gradient(820px 560px at 62% 116%, rgba(155,123,255,.18), transparent 64%),
+      #070A11;
+  }
+  .app > * { min-width: 0; min-height: 0; }
+
+  .panel {
+    position: relative;
+    border: 1px solid rgba(126,163,220,.15);
+    border-radius: 14px;
+    background:
+      linear-gradient(158deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 36%),
+      linear-gradient(158deg, #151F30 0%, #0D131E 62%, #0F1724 100%);
+    box-shadow: 0 16px 36px rgba(1,4,10,.45), inset 0 1px 0 rgba(255,255,255,.05);
+    overflow: hidden;
+  }
+  .panel::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 3%, rgba(150,190,255,.34) 50%, transparent 97%);
+    pointer-events: none;
+  }
+
+  /* ===================== 顶部状态栏 ===================== */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 18px;
+  }
+
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+
+  .brand-mark {
+    width: 32px; height: 32px; flex: none;
+    border-radius: 10px;
+    display: grid; place-items: center;
+    background: linear-gradient(140deg, #5AA0FF 0%, #38D6F5 48%, #2EE0A6 100%);
+    box-shadow: 0 6px 18px rgba(76,141,255,.44), inset 0 1px 0 rgba(255,255,255,.55);
+  }
+
+  .brand-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .brand-name {
+    font-size: 14px; font-weight: 650; letter-spacing: .4px;
+    line-height: 1.1; color: #F4F9FF;
+  }
+  .brand-desc {
+    font-size: 11px; color: #8697B0; line-height: 1.15; white-space: nowrap;
+  }
+
+  .top-meta { display: flex; align-items: center; gap: 10px; flex: none; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 28px; padding: 0 12px;
+    border-radius: 9px;
+    background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.015));
+    border: 1px solid rgba(126,163,220,.16);
+    font-size: 11.5px;
+    color: #93A5BF;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill.live {
+    color: #38E7AE;
+    border-color: rgba(46,224,166,.34);
+    background: linear-gradient(180deg, rgba(46,224,166,.16), rgba(46,224,166,.03));
+    box-shadow: 0 0 18px rgba(46,224,166,.12);
+  }
+  .pill b { color: #FF7A8E; font-weight: 650; }
+
+  .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #2EE0A6;
+    box-shadow: 0 0 9px rgba(46,224,166,.95);
+    animation: pulse 1.9s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+
+  .clock {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .9px;
+    color: #E9F0FB;
+    min-width: 78px;
+    text-align: right;
+  }
+
+  /* ===================== KPI 行 ===================== */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .kpis > * { min-width: 0; min-height: 0; }
+
+  .kpi {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 12px 16px 12px 18px;
+    border-radius: 14px;
+    border: 1px solid rgba(126,163,220,.15);
+    background:
+      linear-gradient(158deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 38%),
+      linear-gradient(158deg, #151F30 0%, #0D131E 66%, #0F1724 100%);
+    box-shadow: 0 14px 30px rgba(1,4,10,.42), inset 0 1px 0 rgba(255,255,255,.05);
+    overflow: hidden;
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  }
+  .kpi:hover {
+    transform: translateY(-2px);
+    border-color: rgba(126,163,220,.32);
+    box-shadow: 0 20px 36px rgba(1,4,10,.52), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+
+  .kpi.k-blue  { --accent: #5AA0FF; --glow: rgba(76,141,255,.42); }
+  .kpi.k-green { --accent: #2EE0A6; --glow: rgba(46,224,166,.34); }
+  .kpi.k-amber { --accent: #FFB020; --glow: rgba(255,176,32,.30); }
+  .kpi.k-red   { --accent: #FF5C77; --glow: rgba(255,92,119,.34); }
+
+  .kpi::before {
+    content: '';
+    position: absolute;
+    right: -46px; top: -58px;
+    width: 168px; height: 148px;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, var(--glow) 0%, transparent 70%);
+    opacity: .72;
+    pointer-events: none;
+  }
+  .kpi::after {
+    content: '';
+    position: absolute;
+    left: 0; top: 16px; bottom: 16px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: linear-gradient(180deg, var(--accent), rgba(255,255,255,0));
+  }
+
+  .kpi-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; min-width: 0;
+  }
+  .kpi-label {
+    font-size: 12px; color: #93A5BF; letter-spacing: .3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .delta {
+    font-size: 11px; font-weight: 600;
+    padding: 3px 7px;
+    border-radius: 6px;
+    line-height: 1;
+    white-space: nowrap;
+    flex: none;
+    border: 1px solid transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .delta.good { color: #38E7AE; background: rgba(46,224,166,.13); border-color: rgba(46,224,166,.32); }
+  .delta.warn { color: #FFC061; background: rgba(255,176,32,.13); border-color: rgba(255,176,32,.32); }
+  .delta.bad  { color: #FF7A8E; background: rgba(255,92,119,.13); border-color: rgba(255,92,119,.32); }
+
+  .kpi-value {
+    display: flex; align-items: baseline; gap: 6px;
+    font-size: 29px; font-weight: 650; line-height: 1;
+    letter-spacing: -.6px;
+    font-variant-numeric: tabular-nums;
+    color: #F4F9FF;
+    text-shadow: 0 0 26px var(--glow);
+    white-space: nowrap;
+  }
+  .kpi-unit {
+    font-size: 11.5px; font-weight: 400;
+    color: #8697B0; letter-spacing: 0; text-shadow: none;
+  }
+
+  .kpi-foot {
+    font-size: 11px; color: #7E8FA8; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ===================== 图表行 ===================== */
+  .charts { display: grid; grid-template-columns: 1.62fr 1fr; gap: 16px; }
+  .charts > * { min-width: 0; min-height: 0; }
+
+  .chart-panel {
+    display: flex;
+    flex-direction: column;
+    padding: 13px 16px 12px;
+    overflow: hidden;
+  }
+
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex: none; margin-bottom: 9px; min-width: 0;
+  }
+  .panel-title {
+    display: flex; align-items: center; gap: 9px;
+    font-size: 13px; font-weight: 600; letter-spacing: .2px;
+    color: #EAF2FF;
+    white-space: nowrap; min-width: 0;
+  }
+  .panel-title::before {
+    content: '';
+    width: 3px; height: 13px; flex: none;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #5AA0FF, #2EE0A6);
+    box-shadow: 0 0 9px rgba(90,160,255,.7);
+  }
+  .panel-sub {
+    font-size: 11px; font-weight: 400; color: #7E8FA8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .legend {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 11px; color: #8697B0; white-space: nowrap; flex: none;
+  }
+  .lg-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: linear-gradient(140deg, #38D6F5, #5AA0FF);
+    box-shadow: 0 0 11px rgba(90,160,255,.8);
+  }
+  .lg-dot.bars { background: linear-gradient(140deg, #FFB020, #FF5C77); box-shadow: 0 0 11px rgba(255,140,80,.75); }
+
+  /* -------- 折线图 -------- */
+  .chart-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+
+  .y-axis { width: 46px; flex: none; padding-bottom: 18px; }
+  .y-axis-inner { position: relative; height: 100%; }
+  .y-lbl {
+    position: absolute; right: 2px;
+    transform: translateY(50%);
+    font-size: 10.5px;
+    line-height: 1;
+    color: #7688A2;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .plot-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  .plot { position: relative; flex: 1; min-height: 0; }
+  .plot svg { width: 100%; height: 100%; display: block; }
+  #linePath { filter: drop-shadow(0 0 6px rgba(90,160,255,.55)); }
+
+  .thresh {
+    position: absolute;
+    right: 8px;
+    font-size: 10px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 5px;
+    color: #FFC061;
+    background: rgba(255,176,32,.10);
+    border: 1px solid rgba(255,176,32,.24);
+    white-space: nowrap;
+    transform: translateY(-115%);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .marker {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    width: 1px;
+    background: linear-gradient(180deg,
+      rgba(150,200,255,0) 0%,
+      rgba(150,200,255,.55) 16%,
+      rgba(150,200,255,.55) 84%,
+      rgba(150,200,255,0) 100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s linear;
+  }
+  .dotmark {
+    position: absolute; left: 0; top: 0;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: #8FC4FF;
+    border: 2px solid #0D131E;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 0 0 0 4px rgba(90,160,255,.18), 0 0 16px rgba(90,160,255,.85);
+    transition: opacity .12s linear;
+  }
+
+  .x-axis { position: relative; height: 18px; flex: none; }
+  .x-axis span {
+    position: absolute;
+    top: 5px;
+    transform: translateX(-50%);
+    font-size: 10.5px;
+    color: #7688A2;
+    line-height: 1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* -------- 柱状图 -------- */
+  .bar-chart {
+    flex: 1; min-height: 0;
+    display: flex; align-items: stretch;
+    gap: 9px;
+    padding-top: 2px;
+  }
+  .bar-item {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+  }
+  .bar-val {
+    height: 16px; flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .bar-track {
+    position: relative;
+    flex: 1; min-height: 0;
+    border-radius: 7px 7px 4px 4px;
+    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.012));
+    box-shadow: inset 0 0 0 1px rgba(126,163,220,.08);
+    overflow: hidden;
+  }
+  .bar-fill {
+    position: absolute;
+    left: 50%; bottom: 0;
+    width: 62%;
+    max-width: 34px;
+    min-width: 16px;
+    height: 0;
+    transform: translateX(-50%);
+    border-radius: 6px 6px 3px 3px;
+    transition: height .9s cubic-bezier(.2,.74,.28,1);
+  }
+  .bar-item:hover .bar-track { box-shadow: inset 0 0 0 1px rgba(126,163,220,.24); }
+
+  .bar-label {
+    height: 20px; flex: none;
+    padding-top: 7px;
+    font-size: 11px;
+    color: #7E8FA8;
+    text-align: center;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ===================== 表格区 ===================== */
+  .table-panel {
+    display: flex;
+    flex-direction: column;
+    padding: 13px 16px 6px;
+    overflow: hidden;
+  }
+
+  .filters { display: flex; gap: 7px; flex: none; }
+
+  .filter-btn {
+    height: 27px;
+    padding: 0 12px;
+    display: inline-flex; align-items: center; gap: 6px;
+    border-radius: 8px;
+    border: 1px solid rgba(126,163,220,.16);
+    background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.015));
+    color: #93A5BF;
+    font-family: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease;
+  }
+  .filter-btn:hover {
+    color: #E9F0FB;
+    border-color: rgba(126,163,220,.36);
+    background: linear-gradient(180deg, rgba(90,160,255,.16), rgba(90,160,255,.04));
+  }
+  .filter-btn:focus-visible { outline: 2px solid rgba(90,160,255,.9); outline-offset: 1px; }
+  .filter-btn.active {
+    color: #EAF2FF;
+    border-color: rgba(90,160,255,.55);
+    background: linear-gradient(180deg, rgba(90,160,255,.30), rgba(90,160,255,.10));
+    box-shadow: 0 0 18px rgba(76,141,255,.24), inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .filter-btn .cnt {
+    font-size: 10.5px;
+    color: #7E8FA8;
+    font-variant-numeric: tabular-nums;
+  }
+  .filter-btn.active .cnt { color: #8FC4FF; }
+
+  .table-wrap {
+    flex: 1;
+    min-height: 0;
+    margin-top: 6px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-top: 1px solid rgba(126,163,220,.12);
+  }
+
+  .table-wrap::-webkit-scrollbar { width: 8px; }
+  .table-wrap::-webkit-scrollbar-track { background: transparent; }
+  .table-wrap::-webkit-scrollbar-thumb {
+    background: rgba(126,163,220,.22);
+    border-radius: 4px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .table-wrap::-webkit-scrollbar-thumb:hover { background: rgba(126,163,220,.38); background-clip: padding-box; }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #111A28;
+    font-size: 11px;
+    font-weight: 500;
+    color: #8697B0;
+    text-align: left;
+    letter-spacing: .5px;
+    padding: 9px 10px;
+    border-bottom: 1px solid rgba(126,163,220,.14);
+    white-space: nowrap;
+  }
+
+  tbody td {
+    padding: 9px 10px;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: #DCE7F7;
+    border-bottom: 1px solid rgba(126,163,220,.07);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  tbody tr { transition: background .14s ease; }
+  tbody tr:nth-child(even) { background: rgba(255,255,255,.014); }
+  tbody tr:hover { background: linear-gradient(90deg, rgba(90,160,255,.16), rgba(90,160,255,.03)); }
+  tbody tr:last-child td { border-bottom: none; }
+
+  .c-time   { font-variant-numeric: tabular-nums; color: #9FB0C8; }
+  .c-id     { font-variant-numeric: tabular-nums; color: #7E8FA8; letter-spacing: .2px; }
+  .c-type   { color: #E4EDFA; font-weight: 500; }
+  .c-entity { color: #9FB0C8; font-variant-numeric: tabular-nums; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 21px; padding: 0 9px;
+    border-radius: 11px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .badge i { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .badge.high { color: #FF7A8E; background: rgba(255,92,119,.13); border-color: rgba(255,92,119,.34); }
+  .badge.high i { background: #FF5C77; box-shadow: 0 0 8px rgba(255,92,119,.9); }
+  .badge.warn { color: #FFC061; background: rgba(255,176,32,.13); border-color: rgba(255,176,32,.34); }
+  .badge.warn i { background: #FFB020; box-shadow: 0 0 8px rgba(255,176,32,.9); }
+  .badge.ok   { color: #38E7AE; background: rgba(46,224,166,.12); border-color: rgba(46,224,166,.32); }
+  .badge.ok i { background: #2EE0A6; box-shadow: 0 0 8px rgba(46,224,166,.9); }
+
+  .act { font-size: 11.5px; font-weight: 500; }
+  .act.blocked { color: #FF7A8E; }
+  .act.amber   { color: #FFC061; }
+  .act.green   { color: #38E7AE; }
+  .act.muted   { color: #8697B0; }
+
+  .empty-row td {
+    text-align: center;
+    color: #7E8FA8;
+    padding: 26px 10px;
+    font-size: 12px;
+  }
+
+  /* ===================== Tooltip ===================== */
+  .tooltip {
+    position: fixed;
+    left: 0; top: 0;
+    z-index: 100;
+    min-width: 132px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: linear-gradient(160deg, #16203180, #0B111C) , #0B111C;
+    background-color: #0B111C;
+    border: 1px solid rgba(126,163,220,.3);
+    box-shadow: 0 12px 30px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03) inset;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s linear;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .tt-time {
+    font-size: 11px;
+    color: #8697B0;
+    margin-bottom: 5px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .3px;
+  }
+  .tt-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .tt-k { color: #8697B0; font-size: 11.5px; }
+  .tt-v {
+    color: #EAF2FF;
+    font-size: 13px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 14px rgba(90,160,255,.6);
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ============ 顶部状态栏 ============ -->
+  <header class="topbar panel">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2.4 20.2 5.9v6.2c0 4.9-3.6 8.6-8.2 10-4.6-1.4-8.2-5.1-8.2-10V5.9z"
+                fill="rgba(255,255,255,.94)"/>
+          <path d="M8.1 12.3l2.6 2.7 5-5.6" fill="none" stroke="#2B6CE0"
+                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">RiskPulse</div>
+        <div class="brand-desc">实时风控与服务质量监控</div>
+      </div>
+    </div>
+
+    <div class="top-meta">
+      <span class="pill live"><i class="dot"></i>数据流正常</span>
+      <span class="pill">集群 cn-sh-03</span>
+      <span class="pill">今日拦截 <b>1,284</b></span>
+      <span class="clock" id="clock">--:--:--</span>
+    </div>
+  </header>
+
+  <!-- ============ KPI 行 ============ -->
+  <section class="kpis">
+    <div class="kpi k-blue">
+      <div class="kpi-head">
+        <span class="kpi-label">实时吞吐量</span>
+        <span class="delta good">▲ 12.4%</span>
+      </div>
+      <div class="kpi-value"><span id="v1">48,392</span><span class="kpi-unit">req/s</span></div>
+      <div class="kpi-foot">峰值 53,180 · 均值 46,102</div>
+    </div>
+
+    <div class="kpi k-green">
+      <div class="kpi-head">
+        <span class="kpi-label">风险拦截率</span>
+        <span class="delta good">▲ 0.6%</span>
+      </div>
+      <div class="kpi-value"><span>96.4</span><span class="kpi-unit">%</span></div>
+      <div class="kpi-foot">今日拦截 1,284 次 · 放行 63,920</div>
+    </div>
+
+    <div class="kpi k-amber">
+      <div class="kpi-head">
+        <span class="kpi-label">P95 响应延迟</span>
+        <span class="delta good">▼ 4.1%</span>
+      </div>
+      <div class="kpi-value"><span>128</span><span class="kpi-unit">ms</span></div>
+      <div class="kpi-foot">SLA 阈值 200 ms · 健康</div>
+    </div>
+
+    <div class="kpi k-red">
+      <div class="kpi-head">
+        <span class="kpi-label">活跃告警</span>
+        <span class="delta warn">▲ 3</span>
+      </div>
+      <div class="kpi-value"><span>27</span><span class="kpi-unit">条</span></div>
+      <div class="kpi-foot">高危 4 · 警告 5 · 待复核 2</div>
+    </div>
+  </section>
+
+  <!-- ============ 图表行 ============ -->
+  <section class="charts">
+
+    <!-- 折线图 -->
+    <div class="panel chart-panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          实时吞吐趋势
+          <span class="panel-sub">最近 60 秒 · 每 1.5s 刷新</span>
+        </div>
+        <div class="legend"><span class="lg-dot"></span>request / second</div>
+      </div>
+
+      <div class="chart-body">
+        <div class="y-axis">
+          <div class="y-axis-inner" id="yAxis"></div>
+        </div>
+
+        <div class="plot-wrap">
+          <div class="plot" id="plot">
+            <svg viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%"   stop-color="#38D6F5"/>
+                  <stop offset="52%"  stop-color="#5AA0FF"/>
+                  <stop offset="100%" stop-color="#9B7BFF"/>
+                </linearGradient>
+                <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%"   stop-color="#5AA0FF" stop-opacity="0.46"/>
+                  <stop offset="52%"  stop-color="#38D6F5" stop-opacity="0.16"/>
+                  <stop offset="100%" stop-color="#38D6F5" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+
+              <g id="gridLines"></g>
+
+              <path id="areaPath" fill="url(#areaGrad)" d=""/>
+              <path id="linePath" fill="none" stroke="url(#lineGrad)" stroke-width="2.4"
+                    stroke-linejoin="round" stroke-linecap="round"
+                    vector-effect="non-scaling-stroke" d=""/>
+            </svg>
+
+            <div class="thresh" id="thresh">预警线 52,000</div>
+            <div class="marker" id="marker"></div>
+            <div class="dotmark" id="dotmark"></div>
+          </div>
+
+          <div class="x-axis">
+            <span style="left:0;transform:translateX(0)">-60s</span>
+            <span style="left:25%">-45s</span>
+            <span style="left:50%">-30s</span>
+            <span style="left:75%">-15s</span>
+            <span style="left:100%;transform:translateX(-100%)">现在</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 柱状图 -->
+    <div class="panel chart-panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          风险维度分布
+          <span class="panel-sub">近 1 小时命中选择</span>
+        </div>
+        <div class="legend"><span class="lg-dot bars"></span>命中量</div>
+      </div>
+      <div class="bar-chart" id="barChart"></div>
+    </div>
+
+  </section>
+
+  <!-- ============ 告警事件表格 ============ -->
+  <section class="panel table-panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        告警事件
+        <span class="panel-sub">实时接入 · 按风险等级筛选</span>
+      </div>
+      <div class="filters" id="filters">
+        <button class="filter-btn active" type="button" data-level="all">全部<span class="cnt" data-cnt="all">0</span></button>
+        <button class="filter-btn" type="button" data-level="high">高危<span class="cnt" data-cnt="high">0</span></button>
+        <button class="filter-btn" type="button" data-level="warn">警告<span class="cnt" data-cnt="warn">0</span></button>
+        <button class="filter-btn" type="button" data-level="ok">正常<span class="cnt" data-cnt="ok">0</span></button>
+      </div>
+    </div>
+
+    <div class="table-wrap" id="tableWrap">
+      <table>
+        <colgroup>
+          <col style="width:12%">
+          <col style="width:16%">
+          <col style="width:21%">
+          <col style="width:20%">
+          <col style="width:12%">
+          <col style="width:19%">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>事件 ID</th>
+            <th>风险类型</th>
+            <th>主体</th>
+            <th>等级</th>
+            <th>处置</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  function fmt(n) { return Number(n).toLocaleString('en-US'); }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+  /* =========================================================
+     0. 时钟
+     ========================================================= */
+  function tickClock() {
+    var d = new Date();
+    $('clock').textContent = pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  /* =========================================================
+     1. 折线图 —— 环形缓冲 + 帧插值
+     ========================================================= */
+  var N = 60, LO = 42000, HI = 54000, VW = 1000, VH = 400;
+  var vals = [], targets = [];
+
+  (function seed() {
+    var cur = 48700;
+    for (var i = 0; i < N; i++) {
+      cur += (Math.random() - 0.5) * 1500;
+      cur = Math.max(45600, Math.min(51400, cur));
+      vals.push(cur);
+      targets.push(cur);
+    }
+  })();
+
+  var linePath = $('linePath'), areaPath = $('areaPath'), gridG = $('gridLines'),
+      yAxisEl = $('yAxis'), plotEl = $('plot'), markerEl = $('marker'),
+      dotEl = $('dotmark'), tooltipEl = $('tooltip'), threshEl = $('thresh');
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  /* --- 网格线 --- */
+  (function drawGrid() {
+    [0.25, 0.5, 0.75].forEach(function (p) {
+      var l = document.createElementNS(SVGNS, 'line');
+      l.setAttribute('x1', 0);
+      l.setAttribute('x2', VW);
+      l.setAttribute('y1', VH * p);
+      l.setAttribute('y2', VH * p);
+      l.setAttribute('stroke', 'rgba(126,163,220,0.14)');
+      l.setAttribute('stroke-width', '1');
+      l.setAttribute('stroke-dasharray', '4 7');
+      l.setAttribute('vector-effect', 'non-scaling-stroke');
+      gridG.appendChild(l);
+    });
+    [0.2, 0.4, 0.6, 0.8].forEach(function (p) {
+      var l = document.createElementNS(SVGNS, 'line');
+      l.setAttribute('x1', VW * p);
+      l.setAttribute('x2', VW * p);
+      l.setAttribute('y1', 0);
+      l.setAttribute('y2', VH);
+      l.setAttribute('stroke', 'rgba(126,163,220,0.075)');
+      l.setAttribute('stroke-width', '1');
+      l.setAttribute('stroke-dasharray', '4 7');
+      l.setAttribute('vector-effect', 'non-scaling-stroke');
+      gridG.appendChild(l);
+    });
+
+    /* 预警线 52,000 */
+    var warnRatio = (52000 - LO) / (HI - LO);
+    var warnY = VH - warnRatio * VH;
+    var wl = document.createElementNS(SVGNS, 'line');
+    wl.setAttribute('x1', 0);
+    wl.setAttribute('x2', VW);
+    wl.setAttribute('y1', warnY.toFixed(1));
+    wl.setAttribute('y2', warnY.toFixed(1));
+    wl.setAttribute('stroke', 'rgba(255,176,32,0.42)');
+    wl.setAttribute('stroke-width', '1');
+    wl.setAttribute('stroke-dasharray', '7 6');
+    wl.setAttribute('vector-effect', 'non-scaling-stroke');
+    gridG.appendChild(wl);
+
+    threshEl.style.top = ((1 - warnRatio) * 100).toFixed(2) + '%';
+  })();
+
+  /* --- Y 轴刻度 --- */
+  (function renderYAxis() {
+    var html = '';
+    [0, 25, 50, 75, 100].forEach(function (p) {
+      var v = LO + (HI - LO) * p / 100;
+      html += '<span class="y-lbl" style="bottom:' + p + '%">' + fmt(v) + '</span>';
+    });
+    yAxisEl.innerHTML = html;
+  })();
+
+  function paint() {
+    var span = HI - LO;
+    var topLimit = 8, bottomLimit = VH - 8;
+    var d = '';
+    for (var i = 0; i < N; i++) {
+      var x = (i / (N - 1)) * VW;
+      var y = VH - ((vals[i] - LO) / span) * VH;
+      if (y < topLimit) y = topLimit;
+      if (y > bottomLimit) y = bottomLimit;
+      d += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1);
+    }
+    linePath.setAttribute('d', d);
+    areaPath.setAttribute('d', d + 'L' + VW + ',' + VH + 'L0,' + VH + 'Z');
+  }
+
+  function tick() {
+    targets.shift();
+    var last = targets[targets.length - 1];
+    var nv = last + (Math.random() - 0.5) * 1800;
+    nv = Math.max(45200, Math.min(52000, nv));
+    targets.push(nv);
+    var v1 = $('v1');
+    if (v1) v1.textContent = fmt(Math.round(nv));
+  }
+
+  function loop() {
+    for (var i = 0; i < N; i++) {
+      vals[i] += (targets[i] - vals[i]) * 0.04;
+    }
+    paint();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  setInterval(tick, 1500);
+
+  /* --- 悬停交互 --- */
+  function placeTooltip(clientX, clientY) {
+    var tw = tooltipEl.offsetWidth, th = tooltipEl.offsetHeight;
+    var left = clientX + 14;
+    var top = clientY - th - 12;
+    if (left + tw > window.innerWidth - 8) left = clientX - tw - 14;
+    if (left < 8) left = 8;
+    if (top < 8) top = clientY + 18;
+    if (top + th > window.innerHeight - 8) top = window.innerHeight - th - 8;
+    tooltipEl.style.left = left + 'px';
+    tooltipEl.style.top = top + 'px';
+  }
+
+  plotEl.addEventListener('mousemove', function (e) {
+    var r = plotEl.getBoundingClientRect();
+    if (r.width <= 0) return;
+
+    var px = (e.clientX - r.left) / r.width;
+    var i = Math.max(0, Math.min(N - 1, Math.round(px * (N - 1))));
+    var ratio = (vals[i] - LO) / (HI - LO);
+    var topPct = (1 - ratio) * 100;
+
+    markerEl.style.left = (i / (N - 1) * 100) + '%';
+    markerEl.style.opacity = '1';
+    dotEl.style.left = (i / (N - 1) * 100) + '%';
+    dotEl.style.top = topPct + '%';
+    dotEl.style.opacity = '1';
+
+    tooltipEl.innerHTML =
+      '<div class="tt-time">T-' + (N - 1 - i) + 's</div>' +
+      '<div class="tt-row"><span class="tt-k">吞吐量</span>' +
+      '<span class="tt-v">' + fmt(Math.round(vals[i])) + ' req/s</span></div>';
+    tooltipEl.style.opacity = '1';
+    placeTooltip(e.clientX, e.clientY);
+  });
+
+  plotEl.addEventListener('mouseleave', function () {
+    markerEl.style.opacity = '0';
+    dotEl.style.opacity = '0';
+    tooltipEl.style.opacity = '0';
+  });
+
+  /* =========================================================
+     2. 柱状图
+     ========================================================= */
+  var BARS = [
+    { label: '设备指纹', v: 1284, c: '#5AA0FF', g: 'rgba(90,160,255,.28)' },
+    { label: '行为序列', v: 968,  c: '#38D6F5', g: 'rgba(56,214,245,.26)' },
+    { label: '位置异常', v: 742,  c: '#2EE0A6', g: 'rgba(46,224,166,.24)' },
+    { label: '代理 IP',  v: 615,  c: '#FFB020', g: 'rgba(255,176,32,.22)' },
+    { label: '频次突增', v: 438,  c: '#9B7BFF', g: 'rgba(155,123,255,.24)' },
+    { label: '团伙关联', v: 271,  c: '#FF5C77', g: 'rgba(255,92,119,.22)' }
+  ];
+
+  var barChartEl = $('barChart');
+  var maxBar = Math.max.apply(null, BARS.map(function (b) { return b.v; }));
+
+  barChartEl.innerHTML = BARS.map(function (b) {
+    var h = (b.v / maxBar * 100).toFixed(1);
+    return '<div class="bar-item">' +
+             '<div class="bar-val" style="color:' + b.c + '">' + fmt(b.v) + '</div>' +
+             '<div class="bar-track">' +
+               '<div class="bar-fill" data-h="' + h + '" ' +
+                    'style="height:0;background:linear-gradient(180deg,' + b.c + ' 0%, ' + b.g + ' 100%);' +
+                    'box-shadow:0 0 16px ' + b.g + '"></div>' +
+             '</div>' +
+             '<div class="bar-label">' + b.label + '</div>' +
+           '</div>';
+  }).join('');
+
+  requestAnimationFrame(function () {
+    var fills = barChartEl.querySelectorAll('.bar-fill');
+    for (var i = 0; i < fills.length; i++) {
+      (function (el, idx) {
+        setTimeout(function () {
+          el.style.height = el.getAttribute('data-h') + '%';
+        }, 60 * idx + 80);
+      })(fills[i], i);
+    }
+  });
+
+  /* =========================================================
+     3. 告警事件表格
+     ========================================================= */
+  var LEVEL_TXT = { high: '高危', warn: '警告', ok: '正常' };
+
+  var RAW = [
+    { id: 'EV-90412', type: '设备指纹伪造',     entity: 'uid: 8F3A…A1',      level: 'high', act: '已拦截',   cls: 'blocked', off: 12 },
+    { id: 'EV-90408', type: '代理 IP 高频切换', entity: 'ip: 203.0.113.42',  level: 'high', act: '已拦截',   cls: 'blocked', off: 48 },
+    { id: 'EV-90403', type: '行为序列异常',     entity: 'uid: C21D…7B',      level: 'warn', act: '人工复核', cls: 'amber',   off: 96 },
+    { id: 'EV-90397', type: '优惠券并发领取',   entity: 'uid: 4B90…E2',      level: 'warn', act: '已限流',   cls: 'amber',   off: 141 },
+    { id: 'EV-90390', type: '地理位置突变',     entity: 'uid: 7D1F…9C',      level: 'high', act: '已拦截',   cls: 'blocked', off: 188 },
+    { id: 'EV-90384', type: '团伙关联命中',     entity: 'group: G-3391',     level: 'high', act: '已拦截',   cls: 'blocked', off: 236 },
+    { id: 'EV-90378', type: '单账号多终端登录', entity: 'uid: A55E…03',      level: 'warn', act: '二次验证', cls: 'amber',   off: 281 },
+    { id: 'EV-90371', type: '接口调用频次突增', entity: 'svc: pay-gateway',  level: 'warn', act: '已限流',   cls: 'amber',   off: 327 },
+    { id: 'EV-90366', type: '设备环境越狱特征', entity: 'uid: 9C77…D4',      level: 'ok',   act: '持续观察', cls: 'muted',   off: 372 },
+    { id: 'EV-90359', type: '人机验证失败',     entity: 'ip: 198.51.100.7',  level: 'ok',   act: '放行',     cls: 'green',   off: 418 },
+    { id: 'EV-90352', type: '支付卡片校验失败', entity: 'uid: 1E2B…6F',      level: 'high', act: '已拦截',   cls: 'blocked', off: 465 },
+    { id: 'EV-90346', type: '短信轰炸特征',     entity: 'ip: 192.0.2.88',    level: 'warn', act: '已限流',   cls: 'amber',   off: 512 },
+    { id: 'EV-90340', type: '浏览器指纹聚变',   entity: 'uid: 63AD…51',      level: 'ok',   act: '持续观察', cls: 'muted',   off: 558 },
+    { id: 'EV-90333', type: '归因链路异常',     entity: 'uid: B40C…9A',      level: 'ok',   act: '放行',     cls: 'green',   off: 604 },
+    { id: 'EV-90326', type: '多账户同设备',     entity: 'device: D-8812',    level: 'high', act: '已拦截',   cls: 'blocked', off: 651 },
+    { id: 'EV-90319', type: '注册批量特征',     entity: 'ip: 203.0.113.9',   level: 'warn', act: '人工复核', cls: 'amber',   off: 698 },
+    { id: 'EV-90312', type: '会话令牌重放',     entity: 'uid: 2F08…C5',      level: 'high', act: '已拦截',   cls: 'blocked', off: 744 },
+    { id: 'EV-90305', type: '跨境地址跳变',     entity: 'uid: D719…8E',      level: 'ok',   act: '放行',     cls: 'green',   off: 791 }
+  ];
+
+  var nowSec = Math.floor(Date.now() / 1000);
+  var EVENTS = RAW.map(function (e) {
+    var t = new Date((nowSec - e.off) * 1000);
+    return {
+      time: pad2(t.getHours()) + ':' + pad2(t.getMinutes()) + ':' + pad2(t.getSeconds()),
+      id: e.id, type: e.type, entity: e.entity,
+      level: e.level, act: e.act, cls: e.cls
+    };
+  });
+
+  var tbody = $('tbody');
+  var filterWrap = $('filters');
+
+  function renderTable(level) {
+    var rows = EVENTS.filter(function (e) {
+      return level === 'all' || e.level === level;
+    });
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr class="empty-row"><td colspan="6">当前筛选条件下暂无告警事件</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(function (e) {
+      return '<tr>' +
+        '<td class="c-time">' + e.time + '</td>' +
+        '<td class="c-id">' + e.id + '</td>' +
+        '<td class="c-type">' + e.type + '</td>' +
+        '<td class="c-entity">' + e.entity + '</td>' +
+        '<td><span class="badge ' + e.level + '"><i></i>' + LEVEL_TXT[e.level] + '</span></td>' +
+        '<td><span class="act ' + e.cls + '">' + e.act + '</span></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function updateCounts() {
+    var counts = { all: EVENTS.length, high: 0, warn: 0, ok: 0 };
+    EVENTS.forEach(function (e) { counts[e.level]++; });
+    var spans = filterWrap.querySelectorAll('.cnt');
+    for (var i = 0; i < spans.length; i++) {
+      var k = spans[i].getAttribute('data-cnt');
+      spans[i].textContent = counts[k] || 0;
+    }
+  }
+
+  filterWrap.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('.filter-btn') : null;
+    if (!btn) return;
+    var btns = filterWrap.querySelectorAll('.filter-btn');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.remove('active');
+    btn.classList.add('active');
+    renderTable(btn.getAttribute('data-level'));
+  });
+
+  updateCounts();
+  renderTable('all');
+
+})();
+</script>
+</body>
+</html>

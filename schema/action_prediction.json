@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jepa-agent.local/schema/action_prediction.json",
+  "title": "ActionPrediction",
+  "description": "AbstractAction and PredictedDelta (Δz_hat) in the JEPA latent prediction pipeline.",
+  "type": "object",
+  "$defs": {
+    "AbstractAction": {
+      "type": "object",
+      "required": ["action_id", "tool_name", "kind", "summary", "target_files", "target_symbols", "command", "raw_arguments"],
+      "properties": {
+        "action_id": { "type": "string" },
+        "tool_name": { "type": "string" },
+        "kind": { "type": "string", "enum": ["read", "write", "shell", "other"] },
+        "summary": { "type": "string" },
+        "target_files": { "type": "array", "items": { "type": "string" } },
+        "target_symbols": { "type": "array", "items": { "type": "string" } },
+        "command": { "type": ["string", "null"] },
+        "raw_arguments": { "type": "object" }
+      }
+    },
+    "PredictedDelta": {
+      "type": "object",
+      "required": [
+        "action_id",
+        "affected_files",
+        "affected_symbols",
+        "expected_test_delta",
+        "invariant_risks",
+        "safety_risk",
+        "blast_radius_score",
+        "goal_distance",
+        "uncertainty",
+        "recalled_memories",
+        "rationale",
+        "provider_used"
+      ],
+      "properties": {
+        "action_id": { "type": "string" },
+        "affected_files": { "type": "array", "items": { "type": "string" } },
+        "affected_symbols": { "type": "array", "items": { "type": "string" } },
+        "expected_test_delta": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "enum": ["pass", "fail", "unknown"] }
+        },
+        "invariant_risks": { "type": "array", "items": { "type": "string" } },
+        "safety_risk": { "type": "number", "minimum": 0, "maximum": 1 },
+        "blast_radius_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "goal_distance": { "type": "number", "minimum": 0, "maximum": 1 },
+        "uncertainty": { "type": "number", "minimum": 0, "maximum": 1 },
+        "recalled_memories": { "type": "array", "items": { "type": "string" } },
+        "rationale": { "type": "string" },
+        "provider_used": { "type": "string" }
+      }
+    }
+  },
+  "properties": {
+    "action": { "$ref": "#/$defs/AbstractAction" },
+    "prediction": { "$ref": "#/$defs/PredictedDelta" }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "model": "OmniCodeJEPAV4 (5-Head Multi-Domain)",
+  "n_params": 4472685,
+  "train_samples": 29380,
+  "ood_test_samples": 7761,
+  "languages": {
+    "typescript": 7242,
+    "python": 17988,
+    "javascript": 2593,
+    "go": 2216,
+    "rust": 3653,
+    "infra": 2465,
+    "cpp": 984
+  },
+  "heldout_repos": [
+    "colinhacks__zod",
+    "gin-gonic__gin",
+    "pallets__werkzeug",
+    "serde-rs__serde"
+  ],
+  "best_mean_ood_auc": 0.8947,
+  "best_ood_eval": {
+    "r_eff": 6.07,
+    "head_aucs": {
+      "logic_regression": 0.8378,
+      "security_vuln": 0.954,
+      "perf_resource": 0.8985,
+      "breaking_api_infra": 0.9706,
+      "benign_refactor": 0.8126
+    },
+    "pair_acc": {
+      "all_ood": {
+        "acc": 86.65,
+        "n": 1221
+      },
+      "zero_shot_rust_serde": {
+        "acc": 87.38,
+        "n": 214
+      },
+      "ood_go_ts": {
+        "acc": 84.49,
+        "n": 748
+      },
+      "security_head1": {
+        "acc": 86.05,
+        "n": 43
+      },
+      "perf_head2": {
+        "acc": 83.56,
+        "n": 146
+      },
+      "infra_head3": {
+        "acc": 91.38,
+        "n": 58
+      }
+    },
+    "benign_refactor_audit": {
+      "n_refactors": 566,
+      "mean_benign_refactor_prob": 0.7037,
+      "mean_logic_risk": 0.3508
+    }
+  },
+  "elapsed_sec": 160.74,
+  "ckpt_path": "E:\\Desktop\\software\\jepa-agent\\data\\omni_code_jepa_v4_5head.pt"
+}

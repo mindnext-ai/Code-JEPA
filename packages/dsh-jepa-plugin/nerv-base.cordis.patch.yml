@@ -1,0 +1,26 @@
+# Cordis patch overlay registering https://api.nerv-base.com/v1 for DeepSeek Harness (`dsh`)
+# Reads JEPA_API_KEY from the invoking directory's .env or environment (never hardcoded).
+
+- insert:
+    - id: llm-pi-ai-nerv-base
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: nerv-base
+        displayName: Nerv-Base
+        apiKeyEnv: JEPA_API_KEY
+        api: openai-completions
+        baseURL: https://api.nerv-base.com/v1
+        compat:
+          thinkingFormat: deepseek
+        models:
+          - id: DeepSeek-V4.1-Flash
+            name: DeepSeek-V4.1-Flash
+            contextWindow: 131072
+          - id: DeepSeek-V4-Pro
+            name: DeepSeek-V4-Pro
+            contextWindow: 131072
+
+- id: agent-default-model
+  config:
+    provider: nerv-base
+    model: DeepSeek-V4.1-Flash

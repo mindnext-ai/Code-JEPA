@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jepa-agent.local/schema/world_state.json",
+  "title": "RepoWorldState",
+  "description": "Compact abstract latent representation z_t of a code repository for JEPA planning and surprise calibration.",
+  "type": "object",
+  "required": [
+    "repo_root",
+    "goal",
+    "state_hash",
+    "repo_map",
+    "dependency_graph",
+    "dependents_graph",
+    "git_summary",
+    "verification_matrix",
+    "invariants",
+    "inspected_files",
+    "timestamp"
+  ],
+  "properties": {
+    "repo_root": { "type": "string" },
+    "goal": { "type": "string" },
+    "state_hash": { "type": "string" },
+    "repo_map": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["name", "kind", "signature", "line"],
+          "properties": {
+            "name": { "type": "string" },
+            "kind": { "type": "string" },
+            "signature": { "type": "string" },
+            "line": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "dependency_graph": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    },
+    "dependents_graph": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    },
+    "git_summary": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "verification_matrix": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["pass", "fail", "unknown"]
+      }
+    },
+    "invariants": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "inspected_files": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "timestamp": { "type": "string" }
+  }
+}

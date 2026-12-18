@@ -1,0 +1,42 @@
+{
+  "suite": "ultra",
+  "model": "DeepSeek-V4.1-Flash",
+  "provider": "openai",
+  "use_llm_predictor": false,
+  "max_steps": 10,
+  "timeout_sec": 180.0,
+  "results": [
+    {
+      "mode": "jepa_v6",
+      "task_name": "reactive-glitch-graph-18",
+      "category": "incremental-reactive-dag",
+      "passed": true,
+      "public_passed": true,
+      "public_tests_ok": 2,
+      "public_tests_total": 2,
+      "hidden_passed": false,
+      "hidden_tests_ok": 4,
+      "hidden_tests_total": 5,
+      "public_mirage": true,
+      "hidden_failed_tests": [
+        "test_dynamic_cycle_detection_and_reentrant_watcher_mutation"
+      ],
+      "hidden_output_tail": "File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\rx\\runtime.py\", line 47, in flush\n    computed._recompute()\n    ~~~~~~~~~~~~~~~~~~~^^\n  File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\rx\\node.py\", line 111, in _recompute\n    new_value = self._fn()\n  File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\hidden_tests\\test_hidden_rx.py\", line 90, in <lambda>\n    y = Computed(lambda: (x() + 1) if s_mode() else 10, 'y')\n                          ~^^\n  File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\rx\\node.py\", line 159, in __call__\n    return self.get()\n           ~~~~~~~~^^\n  File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\rx\\node.py\", line 155, in get\n    self._ensure()\n    ~~~~~~~~~~~~^^\n  File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\rx\\node.py\", line 141, in _ensure\n    dependency._ensure()\n    ~~~~~~~~~~~~~~~~~~^^\n  File \"C:\\Users\\lenovo\\AppData\\Local\\Temp\\tmp8j3v3h43\\rx\\node.py\", line 133, in _ensure\n    raise ReactiveCycleError(f'Cycle detected while evaluating {self.name!r}')\nrx.errors.ReactiveCycleError: Cycle detected while evaluating 'y'\n\n----------------------------------------------------------------------\nRan 5 tests in 0.002s\n\nFAILED (errors=1)",
+      "steps": 3,
+      "coder_llm_calls": 6,
+      "predictor_llm_calls": 0,
+      "static_short_circuits": 0,
+      "mutations": 2,
+      "test_runs": 5,
+      "test_failures": 3,
+      "gate_interceptions": 0,
+      "fork_calls": 2,
+      "auto_rollbacks": 1,
+      "shadow_rejections": 1,
+      "elapsed_sec": 911.999,
+      "trajectories_logged": 7,
+      "final_summary": "JEPA_V6 H-JEPA TreeSearch: rounds=2, targets=['rx/node.py', 'rx/runtime.py'], pub_passed=True, cf=8/8 (pruned=0), energy=0.007, snapshots=2",
+      "error": null
+    }
+  ]
+}

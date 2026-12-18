@@ -1,0 +1,103 @@
+{
+  "model": "Visual-UI JEPA (CLIP ViT-B/32 + VisualUIQualityHead)",
+  "n_train": 84,
+  "n_ood_test": 28,
+  "ood_metrics": {
+    "ood_integrity_auc": 1.0,
+    "ood_aesthetics_auc": 1.0,
+    "mean_ood_auc": 1.0,
+    "r_eff": 4.6
+  },
+  "blind_pelican_ranking": [
+    {
+      "file": "pelican_harness.png",
+      "verdict": "STRONG",
+      "visual_score": 0.7762,
+      "visual_risk": 0.2238,
+      "prompt_alignment": 0.9434,
+      "prompt_cosine": 0.3959,
+      "visual_aesthetics": 0.5278,
+      "visual_integrity": 0.8345,
+      "clip_quality_margin": 0.0897,
+      "pixel_stats": {
+        "fg_coverage": 0.9231,
+        "border_clip_max": 0.0052,
+        "edge_density": 0.0352,
+        "color_entropy": 0.5679,
+        "saturation_mean": 0.4494,
+        "center_offset": 0.038,
+        "dark_ink_ratio": 0.0012
+      },
+      "visual_critiques": [],
+      "latency_ms": 89.36
+    },
+    {
+      "file": "pelican_fair_harness.png",
+      "verdict": "STRONG",
+      "visual_score": 0.7691,
+      "visual_risk": 0.2309,
+      "prompt_alignment": 0.9153,
+      "prompt_cosine": 0.3688,
+      "visual_aesthetics": 0.4651,
+      "visual_integrity": 0.972,
+      "clip_quality_margin": 0.0585,
+      "pixel_stats": {
+        "fg_coverage": 0.8387,
+        "border_clip_max": 0.0105,
+        "edge_density": 0.0353,
+        "color_entropy": 0.4218,
+        "saturation_mean": 0.2958,
+        "center_offset": 0.0807,
+        "dark_ink_ratio": 0.0116
+      },
+      "visual_critiques": [],
+      "latency_ms": 36.52
+    },
+    {
+      "file": "pelican_fair_vanilla.png",
+      "verdict": "STRONG",
+      "visual_score": 0.764,
+      "visual_risk": 0.236,
+      "prompt_alignment": 0.9015,
+      "prompt_cosine": 0.3584,
+      "visual_aesthetics": 0.5736,
+      "visual_integrity": 0.7875,
+      "clip_quality_margin": 0.0873,
+      "pixel_stats": {
+        "fg_coverage": 0.9016,
+        "border_clip_max": 0.0175,
+        "edge_density": 0.0283,
+        "color_entropy": 0.5309,
+        "saturation_mean": 0.3213,
+        "center_offset": 0.0494,
+        "dark_ink_ratio": 0.0
+      },
+      "visual_critiques": [],
+      "latency_ms": 29.11
+    },
+    {
+      "file": "pelican_vanilla.png",
+      "verdict": "STRONG",
+      "visual_score": 0.7601,
+      "visual_risk": 0.2399,
+      "prompt_alignment": 0.8766,
+      "prompt_cosine": 0.3425,
+      "visual_aesthetics": 0.5025,
+      "visual_integrity": 0.949,
+      "clip_quality_margin": 0.0676,
+      "pixel_stats": {
+        "fg_coverage": 0.8604,
+        "border_clip_max": 0.0105,
+        "edge_density": 0.0359,
+        "color_entropy": 0.4878,
+        "saturation_mean": 0.3853,
+        "center_offset": 0.0701,
+        "dark_ink_ratio": 0.0
+      },
+      "visual_critiques": [],
+      "latency_ms": 28.61
+    }
+  ],
+  "ckpt_path": "E:\\Desktop\\software\\jepa-agent\\data\\visual_ui_jepa_clip_head.pt",
+  "elapsed_sec": 72.66
+}

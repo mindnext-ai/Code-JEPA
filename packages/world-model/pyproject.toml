@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jepa-world-model"
+version = "0.1.0"
+description = "JEPA-inspired coding world model engine for agent harnesses"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.26"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

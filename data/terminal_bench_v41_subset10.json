@@ -1,0 +1,122 @@
+{
+  "benchmark": "terminal-bench-4.1",
+  "tag": "v4.1.0",
+  "selection_rule": "deterministic stratified round-robin over 52 single-container CPU tasks sorted by (-category_count, category_name) and alphabetical task_id",
+  "eligible_pool_size": 52,
+  "tasks": [
+    {
+      "task_id": "atrx-vep-crispr",
+      "category": "Science",
+      "subcategory": "Biology",
+      "expert_time_estimate_hours": 7.0,
+      "artifacts": [
+        "/app/output/mutation.report.json"
+      ],
+      "verifier_timeout_sec": 600.0
+    },
+    {
+      "task_id": "bun-sourcemap-leak",
+      "category": "Software",
+      "subcategory": "Systems",
+      "expert_time_estimate_hours": 1.5,
+      "artifacts": [
+        "/app/package.json",
+        "/app/tsconfig.json",
+        "/app/visibility.json",
+        "/app/scripts/",
+        "/app/src/"
+      ],
+      "verifier_timeout_sec": 600.0
+    },
+    {
+      "task_id": "batched-eval-parity",
+      "category": "ML",
+      "subcategory": "Evaluation",
+      "expert_time_estimate_hours": 24.0,
+      "artifacts": [
+        "/app/evalbench/"
+      ],
+      "verifier_timeout_sec": 900.0
+    },
+    {
+      "task_id": "cad-model",
+      "category": "Hardware",
+      "subcategory": "CAD",
+      "expert_time_estimate_hours": 2,
+      "artifacts": [
+        "/app/out.step"
+      ],
+      "verifier_timeout_sec": 240.0
+    },
+    {
+      "task_id": "formal-crypto",
+      "category": "Security",
+      "subcategory": "Cryptography",
+      "expert_time_estimate_hours": 3,
+      "artifacts": [
+        "/app/solve.sage"
+      ],
+      "verifier_timeout_sec": 5400.0
+    },
+    {
+      "task_id": "layout-config-recreation",
+      "category": "Media",
+      "subcategory": "Design",
+      "expert_time_estimate_hours": 2,
+      "artifacts": [
+        "/app/output/config.json",
+        "/app/output/generated_components"
+      ],
+      "verifier_timeout_sec": 180.0
+    },
+    {
+      "task_id": "cargo-flight-dispatch",
+      "category": "Operations",
+      "subcategory": "Logistics",
+      "expert_time_estimate_hours": 2.5,
+      "artifacts": [
+        "/app/navigation.py",
+        "/app/aircraft.py",
+        "/app/dispatch.py",
+        "/app/requirements.txt",
+        "/app/apt-packages.txt"
+      ],
+      "verifier_timeout_sec": 600.0
+    },
+    {
+      "task_id": "biped-contact-dynamics",
+      "category": "Science",
+      "subcategory": "Robotics",
+      "expert_time_estimate_hours": 5.0,
+      "artifacts": [
+        "/app/submission",
+        "/app/results/walk.npz",
+        "/app/results/jump.npz",
+        "/app/results/run.npz"
+      ],
+      "verifier_timeout_sec": 2640.0
+    },
+    {
+      "task_id": "data-anonymization",
+      "category": "Software",
+      "subcategory": "Data engineering",
+      "expert_time_estimate_hours": 24,
+      "artifacts": [
+        "/app/anon.py",
+        "/app/policy.yaml"
+      ],
+      "verifier_timeout_sec": 7200.0
+    },
+    {
+      "task_id": "embedding-drift-monitor",
+      "category": "ML",
+      "subcategory": "Inference",
+      "expert_time_estimate_hours": 5,
+      "artifacts": [
+        "/app/drift_monitor",
+        "/app/data"
+      ],
+      "verifier_timeout_sec": 300.0
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "code_to_visual_true_jepa": {
+    "n_trainable_params": 6773760,
+    "final_r_eff": 21.55,
+    "zero_browser_latency_ms": 0.065,
+    "litmus_1_ood_future_retrieval_48_unseen_renders": {
+      "true_jepa_zero_browser": {
+        "mean_cosine": 0.9193,
+        "recall_at_1": 64.29,
+        "recall_at_3": 89.29,
+        "mrr": 0.7788
+      },
+      "identity_do_nothing_baseline": {
+        "mean_cosine": 0.873,
+        "recall_at_1": 0.0,
+        "recall_at_3": 25.0,
+        "mrr": 0.2134
+      },
+      "untrained_random_jepa": {
+        "mean_cosine": -0.0527,
+        "recall_at_1": 4.76,
+        "recall_at_3": 4.76,
+        "mrr": 0.0978
+      }
+    },
+    "litmus_2_zero_browser_mpc_bug_detection": {
+      "zero_shot_energy_auc_NO_LABELS": 0.9392,
+      "oracle_real_edge_browser_auc": 0.8206,
+      "untrained_random_jepa_auc": 0.1823,
+      "mpc_4way_top1_unseen_apps": "6/6 (100.0%)",
+      "frozen_jepa_linear_probe_auc": 0.9994,
+      "frozen_random_jepa_probe_auc": 1.0
+    },
+    "litmus_3_multistep_closed_loop_rollout_H1_to_H3": {
+      "step_1": {
+        "true_jepa": {
+          "mean_cosine": 0.8974,
+          "recall_at_1": 44.44,
+          "recall_at_3": 77.78,
+          "mrr": 0.6426
+        },
+        "identity_baseline": {
+          "mean_cosine": 0.8748,
+          "recall_at_1": 0.0,
+          "recall_at_3": 66.67,
+          "mrr": 0.3556
+        }
+      },
+      "step_2": {
+        "true_jepa": {
+          "mean_cosine": 0.9282,
+          "recall_at_1": 61.11,
+          "recall_at_3": 100.0,
+          "mrr": 0.787
+        },
+        "identity_baseline": {
+          "mean_cosine": 0.7805,
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "mrr": 0.1371
+        }
+      },
+      "step_3": {
+        "true_jepa": {
+          "mean_cosine": 0.9296,
+          "recall_at_1": 77.78,
+          "recall_at_3": 100.0,
+          "mrr": 0.8796
+        },
+        "identity_baseline": {
+          "mean_cosine": 0.7585,
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "mrr": 0.1191
+        }
+      }
+    },
+    "elapsed_sec": 20.34
+  },
+  "terminal_selfsup_true_jepa": {
+    "n_transitions": 2719,
+    "n_tasks": 17,
+    "final_r_eff": 5.9,
+    "next_state_cosine_true_jepa": 0.9439,
+    "next_state_cosine_identity": 0.9096,
+    "frozen_selfsup_jepa_linear_probe_step_auc": 0.8103,
+    "frozen_untrained_random_probe_step_auc": 0.7681,
+    "elapsed_sec": 48.27
+  }
+}

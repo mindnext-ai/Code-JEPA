@@ -1,0 +1,14 @@
+# Cordis patch overlay for DeepSeek Harness (`dsh`)
+# Usage: dsh web --patch ./packages/dsh-jepa-plugin/jepa.cordis.patch.yml
+# Prerequisite: start the Python World Model server first:
+#   python -m jepa_world_model.server
+
+- insert:
+    - id: jepa-world-model
+      name: ./src/index.ts
+      config:
+        serverUrl: !!js process.env.JEPA_SERVER_URL ?? 'http://127.0.0.1:8765'
+        timeoutMs: 8000
+        failMode: open
+        injectOnStart: true
+        maxStopSteersPerTurn: 1

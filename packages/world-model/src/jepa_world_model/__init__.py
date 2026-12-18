@@ -1,0 +1,125 @@
+"""JEPA World Model Engine for Coding Agent Harnesses."""
+
+from .config import GateConfig, LLMConfig, WorldModelConfig
+from .cost import CostEvaluator
+from .counterfactual import CounterfactualProbeSuite, CounterfactualProbeSynthesizer
+from .dataset import (
+    build_v4_corpus,
+    build_v5_corpus,
+    build_v6_corpus,
+    load_v4_corpus,
+    load_v5_corpus,
+    load_v6_corpus,
+)
+from .encoder import StateEncoder
+from .engine import JEPAWorldModelEngine
+from .features import (
+    ACTION_FEATURE_DIM,
+    STATE_FEATURE_DIM,
+    V4_ACTION_DIM,
+    V4_STATE_DIM,
+    V5_ACTION_DIM,
+    V5_SEM_ACTION_DIM,
+    V5_SEM_STATE_DIM,
+    V5_STATE_DIM,
+    V5_STRUCT_ACTION_DIM,
+    V5_STRUCT_STATE_DIM,
+    V6_ACTION_DIM,
+    V6_STATE_DIM,
+    extract_action_features,
+    extract_state_features,
+    extract_v4_action_features,
+    extract_v4_state_features,
+    extract_v5_action_features,
+    extract_v5_state_features,
+    extract_v5_struct_action_features,
+    extract_v5_struct_state_features,
+    extract_v6_action_features,
+    extract_v6_state_features,
+)
+from .memory import WorldModelMemory
+from .models import (
+    AbstractAction,
+    ActualOutcome,
+    CausalMemoryEntry,
+    CostBreakdown,
+    ForkPlanResult,
+    GateDecision,
+    PredictedDelta,
+    RepoWorldState,
+    SurpriseReport,
+    SymbolInfo,
+)
+from .neural_jepa import CodeJEPAConfig, CodeJEPAModel, compute_effective_rank, sigreg_loss_and_grad
+from .planner import MacroMilestone, MacroPlan, MacroPlanner
+from .predictor import HybridPredictor
+from .runner import CodingAgentRunner, RunMetrics
+from .search import ShadowTreeSearcher
+from .shadow import ShadowCandidate, ShadowForkEvaluator, ShadowForkResult, ShadowOutcome
+from .surprise import SurpriseDetector
+
+__all__ = [
+    "ACTION_FEATURE_DIM",
+    "AbstractAction",
+    "ActualOutcome",
+    "CausalMemoryEntry",
+    "CodeJEPAConfig",
+    "CodeJEPAModel",
+    "CodingAgentRunner",
+    "CostBreakdown",
+    "CostEvaluator",
+    "CounterfactualProbeSuite",
+    "CounterfactualProbeSynthesizer",
+    "ForkPlanResult",
+    "GateConfig",
+    "GateDecision",
+    "HybridPredictor",
+    "JEPAWorldModelEngine",
+    "LLMConfig",
+    "MacroMilestone",
+    "MacroPlan",
+    "MacroPlanner",
+    "PredictedDelta",
+    "RepoWorldState",
+    "RunMetrics",
+    "STATE_FEATURE_DIM",
+    "ShadowCandidate",
+    "ShadowForkEvaluator",
+    "ShadowForkResult",
+    "ShadowOutcome",
+    "ShadowTreeSearcher",
+    "StateEncoder",
+    "SurpriseDetector",
+    "SurpriseReport",
+    "SymbolInfo",
+    "V4_ACTION_DIM",
+    "V4_STATE_DIM",
+    "V5_ACTION_DIM",
+    "V5_SEM_ACTION_DIM",
+    "V5_SEM_STATE_DIM",
+    "V5_STATE_DIM",
+    "V5_STRUCT_ACTION_DIM",
+    "V5_STRUCT_STATE_DIM",
+    "V6_ACTION_DIM",
+    "V6_STATE_DIM",
+    "WorldModelConfig",
+    "WorldModelMemory",
+    "build_v4_corpus",
+    "build_v5_corpus",
+    "build_v6_corpus",
+    "compute_effective_rank",
+    "extract_action_features",
+    "extract_state_features",
+    "extract_v4_action_features",
+    "extract_v4_state_features",
+    "extract_v5_action_features",
+    "extract_v5_state_features",
+    "extract_v5_struct_action_features",
+    "extract_v5_struct_state_features",
+    "extract_v6_action_features",
+    "extract_v6_state_features",
+    "load_v4_corpus",
+    "load_v5_corpus",
+    "load_v6_corpus",
+    "sigreg_loss_and_grad",
+]

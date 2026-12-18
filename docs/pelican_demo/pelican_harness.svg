@@ -1,0 +1,545 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="skyG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e2716b"/>
+      <stop offset="34%" stop-color="#f59a6b"/>
+      <stop offset="66%" stop-color="#ffc98d"/>
+      <stop offset="100%" stop-color="#ffeac4"/>
+    </linearGradient>
+    <radialGradient id="sunG" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#fffbe0"/>
+      <stop offset="42%" stop-color="#ffdc7a"/>
+      <stop offset="72%" stop-color="#ffb94e" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ff9c3d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunHaloG" gradientUnits="userSpaceOnUse" cx="700" cy="95" r="108">
+      <stop offset="0%" stop-color="#fffbe0"/>
+      <stop offset="40%" stop-color="#ffdc7a"/>
+      <stop offset="72%" stop-color="#ffb94e" stop-opacity="0.70"/>
+      <stop offset="100%" stop-color="#ff9c3d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="seaG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffd3a1"/>
+      <stop offset="11%" stop-color="#f2a482"/>
+      <stop offset="30%" stop-color="#88a3b6"/>
+      <stop offset="62%" stop-color="#2c829f"/>
+      <stop offset="100%" stop-color="#17536f"/>
+    </linearGradient>
+    <linearGradient id="deckG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eac394"/>
+      <stop offset="55%" stop-color="#c99a64"/>
+      <stop offset="100%" stop-color="#a2764a"/>
+    </linearGradient>
+    <linearGradient id="deckTopG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f7dcb4" stop-opacity="0.9"/>
+      <stop offset="45%" stop-color="#e8bd8b" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#c2905c" stop-opacity="0.15"/>
+    </linearGradient>
+    <linearGradient id="bodyG" x1="0.25" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="58%" stop-color="#f4f8fb"/>
+      <stop offset="100%" stop-color="#cddaea"/>
+    </linearGradient>
+    <linearGradient id="wingG" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#fdfefe"/>
+      <stop offset="55%" stop-color="#eaf1f8"/>
+      <stop offset="100%" stop-color="#c6d5e3"/>
+    </linearGradient>
+    <linearGradient id="farWingG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e3ecf4"/>
+      <stop offset="100%" stop-color="#bccbd9"/>
+    </linearGradient>
+    <radialGradient id="headG" cx="0.36" cy="0.3" r="0.86">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="68%" stop-color="#f0f6fb"/>
+      <stop offset="100%" stop-color="#d1dfec"/>
+    </radialGradient>
+    <linearGradient id="beakG" x1="0" y1="0" x2="1" y2="0.35">
+      <stop offset="0%" stop-color="#ffe08c"/>
+      <stop offset="52%" stop-color="#fbb03b"/>
+      <stop offset="100%" stop-color="#e88f18"/>
+    </linearGradient>
+    <linearGradient id="pouchG" x1="0.15" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffd88a"/>
+      <stop offset="40%" stop-color="#ffa33c"/>
+      <stop offset="100%" stop-color="#e2681a"/>
+    </linearGradient>
+    <linearGradient id="legG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffbe54"/>
+      <stop offset="55%" stop-color="#f59323"/>
+      <stop offset="100%" stop-color="#d5651a"/>
+    </linearGradient>
+    <linearGradient id="frameG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff8375"/>
+      <stop offset="45%" stop-color="#ef4f45"/>
+      <stop offset="100%" stop-color="#b3282a"/>
+    </linearGradient>
+    <linearGradient id="rimG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f4f8fc"/>
+      <stop offset="100%" stop-color="#98a5b4"/>
+    </linearGradient>
+    <linearGradient id="tireG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3a3f4a"/>
+      <stop offset="100%" stop-color="#14171d"/>
+    </linearGradient>
+    <linearGradient id="metalG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b9c4d0"/>
+      <stop offset="55%" stop-color="#7d8894"/>
+      <stop offset="100%" stop-color="#4a525c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ==================== 1. 背景 ==================== -->
+  <g id="bg">
+    <!-- 天空 -->
+    <rect x="0" y="0" width="800" height="300" fill="url(#skyG)"/>
+
+    <!-- 太阳光晕（矩形承载径向渐变，避免与车轮混淆） -->
+    <rect x="592" y="0" width="216" height="204" fill="url(#sunHaloG)"/>
+    <circle cx="700" cy="95" r="40" fill="#ffefb0"/>
+    <circle cx="700" cy="95" r="40" fill="none" stroke="#fff8d8" stroke-width="2.5" opacity="0.9"/>
+
+    <!-- 云 -->
+    <g id="clouds">
+      <g fill="#fff6e8" opacity="0.92">
+        <ellipse cx="120" cy="86" rx="56" ry="21"/>
+        <ellipse cx="158" cy="74" rx="40" ry="19"/>
+        <ellipse cx="82" cy="80" rx="30" ry="15"/>
+      </g>
+      <g fill="#ffcfa6" opacity="0.45">
+        <ellipse cx="122" cy="94" rx="48" ry="11"/>
+      </g>
+      <g fill="#fff6e8" opacity="0.88">
+        <ellipse cx="300" cy="56" rx="46" ry="17"/>
+        <ellipse cx="332" cy="47" rx="31" ry="15"/>
+        <ellipse cx="272" cy="50" rx="26" ry="12"/>
+      </g>
+      <g fill="#ffcfa6" opacity="0.4">
+        <ellipse cx="302" cy="62" rx="38" ry="9"/>
+      </g>
+      <g fill="#ffe9cf" opacity="0.78">
+        <ellipse cx="196" cy="150" rx="38" ry="12"/>
+        <ellipse cx="216" cy="142" rx="24" ry="10"/>
+      </g>
+    </g>
+
+    <!-- 飞鸟 -->
+    <g stroke="#8a5f4d" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="0.55">
+      <path d="M 418,96 q 9,-8 18,0 q 9,8 18,0"/>
+      <path d="M 470,70 q 7,-6 14,0 q 7,6 14,0"/>
+      <path d="M 546,108 q 6,-5 12,0 q 6,5 12,0"/>
+    </g>
+
+    <!-- 海面 -->
+    <rect x="0" y="300" width="800" height="184" fill="url(#seaG)"/>
+    <rect x="0" y="300" width="800" height="6" fill="#ffdcae" opacity="0.7"/>
+
+    <!-- 太阳海面倒影 -->
+    <g id="sun-reflection" opacity="0.62">
+      <ellipse cx="700" cy="314" rx="74" ry="6" fill="#ffdca6"/>
+      <ellipse cx="688" cy="336" rx="56" ry="5" fill="#ffd092"/>
+      <ellipse cx="714" cy="358" rx="46" ry="4.5" fill="#ffc98a"/>
+      <ellipse cx="694" cy="382" rx="38" ry="4" fill="#ffc07f" opacity="0.85"/>
+      <ellipse cx="710" cy="406" rx="30" ry="3.5" fill="#ffb673" opacity="0.7"/>
+      <ellipse cx="698" cy="430" rx="24" ry="3" fill="#ffab68" opacity="0.55"/>
+      <ellipse cx="704" cy="456" rx="18" ry="2.6" fill="#ffa05c" opacity="0.4"/>
+    </g>
+
+    <!-- 海浪 -->
+    <g stroke="#a8e0ee" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.5">
+      <path d="M 40,344 q 18,-6 36,0 t 36,0"/>
+      <path d="M 168,372 q 18,-6 36,0 t 36,0"/>
+      <path d="M 86,404 q 18,-6 36,0 t 36,0"/>
+      <path d="M 300,416 q 18,-6 36,0 t 36,0"/>
+      <path d="M 500,436 q 18,-6 36,0 t 36,0"/>
+      <path d="M 612,354 q 18,-6 36,0 t 36,0"/>
+      <path d="M 214,440 q 18,-6 36,0 t 36,0"/>
+      <path d="M 560,466 q 18,-6 36,0 t 36,0"/>
+    </g>
+
+    <!-- 远帆船 -->
+    <g id="sailboat" opacity="0.9">
+      <path d="M 120,358 L 120,318 L 152,358 Z" fill="#fff8ec"/>
+      <path d="M 114,358 L 114,332 L 92,358 Z" fill="#ecd9c4"/>
+      <path d="M 84,360 L 158,360 L 148,374 L 94,374 Z" fill="#a8542c"/>
+      <line x1="120" y1="358" x2="120" y2="314" stroke="#6d4a35" stroke-width="2"/>
+      <rect x="0" y="372" width="180" height="4" fill="#7a3d20" opacity="0.35"/>
+    </g>
+
+    <!-- 栈道 -->
+    <rect x="0" y="484" width="800" height="116" fill="url(#deckG)"/>
+    <rect x="0" y="484" width="800" height="10" fill="url(#deckTopG)"/>
+    <rect x="0" y="484" width="800" height="4" fill="#ffe3bd" opacity="0.8"/>
+
+    <!-- 木板纹 -->
+    <g stroke="#7d5730" stroke-width="2" opacity="0.42" stroke-linecap="round">
+      <line x1="0" y1="502" x2="800" y2="502"/>
+      <line x1="0" y1="520" x2="800" y2="520"/>
+      <line x1="0" y1="542" x2="800" y2="542"/>
+      <line x1="0" y1="566" x2="800" y2="566"/>
+      <line x1="0" y1="592" x2="800" y2="592"/>
+    </g>
+    <g stroke="#7d5730" stroke-width="2" opacity="0.3">
+      <line x1="132" y1="484" x2="132" y2="502"/>
+      <line x1="372" y1="484" x2="372" y2="502"/>
+      <line x1="612" y1="484" x2="612" y2="502"/>
+      <line x1="208" y1="502" x2="208" y2="520"/>
+      <line x1="528" y1="502" x2="528" y2="520"/>
+      <line x1="96" y1="520" x2="96" y2="542"/>
+      <line x1="424" y1="520" x2="424" y2="542"/>
+      <line x1="708" y1="520" x2="708" y2="554"/>
+      <line x1="280" y1="542" x2="280" y2="580"/>
+      <line x1="660" y1="542" x2="660" y2="580"/>
+    </g>
+  </g>
+
+  <!-- ==================== 2. 投影 ==================== -->
+  <g id="shadow">
+    <ellipse cx="400" cy="492" rx="242" ry="12" fill="#7a4a22" opacity="0.26"/>
+    <ellipse cx="255" cy="491" rx="64" ry="8" fill="#5b3417" opacity="0.34"/>
+    <ellipse cx="545" cy="491" rx="64" ry="8" fill="#5b3417" opacity="0.34"/>
+    <ellipse cx="392" cy="464" rx="84" ry="8" fill="#5b3417" opacity="0.12"/>
+    <!-- 轮胎触地暗带 -->
+    <ellipse cx="255" cy="493" rx="18" ry="4" fill="#2b1a0c" opacity="0.3"/>
+    <ellipse cx="545" cy="493" rx="18" ry="4" fill="#2b1a0c" opacity="0.3"/>
+  </g>
+
+  <!-- ==================== 3. 车轮（显式坐标，两轮同心轴对齐） ==================== -->
+  <g id="rear-wheel">
+    <g transform="translate(255,417)">
+      <g stroke="#b3bfcb" stroke-width="1.8" opacity="0.95">
+        <line y1="-10" y2="-67"/>
+        <line y1="-10" y2="-67" transform="rotate(22.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(45)"/>
+        <line y1="-10" y2="-67" transform="rotate(67.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(90)"/>
+        <line y1="-10" y2="-67" transform="rotate(112.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(135)"/>
+        <line y1="-10" y2="-67" transform="rotate(157.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(180)"/>
+        <line y1="-10" y2="-67" transform="rotate(202.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(225)"/>
+        <line y1="-10" y2="-67" transform="rotate(247.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(270)"/>
+        <line y1="-10" y2="-67" transform="rotate(292.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(315)"/>
+        <line y1="-10" y2="-67" transform="rotate(337.5)"/>
+      </g>
+    </g>
+    <circle cx="255" cy="417" r="76" fill="none" stroke="url(#tireG)" stroke-width="11"/>
+    <circle cx="255" cy="417" r="70" fill="none" stroke="url(#rimG)" stroke-width="4"/>
+    <circle cx="255" cy="417" r="66" fill="none" stroke="#eef4fa" stroke-width="1.4" opacity="0.85"/>
+    <circle cx="255" cy="417" r="11" fill="url(#metalG)"/>
+    <circle cx="255" cy="417" r="4.5" fill="#e3ecf4"/>
+    <!-- 反光片 -->
+    <rect x="249" y="345" width="12" height="7" rx="3" fill="#ffcf5c" opacity="0.9"/>
+  </g>
+
+  <g id="front-wheel">
+    <g transform="translate(545,417)">
+      <g stroke="#b3bfcb" stroke-width="1.8" opacity="0.95">
+        <line y1="-10" y2="-67" transform="rotate(11)"/>
+        <line y1="-10" y2="-67" transform="rotate(33.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(56)"/>
+        <line y1="-10" y2="-67" transform="rotate(78.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(101)"/>
+        <line y1="-10" y2="-67" transform="rotate(123.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(146)"/>
+        <line y1="-10" y2="-67" transform="rotate(168.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(191)"/>
+        <line y1="-10" y2="-67" transform="rotate(213.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(236)"/>
+        <line y1="-10" y2="-67" transform="rotate(258.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(281)"/>
+        <line y1="-10" y2="-67" transform="rotate(303.5)"/>
+        <line y1="-10" y2="-67" transform="rotate(326)"/>
+        <line y1="-10" y2="-67" transform="rotate(348.5)"/>
+      </g>
+    </g>
+    <circle cx="545" cy="417" r="76" fill="none" stroke="url(#tireG)" stroke-width="11"/>
+    <circle cx="545" cy="417" r="70" fill="none" stroke="url(#rimG)" stroke-width="4"/>
+    <circle cx="545" cy="417" r="66" fill="none" stroke="#eef4fa" stroke-width="1.4" opacity="0.85"/>
+    <circle cx="545" cy="417" r="11" fill="url(#metalG)"/>
+    <circle cx="545" cy="417" r="4.5" fill="#e3ecf4"/>
+    <rect x="539" y="345" width="12" height="7" rx="3" fill="#ffcf5c" opacity="0.9"/>
+  </g>
+
+  <!-- ==================== 4. 远侧腿 + 远侧曲柄踏板（车架之后） ==================== -->
+  <g id="pelican-far-leg">
+    <!-- 远侧曲柄 -->
+    <line x1="390" y1="428" x2="358" y2="416" stroke="#3a4048" stroke-width="7.5" stroke-linecap="round"/>
+    <!-- 远侧踏板 -->
+    <rect x="344" y="410" width="30" height="10" rx="4.5" fill="#2b2f38"/>
+    <rect x="346" y="411" width="26" height="3" rx="1.5" fill="#5b6573" opacity="0.7"/>
+
+    <!-- 大腿（覆羽） -->
+    <path d="M 350,296 C 344,318 344,342 350,362"
+          stroke="#d9e4ef" stroke-width="17" fill="none" stroke-linecap="round"/>
+    <path d="M 349,300 C 344,320 344,342 349,360"
+          stroke="#eef4fa" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <!-- 小腿 -->
+    <path d="M 352,362 C 353,382 355,397 358,406"
+          stroke="url(#legG)" stroke-width="11" fill="none" stroke-linecap="round"/>
+    <!-- 蹼足（踩在远侧踏板上） -->
+    <path d="M 352,400 C 366,398 380,404 390,412 C 386,419 370,420 358,416 C 350,412 346,406 352,400 Z"
+          fill="#e8851f"/>
+    <path d="M 356,404 C 368,408 379,413 387,417" stroke="#bd610f" stroke-width="1.4" fill="none" opacity="0.75"/>
+    <path d="M 354,410 C 366,414 375,418 383,420" stroke="#bd610f" stroke-width="1.4" fill="none" opacity="0.6"/>
+    <path d="M 354,401 C 366,400 378,404 386,410 C 376,406 364,404 355,404 Z" fill="#ffd08a" opacity="0.65"/>
+  </g>
+
+  <!-- ==================== 5. 车架 ==================== -->
+  <g id="bike-frame">
+    <!-- 后下叉 -->
+    <line x1="390" y1="428" x2="255" y2="417" stroke="url(#frameG)" stroke-width="7.5" stroke-linecap="round"/>
+    <!-- 后上叉 -->
+    <line x1="352" y1="326" x2="255" y2="417" stroke="url(#frameG)" stroke-width="7.5" stroke-linecap="round"/>
+    <!-- 座管 -->
+    <line x1="390" y1="428" x2="352" y2="326" stroke="url(#frameG)" stroke-width="10" stroke-linecap="round"/>
+    <!-- 上管 -->
+    <line x1="352" y1="326" x2="500" y2="316" stroke="url(#frameG)" stroke-width="9.5" stroke-linecap="round"/>
+    <!-- 下管 -->
+    <line x1="390" y1="428" x2="508" y2="368" stroke="url(#frameG)" stroke-width="10" stroke-linecap="round"/>
+    <!-- 高光 -->
+    <line x1="356" y1="322" x2="496" y2="312" stroke="#ffb0a4" stroke-width="2.4" stroke-linecap="round" opacity="0.55"/>
+    <line x1="394" y1="424" x2="506" y2="366" stroke="#ffb0a4" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
+
+    <!-- 头管 -->
+    <line x1="500" y1="316" x2="508" y2="368" stroke="#8f1f22" stroke-width="13" stroke-linecap="round"/>
+    <line x1="499" y1="318" x2="506" y2="364" stroke="#d34a42" stroke-width="5" stroke-linecap="round" opacity="0.85"/>
+
+    <!-- 前叉 -->
+    <path d="M 508,368 C 515,388 528,406 545,417"
+          stroke="#8f1f22" stroke-width="8.5" fill="none" stroke-linecap="round"/>
+    <path d="M 506,372 C 513,390 526,406 541,416"
+          stroke="#e05a4f" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.7"/>
+
+    <!-- 座垫 -->
+    <line x1="353" y1="329" x2="349" y2="320" stroke="#3a4048" stroke-width="8" stroke-linecap="round"/>
+    <path d="M 314,316 C 326,305 370,304 384,315 C 384,326 366,332 348,332 C 330,332 316,326 314,316 Z"
+          fill="#2b2f38"/>
+    <path d="M 322,314 C 336,308 364,308 378,314 C 362,312 336,312 322,314 Z" fill="#5b6573"/>
+    <path d="M 318,320 C 332,325 366,325 380,319" stroke="#1b1f26" stroke-width="2" fill="none" opacity="0.6"/>
+  </g>
+
+  <!-- ==================== 6. 曲柄 / 踏板 / 链条 / 牙盘 ==================== -->
+  <g id="crank-pedals-chain">
+    <!-- 链条 -->
+    <path d="M 256,403 L 390,404" stroke="#5b6470" stroke-width="4.2" fill="none" stroke-dasharray="7 3"/>
+    <path d="M 256,431 L 390,452" stroke="#5b6470" stroke-width="4.2" fill="none" stroke-dasharray="7 3"/>
+    <path d="M 256,403 L 390,404" stroke="#9aa5b1" stroke-width="1.4" fill="none" stroke-dasharray="2 8" opacity="0.8"/>
+    <path d="M 256,431 L 390,452" stroke="#9aa5b1" stroke-width="1.2" fill="none" stroke-dasharray="2 9" opacity="0.6"/>
+
+    <!-- 后飞轮 -->
+    <circle cx="255" cy="417" r="15" fill="none" stroke="url(#metalG)" stroke-width="4.5" stroke-dasharray="5 3"/>
+    <circle cx="255" cy="417" r="9" fill="#8a94a1" opacity="0.6"/>
+
+    <!-- 牙盘 -->
+    <circle cx="390" cy="428" r="24" fill="none" stroke="url(#metalG)" stroke-width="5" stroke-dasharray="6 4"/>
+    <circle cx="390" cy="428" r="18" fill="none" stroke="#c3ccd7" stroke-width="2.6"/>
+    <g stroke="#8d98a5" stroke-width="2" opacity="0.8">
+      <line x1="390" y1="428" x2="390" y2="412"/>
+      <line x1="390" y1="428" x2="404" y2="436"/>
+      <line x1="390" y1="428" x2="376" y2="436"/>
+      <line x1="390" y1="428" x2="390" y2="444"/>
+    </g>
+    <circle cx="390" cy="428" r="6.5" fill="#3a4048"/>
+    <circle cx="390" cy="428" r="2.6" fill="#cfd8e2"/>
+
+    <!-- 曲柄（近侧） -->
+    <line x1="390" y1="428" x2="422" y2="440" stroke="#4a515c" stroke-width="9" stroke-linecap="round"/>
+    <rect x="408" y="434" width="30" height="11" rx="5" fill="#2b2f38"/>
+    <rect x="410" y="435" width="26" height="3.4" rx="1.7" fill="#6b7784" opacity="0.75"/>
+  </g>
+
+  <!-- ==================== 7. 远侧翅膀（伸向右侧把套） ==================== -->
+  <g id="pelican-far-wing">
+    <path d="M 422,234 C 462,244 502,262 532,280 L 526,291 C 494,274 454,260 420,252 Z"
+          fill="url(#farWingG)" stroke="#b6c6d5" stroke-width="1.2"/>
+    <path d="M 450,250 C 480,260 508,272 528,285" stroke="#a9bac9" stroke-width="1.4" fill="none" opacity="0.8"/>
+  </g>
+
+  <!-- ==================== 8. 颈部 ==================== -->
+  <g id="pelican-neck">
+    <path d="M 398,254 C 404,214 430,186 460,172 C 472,167 482,160 488,152"
+          stroke="#d5e2ee" stroke-width="30" fill="none" stroke-linecap="round"/>
+    <path d="M 396,250 C 402,212 428,184 458,170 C 470,165 480,158 486,150"
+          stroke="#fdfefe" stroke-width="24" fill="none" stroke-linecap="round"/>
+    <!-- 颈部羽毛纹理 -->
+    <g stroke="#dde8f2" stroke-width="1.8" fill="none" opacity="0.85">
+      <path d="M 414,232 C 424,222 434,212 446,202"/>
+      <path d="M 432,200 C 442,192 452,186 464,180"/>
+    </g>
+  </g>
+
+  <!-- ==================== 9. 躯干 ==================== -->
+  <g id="pelican-body">
+    <!-- 尾羽 -->
+    <path d="M 302,264 C 282,264 260,274 248,288 C 266,292 286,288 302,280 Z"
+          fill="#e9f0f7" stroke="#cbd8e4" stroke-width="1.2"/>
+    <path d="M 300,272 C 282,276 266,282 256,288" stroke="#c6d4e1" stroke-width="1.4" fill="none" opacity="0.8"/>
+
+    <!-- 躯干主体 -->
+    <path d="M 366,205
+             C 406,203 434,228 431,262
+             C 428,290 402,307 366,307
+             C 330,307 300,288 298,258
+             C 296,226 326,207 366,205 Z"
+          fill="url(#bodyG)" stroke="#c6d4e1" stroke-width="1.4"/>
+
+    <!-- 腹部羽毛层次 -->
+    <g stroke="#d3dfea" stroke-width="1.8" fill="none" opacity="0.9">
+      <path d="M 312,262 C 326,272 344,278 362,278"/>
+      <path d="M 306,282 C 322,290 342,295 360,294"/>
+      <path d="M 330,230 C 348,238 370,242 392,238"/>
+    </g>
+    <!-- 胸部高光 -->
+    <path d="M 356,214 C 386,212 414,228 422,252 C 402,232 376,222 352,222 Z"
+          fill="#ffffff" opacity="0.75"/>
+    <!-- 臀部阴影 -->
+    <path d="M 348,300 C 366,308 392,306 410,294 C 394,306 366,310 344,304 Z"
+          fill="#bfd0e0" opacity="0.6"/>
+  </g>
+
+  <!-- ==================== 10. 头 + 长喙 + 大喉囊 ==================== -->
+  <g id="pelican-head-beak-pouch">
+    <!-- 冠羽 -->
+    <g stroke="#e2ebf4" stroke-width="4" fill="none" stroke-linecap="round">
+      <path d="M 474,128 C 464,120 454,118 444,120"/>
+      <path d="M 476,136 C 466,130 456,130 447,134"/>
+    </g>
+
+    <!-- 大喉囊（下喙） -->
+    <path d="M 505,150 C 552,157 592,168 622,182 C 614,212 580,234 538,230 C 512,227 499,198 501,170 Z"
+          fill="url(#pouchG)" stroke="#d2701a" stroke-width="1.2"/>
+    <!-- 喉囊底部暗影 -->
+    <path d="M 520,216 C 546,229 578,227 600,208 C 576,226 544,226 518,220 Z"
+          fill="#b85510" opacity="0.32"/>
+    <!-- 喉囊褶皱 -->
+    <g stroke="#d96a17" stroke-width="1.8" fill="none" opacity="0.55">
+      <path d="M 516,162 C 534,172 556,178 578,180"/>
+      <path d="M 512,174 C 528,186 552,192 578,190"/>
+      <path d="M 508,194 C 526,210 554,218 580,214"/>
+      <path d="M 518,214 C 536,224 560,227 580,221"/>
+    </g>
+    <!-- 喉囊高光 -->
+    <path d="M 514,160 C 546,168 582,180 610,194 C 580,184 544,172 510,165 Z"
+          fill="#ffe6b0" opacity="0.55"/>
+    <ellipse cx="537" cy="179" rx="16" ry="7" fill="#fff3d0" opacity="0.5" transform="rotate(14 537 179)"/>
+
+    <!-- 上喙（长喙） -->
+    <path d="M 504,131 C 552,139 600,155 628,171 L 624,182 C 590,167 546,155 503,150 Z"
+          fill="url(#beakG)"/>
+    <!-- 喙尖钩 -->
+    <path d="M 626,172 C 632,175 632,181 626,184 C 626,180 624,176 621,173 Z"
+          fill="#e08a12"/>
+    <!-- 喙上高光 -->
+    <path d="M 510,137 C 552,146 594,160 620,173" stroke="#fff3cc" stroke-width="2.6" fill="none" opacity="0.8" stroke-linecap="round"/>
+    <!-- 喙缝 -->
+    <path d="M 505,151 C 548,157 590,168 622,181" stroke="#c9760f" stroke-width="2.4" fill="none" opacity="0.9"/>
+    <!-- 鼻孔 -->
+    <ellipse cx="546" cy="146" rx="5" ry="2.4" fill="#b46a10" opacity="0.8" transform="rotate(10 546 146)"/>
+
+    <!-- 头部 -->
+    <path d="M 492,126
+             C 508,126 519,138 519,151
+             C 519,165 507,175 492,175
+             C 478,175 466,165 466,152
+             C 466,138 478,126 492,126 Z"
+          fill="url(#headG)" stroke="#c6d4e1" stroke-width="1.3"/>
+    <!-- 头部高光 -->
+    <path d="M 476,132 C 488,128 504,130 512,138 C 500,134 486,134 476,138 Z"
+          fill="#ffffff" opacity="0.85"/>
+
+    <!-- 眼周 -->
+    <circle cx="500" cy="142" r="8.4" fill="#f6e6c8" opacity="0.95"/>
+    <!-- 眼睛 -->
+    <circle cx="500" cy="142" r="5.2" fill="#1d2229"/>
+    <circle cx="501.8" cy="140" r="1.9" fill="#ffffff"/>
+    <circle cx="498" cy="144" r="1" fill="#8fb4d6" opacity="0.8"/>
+    <!-- 眼睑上缘 -->
+    <path d="M 492,137 C 496,134 505,134 509,137" stroke="#b9894f" stroke-width="1.8" fill="none" opacity="0.75"/>
+  </g>
+
+  <!-- ==================== 11. 车把 + 车灯 ==================== -->
+  <g id="handlebars">
+    <!-- 把立 -->
+    <line x1="500" y1="316" x2="497" y2="278" stroke="#3a4048" stroke-width="10" stroke-linecap="round"/>
+    <line x1="499" y1="314" x2="496" y2="280" stroke="#6b7784" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+    <!-- 横把 -->
+    <path d="M 466,290 C 466,279 478,275 497,275 C 516,275 529,279 530,290"
+          stroke="#3a4048" stroke-width="9.5" fill="none" stroke-linecap="round"/>
+    <path d="M 468,286 C 470,279 480,277 497,277 C 514,277 526,279 528,286"
+          stroke="#77828f" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.75"/>
+    <!-- 把套 -->
+    <rect x="453" y="284" width="26" height="11" rx="5.5" fill="#1d232b"/>
+    <rect x="456" y="285.5" width="20" height="3" rx="1.5" fill="#5b6573" opacity="0.65"/>
+    <rect x="517" y="284" width="26" height="11" rx="5.5" fill="#1d232b"/>
+    <rect x="520" y="285.5" width="20" height="3" rx="1.5" fill="#5b6573" opacity="0.65"/>
+    <!-- 车铃 -->
+    <circle cx="486" cy="272" r="6" fill="#d9b25a"/>
+    <circle cx="484.4" cy="270.4" r="2.2" fill="#fff0c0" opacity="0.85"/>
+    <!-- 车头灯 -->
+    <path d="M 512,366 L 524,372 L 522,384 L 510,378 Z" fill="#3a4048"/>
+    <circle cx="520" cy="376" r="12" fill="#ffe9a8" stroke="#7d8894" stroke-width="3.4"/>
+    <circle cx="523" cy="373" r="4.2" fill="#ffffff" opacity="0.9"/>
+    <path d="M 532,368 L 588,332 L 598,354 L 534,388 Z" fill="#fff2b8" opacity="0.22"/>
+  </g>
+
+  <!-- ==================== 12. 近侧翅膀（前伸握住把套） ==================== -->
+  <g id="pelican-wing">
+    <path d="M 364,232
+             C 400,228 444,244 472,268
+             C 484,277 486,290 478,298
+             C 468,298 460,290 452,282
+             C 428,266 398,258 374,260
+             C 362,260 356,244 364,232 Z"
+          fill="url(#wingG)" stroke="#b9c9d8" stroke-width="1.4"/>
+    <!-- 翅膀高光 -->
+    <path d="M 372,238 C 404,238 442,252 468,272 C 438,256 402,246 372,244 Z"
+          fill="#ffffff" opacity="0.78"/>
+    <!-- 羽毛层次 -->
+    <g stroke="#c3d2e0" stroke-width="1.8" fill="none" opacity="0.9">
+      <path d="M 388,248 C 412,254 438,268 460,288"/>
+      <path d="M 380,242 C 404,246 430,260 454,280"/>
+      <path d="M 398,258 C 420,264 444,276 466,294"/>
+    </g>
+    <!-- 飞羽缺口 -->
+    <path d="M 436,270 C 444,276 450,282 456,290 C 450,292 442,288 436,282 Z"
+          fill="#d3e0ec" opacity="0.85"/>
+    <!-- 翼尖抓握把套 -->
+    <path d="M 460,280 C 472,276 482,281 484,290 C 479,298 467,298 461,291 Z"
+          fill="#eef4fa" stroke="#b9c9d8" stroke-width="1.2"/>
+    <path d="M 464,285 C 472,283 478,286 480,291" stroke="#c3d2e0" stroke-width="1.4" fill="none"/>
+  </g>
+
+  <!-- ==================== 13. 近侧腿（蹼足踩实近侧踏板） ==================== -->
+  <g id="pelican-near-leg">
+    <!-- 大腿（覆羽） -->
+    <path d="M 366,302 C 386,314 400,338 412,366"
+          stroke="#dbe6f0" stroke-width="18" fill="none" stroke-linecap="round"/>
+    <path d="M 370,304 C 388,316 402,340 412,362"
+          stroke="#f7fafd" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.85"/>
+    <!-- 大腿羽片 -->
+    <path d="M 362,300 C 378,312 392,334 402,356 C 394,358 384,344 372,326 C 366,314 360,306 362,300 Z"
+          fill="#c9d8e6" opacity="0.55"/>
+
+    <!-- 膝盖 -->
+    <circle cx="412" cy="368" r="8.5" fill="#f2a02c"/>
+    <circle cx="410.5" cy="366.5" r="3.2" fill="#ffd07a" opacity="0.8"/>
+
+    <!-- 小腿 -->
+    <path d="M 412,368 C 416,392 420,412 422,428"
+          stroke="url(#legG)" stroke-width="12" fill="none" stroke-linecap="round"/>
+    <path d="M 410,372 C 414,394 417,410 419,424"
+          stroke="#ffd48a" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.6"/>
+
+    <!-- 蹼足（压住踏板顶面 y≈434） -->
+    <path d="M 412,424 C 428,421 446,429 458,439 C 450,448 430,447 420,443 C 413,439 409,431 412,424 Z"
+          fill="#f09333"/>
+    <path d="M 420,428 C 434,432 446,438 454,443" stroke="#bf6510" stroke-width="1.6" fill="none" opacity="0.75"/>
+    <path d="M 416,435 C 430,439 441,442 449,446" stroke="#bf6510" stroke-width="1.6" fill="none" opacity="0.6"/>
+    <path d="M 414,426 C 430,423 446,430 456,438 C 444,432 428,428 416,428 Z"
+          fill="#ffd08a" opacity="0.7"/>
+  </g>
+</svg>

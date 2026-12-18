@@ -1,0 +1,22 @@
+vendor/
+.env
+.env.*
+!.env.example
+.jepa/
+.venv*
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+dist/
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+
+# Ignore heavy model weights, binary caches, and cloned third-party corpora
+# while preserving lightweight experiment JSON reports in data/
+data/*
+!data/last_*.json
+!data/*_meta.json
+!data/terminal_bench_*.json

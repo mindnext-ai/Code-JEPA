@@ -1,0 +1,116 @@
+{
+  "n_trainable_params": 16995072,
+  "train_1step": 815,
+  "train_2step": 209,
+  "final_r_eff": 42.06,
+  "before_old_small_jepa_on_unseen_github": {
+    "n_unseen_github_transitions": 168,
+    "n_unseen_github_bank_renders": 100,
+    "zero_browser_latency_ms": 2.053,
+    "retrieval_1step": {
+      "mean_cosine": 0.5806,
+      "recall_at_1": 0.6,
+      "recall_at_3": 4.76,
+      "mrr": 0.0546
+    },
+    "identity_1step": {
+      "mean_cosine": 0.7617,
+      "recall_at_1": 1.19,
+      "recall_at_3": 29.17,
+      "mrr": 0.1976
+    },
+    "zero_browser_bug_auc_NO_LABELS": 0.5889,
+    "oracle_browser_auc": 0.8741,
+    "mpc_5way_top1_unseen_github_apps": "9/11 (81.8%)",
+    "rollout_2step": {
+      "step_1": {
+        "true_jepa": {
+          "mean_cosine": 0.584,
+          "recall_at_1": 0.0,
+          "recall_at_3": 6.67,
+          "mrr": 0.0971
+        },
+        "identity": {
+          "mean_cosine": 0.8676,
+          "recall_at_1": 0.0,
+          "recall_at_3": 53.33,
+          "mrr": 0.2857
+        }
+      },
+      "step_2": {
+        "true_jepa": {
+          "mean_cosine": 0.6461,
+          "recall_at_1": 2.22,
+          "recall_at_3": 4.44,
+          "mrr": 0.071
+        },
+        "identity": {
+          "mean_cosine": 0.7541,
+          "recall_at_1": 2.22,
+          "recall_at_3": 13.33,
+          "mrr": 0.1608
+        }
+      }
+    }
+  },
+  "after_github_scaled_jepa_on_unseen_github": {
+    "n_unseen_github_transitions": 168,
+    "n_unseen_github_bank_renders": 100,
+    "zero_browser_latency_ms": 0.024,
+    "retrieval_1step": {
+      "mean_cosine": 0.7661,
+      "recall_at_1": 8.33,
+      "recall_at_3": 17.26,
+      "mrr": 0.1693
+    },
+    "identity_1step": {
+      "mean_cosine": 0.7617,
+      "recall_at_1": 1.19,
+      "recall_at_3": 29.17,
+      "mrr": 0.1976
+    },
+    "zero_browser_bug_auc_NO_LABELS": 0.8435,
+    "oracle_browser_auc": 0.8741,
+    "mpc_5way_top1_unseen_github_apps": "11/11 (100.0%)",
+    "rollout_2step": {
+      "step_1": {
+        "true_jepa": {
+          "mean_cosine": 0.7174,
+          "recall_at_1": 20.0,
+          "recall_at_3": 28.89,
+          "mrr": 0.2657
+        },
+        "identity": {
+          "mean_cosine": 0.8676,
+          "recall_at_1": 0.0,
+          "recall_at_3": 53.33,
+          "mrr": 0.2857
+        }
+      },
+      "step_2": {
+        "true_jepa": {
+          "mean_cosine": 0.7783,
+          "recall_at_1": 6.67,
+          "recall_at_3": 17.78,
+          "mrr": 0.1913
+        },
+        "identity": {
+          "mean_cosine": 0.7541,
+          "recall_at_1": 2.22,
+          "recall_at_3": 13.33,
+          "mrr": 0.1608
+        }
+      }
+    }
+  },
+  "original_6_unseen_saas_dashboards_check": {
+    "retrieval_1step": {
+      "mean_cosine": 0.9239,
+      "recall_at_1": 64.29,
+      "recall_at_3": 92.86,
+      "mrr": 0.7858
+    },
+    "zero_browser_bug_auc": 0.9566
+  },
+  "elapsed_sec": 71.8
+}

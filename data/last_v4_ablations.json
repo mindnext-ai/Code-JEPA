@@ -1,0 +1,248 @@
+{
+  "corpus_summary": {
+    "num_repos": 10,
+    "repos": [
+      "closure-vm-compiler-18",
+      "crdt-rga-sync-18",
+      "dag-scheduler-16",
+      "ledger-idempotency-14",
+      "lru-ttl-cache-15",
+      "mini-sql-3vl-18",
+      "mvcc-kv-store-16",
+      "rbac-policy-compiler-15",
+      "reactive-glitch-graph-18",
+      "wal-crash-recovery-18"
+    ],
+    "total_transitions": 285,
+    "hidden_passed": 94,
+    "hidden_failed": 191,
+    "public_passed": 149,
+    "public_mirages": 56,
+    "paired_forks": 898,
+    "hard_mirage_pairs": 249
+  },
+  "experiment_a_sigreg_anti_collapse": {
+    "no_sg_no_sigreg": {
+      "final_eff_rank": 8.035,
+      "max_possible_rank": 32,
+      "mean_var": 0.0706,
+      "offdiag_rms": 0.0267,
+      "pred_mse": 0.001151,
+      "eff_rank_curve": [
+        9.03,
+        7.513,
+        7.57,
+        7.57,
+        7.481,
+        7.309,
+        7.349
+      ]
+    },
+    "sg_no_sigreg": {
+      "final_eff_rank": 7.2046,
+      "max_possible_rank": 32,
+      "mean_var": 0.7977,
+      "offdiag_rms": 0.3212,
+      "pred_mse": 0.071615,
+      "eff_rank_curve": [
+        9.171,
+        7.419,
+        7.227,
+        7.048,
+        6.711,
+        6.736,
+        6.451
+      ]
+    },
+    "sg_sigreg_lejepa": {
+      "final_eff_rank": 20.2415,
+      "max_possible_rank": 32,
+      "mean_var": 0.9412,
+      "offdiag_rms": 0.1415,
+      "pred_mse": 0.261145,
+      "eff_rank_curve": [
+        9.744,
+        13.082,
+        14.519,
+        15.716,
+        15.756,
+        16.612,
+        16.756
+      ]
+    }
+  },
+  "experiment_b_leave_repos_out_cv": {
+    "code_jepa_v4_sigreg": {
+      "regime": "code_jepa_v4_sigreg",
+      "blind_hidden_failure_auroc": 0.625404,
+      "blind_public_mirage_auroc": 0.538114,
+      "n_public_passing_eval": 149,
+      "n_public_mirages_eval": 56,
+      "unseen_pair_ranking_acc": 0.741648,
+      "pair_correct": 666,
+      "pair_total": 898,
+      "mean_fold_batch_infer_ms": 0.438,
+      "folds": [
+        {
+          "fold": 1,
+          "held_out_repos": [
+            "dag-scheduler-16",
+            "mini-sql-3vl-18"
+          ],
+          "n_test_transitions": 58,
+          "blind_hidden_auroc": 0.655901,
+          "pair_rank_acc": 0.9222
+        },
+        {
+          "fold": 2,
+          "held_out_repos": [
+            "closure-vm-compiler-18",
+            "mvcc-kv-store-16"
+          ],
+          "n_test_transitions": 61,
+          "blind_hidden_auroc": 0.569149,
+          "pair_rank_acc": 0.7778
+        },
+        {
+          "fold": 3,
+          "held_out_repos": [
+            "ledger-idempotency-14",
+            "reactive-glitch-graph-18"
+          ],
+          "n_test_transitions": 55,
+          "blind_hidden_auroc": 0.504808,
+          "pair_rank_acc": 0.6556
+        },
+        {
+          "fold": 4,
+          "held_out_repos": [
+            "crdt-rga-sync-18",
+            "rbac-policy-compiler-15"
+          ],
+          "n_test_transitions": 50,
+          "blind_hidden_auroc": 0.359048,
+          "pair_rank_acc": 0.5393
+        },
+        {
+          "fold": 5,
+          "held_out_repos": [
+            "lru-ttl-cache-15",
+            "wal-crash-recovery-18"
+          ],
+          "n_test_transitions": 61,
+          "blind_hidden_auroc": 0.729121,
+          "pair_rank_acc": 0.8111
+        }
+      ]
+    },
+    "ablation_no_sigreg": {
+      "regime": "ablation_no_sigreg",
+      "blind_hidden_failure_auroc": 0.642614,
+      "blind_public_mirage_auroc": 0.591878,
+      "n_public_passing_eval": 149,
+      "n_public_mirages_eval": 56,
+      "unseen_pair_ranking_acc": 0.730512,
+      "pair_correct": 656,
+      "pair_total": 898,
+      "mean_fold_batch_infer_ms": 0.4551,
+      "folds": [
+        {
+          "fold": 1,
+          "held_out_repos": [
+            "dag-scheduler-16",
+            "mini-sql-3vl-18"
+          ],
+          "n_test_transitions": 58,
+          "blind_hidden_auroc": 0.730435,
+          "pair_rank_acc": 0.8889
+        },
+        {
+          "fold": 2,
+          "held_out_repos": [
+            "closure-vm-compiler-18",
+            "mvcc-kv-store-16"
+          ],
+          "n_test_transitions": 61,
+          "blind_hidden_auroc": 0.62234,
+          "pair_rank_acc": 0.8167
+        },
+        {
+          "fold": 3,
+          "held_out_repos": [
+            "ledger-idempotency-14",
+            "reactive-glitch-graph-18"
+          ],
+          "n_test_transitions": 55,
+          "blind_hidden_auroc": 0.530449,
+          "pair_rank_acc": 0.6389
+        },
+        {
+          "fold": 4,
+          "held_out_repos": [
+            "crdt-rga-sync-18",
+            "rbac-policy-compiler-15"
+          ],
+          "n_test_transitions": 50,
+          "blind_hidden_auroc": 0.387619,
+          "pair_rank_acc": 0.5955
+        },
+        {
+          "fold": 5,
+          "held_out_repos": [
+            "lru-ttl-cache-15",
+            "wal-crash-recovery-18"
+          ],
+          "n_test_transitions": 61,
+          "blind_hidden_auroc": 0.741209,
+          "pair_rank_acc": 0.7111
+        }
+      ]
+    },
+    "random_baseline": {
+      "blind_hidden_failure_auroc": 0.5,
+      "blind_public_mirage_auroc": 0.5,
+      "unseen_pair_ranking_acc": 0.5
+    }
+  },
+  "experiment_c_latent_pre_pruning_pareto": {
+    "pareto_frontier": [
+      {
+        "keep_fraction": 0.25,
+        "sandbox_compute_saved_pct": 75.44,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 0.4,
+        "sandbox_compute_saved_pct": 60.35,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 0.5,
+        "sandbox_compute_saved_pct": 49.82,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 0.75,
+        "sandbox_compute_saved_pct": 24.56,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 1.0,
+        "sandbox_compute_saved_pct": 0.0,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      }
+    ]
+  },
+  "weights_path": "e:/Desktop/software/jepa-agent/data/code_jepa_v4_weights.npz",
+  "elapsed_sec": 224.72
+}

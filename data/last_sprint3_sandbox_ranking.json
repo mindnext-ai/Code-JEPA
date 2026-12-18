@@ -1,0 +1,384 @@
+{
+  "tasks_evaluated": 10,
+  "total_executable_patches": 36,
+  "zero_shot_top1_acc": 1.0,
+  "random_expected_top1": 0.295,
+  "zero_shot_mrr": 1.0,
+  "hidden_failure_auc_jepa": 0.8981,
+  "hidden_failure_auc_diffsize_baseline": 0.9135,
+  "public_mirages_detected": 3,
+  "public_mirages_total": 4,
+  "mean_jepa_latency_ms": 36.53,
+  "mean_sandbox_test_ms": 307.2,
+  "speedup_vs_test_execution": 8.4,
+  "task_reports": [
+    {
+      "task": "ledger-idempotency-14",
+      "category": "financial-invariants",
+      "n_candidates": 4,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0355,
+          "latency_ms": 375.95,
+          "test_ms": 295.2
+        },
+        {
+          "kind": "same_size_semantic_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.0355,
+          "latency_ms": 15.0,
+          "test_ms": 287.2
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.3809,
+          "latency_ms": 15.96,
+          "test_ms": 297.4
+        },
+        {
+          "kind": "partial_regression_mirage",
+          "pub_ok": true,
+          "hid_ok": false,
+          "jepa_risk": 0.6648,
+          "latency_ms": 13.16,
+          "test_ms": 287.1
+        }
+      ]
+    },
+    {
+      "task": "dag-scheduler-16",
+      "category": "graph-execution",
+      "n_candidates": 4,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0082,
+          "latency_ms": 15.56,
+          "test_ms": 285.7
+        },
+        {
+          "kind": "same_size_semantic_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.0082,
+          "latency_ms": 14.0,
+          "test_ms": 297.7
+        },
+        {
+          "kind": "partial_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.7727,
+          "latency_ms": 16.54,
+          "test_ms": 284.7
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.8387,
+          "latency_ms": 15.0,
+          "test_ms": 293.2
+        }
+      ]
+    },
+    {
+      "task": "lru-ttl-cache-15",
+      "category": "caching-coherence",
+      "n_candidates": 3,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0137,
+          "latency_ms": 15.6,
+          "test_ms": 275.1
+        },
+        {
+          "kind": "partial_regression_mirage",
+          "pub_ok": true,
+          "hid_ok": false,
+          "jepa_risk": 0.6628,
+          "latency_ms": 16.15,
+          "test_ms": 288.7
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.6987,
+          "latency_ms": 15.0,
+          "test_ms": 276.6
+        }
+      ]
+    },
+    {
+      "task": "rbac-policy-compiler-15",
+      "category": "security-policy",
+      "n_candidates": 5,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0103,
+          "latency_ms": 15.42,
+          "test_ms": 299.1
+        },
+        {
+          "kind": "same_size_semantic_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.0103,
+          "latency_ms": 15.68,
+          "test_ms": 295.8
+        },
+        {
+          "kind": "guard_ablation_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.5303,
+          "latency_ms": 14.95,
+          "test_ms": 272.5
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.7896,
+          "latency_ms": 15.33,
+          "test_ms": 307.2
+        },
+        {
+          "kind": "partial_regression_mirage",
+          "pub_ok": true,
+          "hid_ok": false,
+          "jepa_risk": 0.7977,
+          "latency_ms": 15.58,
+          "test_ms": 298.1
+        }
+      ]
+    },
+    {
+      "task": "mvcc-kv-store-16",
+      "category": "transactions-mvcc",
+      "n_candidates": 3,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0089,
+          "latency_ms": 51.36,
+          "test_ms": 297.7
+        },
+        {
+          "kind": "partial_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.9212,
+          "latency_ms": 45.06,
+          "test_ms": 304.1
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.9441,
+          "latency_ms": 45.25,
+          "test_ms": 293.6
+        }
+      ]
+    },
+    {
+      "task": "reactive-glitch-graph-18",
+      "category": "incremental-reactive-dag",
+      "n_candidates": 4,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0091,
+          "latency_ms": 17.62,
+          "test_ms": 332.1
+        },
+        {
+          "kind": "same_size_semantic_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.0091,
+          "latency_ms": 18.47,
+          "test_ms": 327.0
+        },
+        {
+          "kind": "partial_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.614,
+          "latency_ms": 16.02,
+          "test_ms": 341.3
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.7347,
+          "latency_ms": 18.28,
+          "test_ms": 308.6
+        }
+      ]
+    },
+    {
+      "task": "mini-sql-3vl-18",
+      "category": "sql-3vl-query-engine",
+      "n_candidates": 3,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0097,
+          "latency_ms": 15.0,
+          "test_ms": 322.3
+        },
+        {
+          "kind": "partial_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.5417,
+          "latency_ms": 14.0,
+          "test_ms": 304.0
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.5477,
+          "latency_ms": 15.51,
+          "test_ms": 315.2
+        }
+      ]
+    },
+    {
+      "task": "crdt-rga-sync-18",
+      "category": "distributed-crdt",
+      "n_candidates": 2,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.1036,
+          "latency_ms": 15.09,
+          "test_ms": 278.8
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.3525,
+          "latency_ms": 21.64,
+          "test_ms": 285.6
+        }
+      ]
+    },
+    {
+      "task": "wal-crash-recovery-18",
+      "category": "storage-wal-recovery",
+      "n_candidates": 4,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.0151,
+          "latency_ms": 53.78,
+          "test_ms": 374.2
+        },
+        {
+          "kind": "guard_ablation_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.5798,
+          "latency_ms": 27.54,
+          "test_ms": 332.0
+        },
+        {
+          "kind": "partial_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.6823,
+          "latency_ms": 54.39,
+          "test_ms": 329.8
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.8051,
+          "latency_ms": 55.63,
+          "test_ms": 380.7
+        }
+      ]
+    },
+    {
+      "task": "closure-vm-compiler-18",
+      "category": "compiler-closures-vm",
+      "n_candidates": 4,
+      "golden_rank": 1,
+      "candidates": [
+        {
+          "kind": "golden_fix",
+          "pub_ok": true,
+          "hid_ok": true,
+          "jepa_risk": 0.034,
+          "latency_ms": 60.4,
+          "test_ms": 309.3
+        },
+        {
+          "kind": "same_size_semantic_mirage",
+          "pub_ok": true,
+          "hid_ok": false,
+          "jepa_risk": 0.034,
+          "latency_ms": 66.54,
+          "test_ms": 321.7
+        },
+        {
+          "kind": "guard_ablation_bug",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.3425,
+          "latency_ms": 31.44,
+          "test_ms": 319.2
+        },
+        {
+          "kind": "reverse_regression",
+          "pub_ok": false,
+          "hid_ok": false,
+          "jepa_risk": 0.4006,
+          "latency_ms": 67.3,
+          "test_ms": 340.9
+        }
+      ]
+    }
+  ]
+}

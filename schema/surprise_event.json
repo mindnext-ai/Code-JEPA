@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jepa-agent.local/schema/surprise_event.json",
+  "title": "SurpriseEvent",
+  "description": "Actual execution outcome, JEPA Surprise calibration report, and causal memory entry.",
+  "type": "object",
+  "$defs": {
+    "ActualOutcome": {
+      "type": "object",
+      "required": ["tool_name", "is_error", "exit_code", "changed_files", "broken_files", "test_results", "output_summary"],
+      "properties": {
+        "tool_name": { "type": "string" },
+        "is_error": { "type": "boolean" },
+        "exit_code": { "type": ["integer", "null"] },
+        "changed_files": { "type": "array", "items": { "type": "string" } },
+        "broken_files": { "type": "array", "items": { "type": "string" } },
+        "test_results": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "enum": ["pass", "fail", "unknown"] }
+        },
+        "output_summary": { "type": "string" }
+      }
+    },
+    "SurpriseReport": {
+      "type": "object",
+      "required": ["action_id", "surprise_score", "surprise_type", "recommended_action", "discrepancies", "lesson_learned"],
+      "properties": {
+        "action_id": { "type": "string" },
+        "surprise_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "surprise_type": {
+          "type": "string",
+          "enum": ["NONE", "UNMODELED_DEPENDENCY", "CAUSAL_MISPREDICTION", "ENV_CONSTRAINT_MISSING", "SAFETY_VIOLATION"]
+        },
+        "recommended_action": { "type": "string", "enum": ["continue", "replan", "rollback"] },
+        "discrepancies": { "type": "array", "items": { "type": "string" } },
+        "lesson_learned": { "type": ["string", "null"] }
+      }
+    },
+    "CausalMemoryEntry": {
+      "type": "object",
+      "required": ["memory_id", "files", "symbols", "action_pattern", "surprise_type", "surprise_score", "lesson", "timestamp"],
+      "properties": {
+        "memory_id": { "type": "string" },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "symbols": { "type": "array", "items": { "type": "string" } },
+        "action_pattern": { "type": "string" },
+        "surprise_type": { "type": "string" },
+        "surprise_score": { "type": "number" },
+        "lesson": { "type": "string" },
+        "timestamp": { "type": "string" }
+      }
+    }
+  },
+  "properties": {
+    "outcome": { "$ref": "#/$defs/ActualOutcome" },
+    "surprise": { "$ref": "#/$defs/SurpriseReport" },
+    "memory_entry": { "$ref": "#/$defs/CausalMemoryEntry" }
+  }
+}

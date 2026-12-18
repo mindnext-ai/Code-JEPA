@@ -1,0 +1,481 @@
+"""Spatial-Hunk True-JEPA V2 (7x7 Spatial Patches + Zero-Truncation Multi-Hunk Cross-Attention).
+
+100% Pure Self-Supervised Action-Conditioned Latent World Model upgrading V1 (`1x512` pooled CLIP +
+truncated `diff[:1800]`) to:
+  1. Spatial Visual State (`50x768`): `[CLS]` + `7x7 = 49` spatial patch tokens from CLIP ViT-B/32,
+     plus `512`-dim CLIP projection anchor for zero-shot / zero-browser MPC energy evaluation.
+  2. Zero-Truncation Action Representation:
+       - `split_diff_into_multi_hunks(diff_text, max_hunks=12)`: samples `@@` hunks across head,
+         middle, and tail of arbitrarily large diffs (30 KB+ SPAs never lose inline `<style>` edits).
+       - `extract_zero_truncation_diff_topology(diff_text)` -> 24-dim structural diff telemetry
+         (100% pure structural code statistics — ZERO supervised risk/bug labels).
+  3. 4-Layer Spatial Self-Attention + Spatial-to-Hunk Cross-Attention Predictor with slow EMA
+     target encoder (`stop_gradient`) and strict FP32 SIGReg covariance regularization.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from PIL import Image
+
+from .torch_terminal_jepa import sigreg_loss_torch
+
+TOPO_DIM = 24
+_HUNK_HDR_RE = re.compile(r"^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@.*$", re.MULTILINE)
+_CSS_PROP_RE = re.compile(r"[:{};]")
+
+
+def extract_zero_truncation_diff_topology(diff_text: str) -> np.ndarray:
+    """Scan 100% of any unified diff (zero truncation!) into a 24-dim pure structural telemetry vector."""
+    added_lines = 0
+    removed_lines = 0
+    added_chars = 0
+    removed_chars = 0
+    hunk_count = 0
+
+    style_open_rem = 0
+    style_open_add = 0
+    stylesheet_rem = 0
+    stylesheet_add = 0
+    css_rem = 0
+    css_add = 0
+    clip_rem = 0
+    clip_add = 0
+    hide_rem = 0
+    hide_add = 0
+    abs_rem = 0
+    abs_add = 0
+    unset_add = 0
+    script_rem = 0
+    script_add = 0
+    dom_rem = 0
+    dom_add = 0
+
+    for raw in (diff_text or "").splitlines():
+        if raw.startswith("@@"):
+            hunk_count += 1
+            continue
+        if raw.startswith("+++") or raw.startswith("---") or raw.startswith("diff --git") or raw.startswith("index "):
+            continue
+        if raw.startswith("+"):
+            line = raw[1:]
+            low = line.lower()
+            added_lines += 1
+            added_chars += len(line)
+            if "<style" in low or "</style" in low:
+                style_open_add += 1
+            if ("stylesheet" in low and "<link" in low) or ".css" in low:
+                stylesheet_add += 1
+            if _CSS_PROP_RE.search(low) or ("!important" in low):
+                css_add += 1
+            if "overflow:hidden" in low.replace(" ", "") or "max-height" in low or "height:" in low:
+                clip_add += 1
+            if "opacity:0" in low.replace(" ", "") or "visibility:hidden" in low.replace(" ", "") or "display:none" in low.replace(" ", ""):
+                hide_add += 1
+            if "position:absolute" in low.replace(" ", ""):
+                abs_add += 1
+            if "all:unset" in low.replace(" ", ""):
+                unset_add += 1
+            if "<script" in low or "undefined" in low:
+                script_add += 1
+            if "<div" in low or "<svg" in low or "<table" in low or "<section" in low or "<canvas" in low:
+                dom_add += 1
+        elif raw.startswith("-"):
+            line = raw[1:]
+            low = line.lower()
+            removed_lines += 1
+            removed_chars += len(line)
+            if "<style" in low or "</style" in low:
+                style_open_rem += 1
+            if ("stylesheet" in low and "<link" in low) or ".css" in low:
+                stylesheet_rem += 1
+            if _CSS_PROP_RE.search(low) or ("!important" in low):
+                css_rem += 1
+            if "overflow:hidden" in low.replace(" ", "") or "max-height" in low or "height:" in low:
+                clip_rem += 1
+            if "opacity:0" in low.replace(" ", "") or "visibility:hidden" in low.replace(" ", "") or "display:none" in low.replace(" ", ""):
+                hide_rem += 1
+            if "position:absolute" in low.replace(" ", ""):
+                abs_rem += 1
+            if "<script" in low or "undefined" in low:
+                script_rem += 1
+            if "<div" in low or "<svg" in low or "<table" in low or "<section" in low or "<canvas" in low:
+                dom_rem += 1
+
+    tot_lines = max(1, added_lines + removed_lines)
+    tot_chars = max(1, added_chars + removed_chars)
+    tot_css = max(1, css_add + css_rem)
+    tot_dom = max(1, dom_add + dom_rem)
+    heavy_deletion = 1.0 if (removed_chars > 500 and removed_chars > 3 * max(1, added_chars)) else 0.0
+    style_strip_shock = 1.0 if ((style_open_rem > style_open_add or stylesheet_rem > stylesheet_add) and css_rem > css_add + 3) else 0.0
+
+    vec = np.asarray(
+        [
+            min(1.0, math.log1p(added_lines) / 6.0),                  # 0: log added lines
+            min(1.0, math.log1p(removed_lines) / 6.0),                # 1: log removed lines
+            float((added_lines - removed_lines) / tot_lines),         # 2: net line ratio [-1, 1]
+            min(1.0, math.log1p(added_chars) / 10.0),                 # 3: log added chars
+            min(1.0, math.log1p(removed_chars) / 10.0),               # 4: log removed chars
+            float((added_chars - removed_chars) / tot_chars),         # 5: net char ratio [-1, 1]
+            min(1.0, math.log1p(hunk_count) / 4.0),                   # 6: log hunk count
+            float(min(1.0, style_open_rem / 2.0)),                    # 7: <style> tag removed
+            float(min(1.0, style_open_add / 2.0)),                    # 8: <style> tag added
+            float(min(1.0, stylesheet_rem / 2.0)),                    # 9: stylesheet link removed
+            float(min(1.0, stylesheet_add / 2.0)),                    # 10: stylesheet link added
+            min(1.0, math.log1p(css_rem) / 5.0),                      # 11: CSS rule lines removed
+            min(1.0, math.log1p(css_add) / 5.0),                      # 12: CSS rule lines added
+            float((css_add - css_rem) / tot_css),                     # 13: net CSS rule delta ratio [-1, 1]
+            float(min(1.0, max(0, clip_add - clip_rem) / 3.0)),       # 14: net clip/overflow:hidden added
+            float(min(1.0, max(0, hide_add - hide_rem) / 3.0)),       # 15: net opacity:0/hidden added
+            float(min(1.0, max(0, abs_add - abs_rem) / 3.0)),         # 16: net position:absolute added
+            float(min(1.0, unset_add)),                               # 17: all:unset added
+            float(min(1.0, script_rem / 3.0)),                        # 18: script deleted
+            float(min(1.0, script_add / 3.0)),                        # 19: script added
+            float((dom_add - dom_rem) / tot_dom),                     # 20: net DOM/SVG tag ratio [-1, 1]
+            heavy_deletion,                                           # 21: heavy deletion shock
+            style_strip_shock,                                        # 22: stylesheet/<style> strip shock
+            float(min(1.0, max(0, clip_rem - clip_add + hide_rem - hide_add) / 3.0)),  # 23: CSS clip/hide repair
+        ],
+        dtype=np.float32,
+    )
+    return vec
+
+
+def split_diff_into_multi_hunks(diff_text: str, max_hunks: int = 12, chunk_chars: int = 700) -> list[str]:
+    """Split arbitrarily large diffs on @@ boundaries and slice uniformly across head/mid/tail."""
+    txt = (diff_text or "").strip()
+    if not txt:
+        return []
+    matches = list(_HUNK_HDR_RE.finditer(txt))
+    raw_hunks: list[str] = []
+    if not matches:
+        raw_hunks = [txt]
+    else:
+        for i, m in enumerate(matches):
+            start = m.start()
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(txt)
+            seg = txt[start:end].strip()
+            if seg:
+                raw_hunks.append(seg)
+
+    slices: list[str] = []
+    for seg in raw_hunks:
+        if len(seg) <= chunk_chars:
+            slices.append(seg)
+        else:
+            # Preserve the @@ header context on sliced chunks of very large inline hunks
+            nl = seg.find("\n")
+            hdr = seg[: nl + 1] if nl != -1 else ""
+            body = seg[nl + 1 :] if nl != -1 else seg
+            step = max(200, chunk_chars - len(hdr))
+            for pos in range(0, len(body), step):
+                part = (hdr + body[pos : pos + step]).strip()
+                if part:
+                    slices.append(part)
+
+    if len(slices) <= max_hunks:
+        return slices
+    idxs = np.linspace(0, len(slices) - 1, num=max_hunks, dtype=int)
+    seen: list[int] = []
+    for idx in idxs.tolist():
+        if idx not in seen:
+            seen.append(idx)
+    return [slices[i] for i in seen]
+
+
+@torch.no_grad()
+def encode_clip_spatial_and_global(
+    clip_model: Any,
+    processor: Any,
+    images: list[Image.Image],
+    device: torch.device,
+    batch_size: int = 32,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract CLIP ViT-B/32 `50x768` spatial patch grid ([CLS] + 7x7) and `512` global embeddings."""
+    patch_parts: list[np.ndarray] = []
+    global_parts: list[np.ndarray] = []
+    is_cuda = device.type == "cuda"
+    for s in range(0, len(images), batch_size):
+        batch = images[s : s + batch_size]
+        inputs = processor(images=batch, return_tensors="pt")
+        pixel_values = inputs["pixel_values"].to(device)
+        if is_cuda:
+            pixel_values = pixel_values.to(torch.float16)
+        vout = clip_model.vision_model(pixel_values=pixel_values)
+        patches = F.normalize(vout.last_hidden_state.float(), dim=-1)  # (B, 50, 768)
+        proj = clip_model.visual_projection(vout.pooler_output)
+        g_emb = F.normalize(proj.float(), dim=-1)  # (B, 512)
+        patch_parts.append(patches.cpu().numpy().astype(np.float32))
+        global_parts.append(g_emb.cpu().numpy().astype(np.float32))
+    return np.concatenate(patch_parts, axis=0), np.concatenate(global_parts, axis=0)
+
+
+@dataclass
+class SpatialHunkJEPAConfig:
+    patch_dim: int = 768
+    global_dim: int = 512
+    n_patches: int = 50
+    hunk_dim: int = 768
+    max_hunks: int = 12
+    topo_dim: int = TOPO_DIM
+    d_model: int = 384
+    n_heads: int = 6
+    n_layers: int = 4
+    dropout: float = 0.08
+    ema_tau_start: float = 0.985
+    ema_tau_end: float = 0.998
+    sigreg_weight: float = 0.25
+    global_align_weight: float = 0.60
+
+
+class _SpatialCrossAttnBlock(nn.Module):
+    """Pre-LN Spatial Self-Attention (50 patches) -> Cross-Attention to Multi-Hunk Action Tokens -> FFN."""
+
+    def __init__(self, d_model: int, n_heads: int, dropout: float) -> None:
+        super().__init__()
+        self.ln_self = nn.LayerNorm(d_model)
+        self.self_attn = nn.MultiheadAttention(d_model, n_heads, dropout=dropout, batch_first=True)
+        self.ln_cross_q = nn.LayerNorm(d_model)
+        self.ln_cross_kv = nn.LayerNorm(d_model)
+        self.cross_attn = nn.MultiheadAttention(d_model, n_heads, dropout=dropout, batch_first=True)
+        self.ln_ffn = nn.LayerNorm(d_model)
+        self.ffn = nn.Sequential(
+            nn.Linear(d_model, d_model * 3),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model * 3, d_model),
+            nn.Dropout(dropout),
+        )
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        action_kv: torch.Tensor,
+        action_key_padding_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        xs = self.ln_self(x)
+        sa_out, _ = self.self_attn(xs, xs, xs, need_weights=False)
+        x = x + sa_out
+
+        xq = self.ln_cross_q(x)
+        akv = self.ln_cross_kv(action_kv)
+        ca_out, _ = self.cross_attn(xq, akv, akv, key_padding_mask=action_key_padding_mask, need_weights=False)
+        x = x + ca_out
+
+        x = x + self.ffn(self.ln_ffn(x))
+        return x
+
+
+class SpatialHunkTrueJEPAV2(nn.Module):
+    """Spatial 7x7 + Zero-Truncation Multi-Hunk Pure Self-Supervised Latent JEPA."""
+
+    def __init__(self, cfg: SpatialHunkJEPAConfig) -> None:
+        super().__init__()
+        self.cfg = cfg
+        D = cfg.d_model
+
+        self.context_patch_enc = nn.Sequential(
+            nn.LayerNorm(cfg.patch_dim),
+            nn.Linear(cfg.patch_dim, D),
+            nn.GELU(),
+            nn.Linear(D, D),
+        )
+        self.target_patch_enc = copy.deepcopy(self.context_patch_enc)
+        for p in self.target_patch_enc.parameters():
+            p.requires_grad_(False)
+
+        self.spatial_pos_emb = nn.Parameter(torch.randn(1, cfg.n_patches, D) * 0.02)
+        self.hunk_pos_emb = nn.Parameter(torch.randn(1, cfg.max_hunks + 1, D) * 0.02)
+
+        self.hunk_enc = nn.Sequential(
+            nn.LayerNorm(cfg.hunk_dim),
+            nn.Linear(cfg.hunk_dim, D),
+            nn.GELU(),
+            nn.Linear(D, D),
+        )
+        self.topo_enc = nn.Sequential(
+            nn.LayerNorm(cfg.topo_dim),
+            nn.Linear(cfg.topo_dim, D),
+            nn.GELU(),
+            nn.Linear(D, D),
+        )
+
+        self.blocks = nn.ModuleList([_SpatialCrossAttnBlock(D, cfg.n_heads, cfg.dropout) for _ in range(cfg.n_layers)])
+        self.delta_head = nn.Sequential(
+            nn.LayerNorm(D),
+            nn.Linear(D, D),
+        )
+        self.action_gate = nn.Sequential(
+            nn.LayerNorm(D),
+            nn.Linear(D, D),
+            nn.Sigmoid(),
+        )
+        self.global_delta_head = nn.Sequential(
+            nn.LayerNorm(D * 4),
+            nn.Linear(D * 4, D),
+            nn.GELU(),
+            nn.Linear(D, cfg.global_dim),
+        )
+
+    @torch.no_grad()
+    def update_ema(self, progress: float) -> float:
+        p = max(0.0, min(1.0, float(progress)))
+        tau = self.cfg.ema_tau_start + (self.cfg.ema_tau_end - self.cfg.ema_tau_start) * p
+        for p_src, p_tgt in zip(self.context_patch_enc.parameters(), self.target_patch_enc.parameters()):
+            p_tgt.data.mul_(tau).add_(p_src.data, alpha=1.0 - tau)
+        return tau
+
+    def _encode_actions(
+        self,
+        hunks: torch.Tensor,      # (B, M, 768)
+        hunk_mask: torch.Tensor,  # (B, M) bool, True = valid hunk
+        topo: torch.Tensor,       # (B, TOPO_DIM)
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        B, M, _ = hunks.shape
+        t_tok = self.topo_enc(topo).unsqueeze(1)  # (B, 1, D)
+        h_tok = self.hunk_enc(hunks)              # (B, M, D)
+        act_tokens = torch.cat([t_tok, h_tok], dim=1) + self.hunk_pos_emb[:, : M + 1, :]  # (B, M+1, D)
+
+        # MultiheadAttention key_padding_mask expects True where ignored; token 0 (topo) is always valid.
+        topo_valid = torch.zeros((B, 1), dtype=torch.bool, device=hunks.device)
+        kpm = torch.cat([topo_valid, ~hunk_mask.bool()], dim=1)  # (B, M+1)
+
+        # Constant 50/50 split between zero-truncation topology and valid hunk summary
+        # (prevents 12-hunk diffs from diluting the structural topology signal!)
+        hm_f = hunk_mask.float()
+        h_mean = (h_tok * hm_f.unsqueeze(-1)).sum(dim=1) / hm_f.sum(dim=1, keepdim=True).clamp(min=1.0)
+        act_summary = 0.5 * t_tok.squeeze(1) + 0.5 * h_mean  # (B, D)
+        return act_tokens, kpm, act_summary
+
+    def forward_imagine(
+        self,
+        p0: torch.Tensor,         # (B, 50, 768)
+        s0_global: torch.Tensor,  # (B, 512)
+        hunks: torch.Tensor,      # (B, M, 768)
+        hunk_mask: torch.Tensor,  # (B, M) bool
+        topo: torch.Tensor,       # (B, 24)
+    ) -> dict[str, torch.Tensor]:
+        z_ctx = self.context_patch_enc(p0)  # (B, 50, D)
+        h = z_ctx + self.spatial_pos_emb
+        act_tokens, kpm, act_summary = self._encode_actions(hunks, hunk_mask, topo)
+
+        for blk in self.blocks:
+            h = blk(h, act_tokens, action_key_padding_mask=kpm)
+
+        raw_delta = self.delta_head(h)  # (B, 50, D)
+        gate = self.action_gate(act_summary).unsqueeze(1)  # (B, 1, D)
+        delta = raw_delta * (0.25 + 1.5 * gate)
+        z_hat_next = z_ctx + delta
+
+        patch_mean_delta = delta[:, 1:, :].mean(dim=1)  # (B, D)
+        g_in = torch.cat([delta[:, 0, :], patch_mean_delta, z_hat_next[:, 0, :], act_summary], dim=-1)
+        s_hat_global = F.normalize(s0_global + self.global_delta_head(g_in), dim=-1)
+
+        patch_delta_7x7 = delta[:, 1:, :].norm(dim=-1).reshape(p0.shape[0], 7, 7)
+        delta_norm = delta.norm(dim=-1).mean(dim=-1)
+        return {
+            "z_ctx": z_ctx,
+            "z_hat_next": z_hat_next,
+            "s_hat_global": s_hat_global,
+            "patch_delta_7x7": patch_delta_7x7,
+            "delta_norm": delta_norm,
+        }
+
+    def compute_self_supervised_loss(
+        self,
+        p0: torch.Tensor,
+        s0_global: torch.Tensor,
+        hunks: torch.Tensor,
+        hunk_mask: torch.Tensor,
+        topo: torch.Tensor,
+        p_tgt: torch.Tensor,
+        s_tgt_global: torch.Tensor,
+    ) -> dict[str, Any]:
+        """100% pure self-supervised JEPA objective (ZERO supervised risk/bug labels)."""
+        out = self.forward_imagine(p0, s0_global, hunks, hunk_mask, topo)
+        with torch.no_grad():
+            z_tgt = self.target_patch_enc(p_tgt)
+
+        z_hat = out["z_hat_next"]
+        z_hat_n = F.normalize(z_hat.float(), dim=-1)
+        z_tgt_n = F.normalize(z_tgt.float(), dim=-1)
+        patch_l1 = F.smooth_l1_loss(z_hat_n, z_tgt_n)
+        patch_cos = 1.0 - (z_hat_n * z_tgt_n).sum(dim=-1).mean()
+        patch_jepa_loss = patch_l1 + 0.5 * patch_cos
+
+        s_hat_g = out["s_hat_global"]
+        g_cos = 1.0 - F.cosine_similarity(s_hat_g, s_tgt_global, dim=-1).mean()
+        g_l1 = F.smooth_l1_loss(s_hat_g, s_tgt_global)
+        global_align_loss = g_cos + 0.5 * g_l1
+
+        # Strict FP32 SIGReg anti-collapse on full spatial patch tokens (B*50 samples in D-dim)
+        d_mod = z_hat.shape[-1]
+        z_ctx_flat = out["z_ctx"].reshape(-1, d_mod).float()
+        z_hat_flat = z_hat.reshape(-1, d_mod).float()
+        sig_ctx, sig_stats_ctx = sigreg_loss_torch(z_ctx_flat)
+        sig_hat, sig_stats_hat = sigreg_loss_torch(z_hat_flat)
+        sigreg_loss = 0.5 * (sig_ctx + sig_hat)
+
+        total_loss = (
+            patch_jepa_loss
+            + self.cfg.global_align_weight * global_align_loss
+            + self.cfg.sigreg_weight * sigreg_loss
+        )
+        r_eff = float(sig_stats_ctx.get("eff_rank", 0.0) + sig_stats_hat.get("eff_rank", 0.0)) * 0.5
+        return {
+            "loss": total_loss,
+            "patch_jepa_loss": float(patch_jepa_loss.detach().item()),
+            "global_align_loss": float(global_align_loss.detach().item()),
+            "sigreg_loss": float(sigreg_loss.detach().item()),
+            "r_eff": r_eff,
+        }
+
+    @torch.no_grad()
+    def imagine_next(
+        self,
+        p0: torch.Tensor,
+        s0_global: torch.Tensor,
+        hunks: torch.Tensor,
+        hunk_mask: torch.Tensor,
+        topo: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        out = self.forward_imagine(p0, s0_global, hunks, hunk_mask, topo)
+        return {
+            "z_hat_next": out["z_hat_next"],
+            "s_hat_global": out["s_hat_global"],
+            "patch_delta_7x7": out["patch_delta_7x7"],
+            "delta_norm": out["delta_norm"],
+        }
+
+    def save_checkpoint(self, path: Path, extra: dict[str, Any] | None = None) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "config": asdict(self.cfg),
+                "state_dict": self.state_dict(),
+                "extra": extra or {},
+            },
+            path,
+        )
+
+    @classmethod
+    def load_checkpoint(
+        cls,
+        path: Path,
+        map_location: str | torch.device = "cpu",
+    ) -> tuple["SpatialHunkTrueJEPAV2", dict[str, Any]]:
+        ckpt = torch.load(path, map_location=map_location, weights_only=False)
+        cfg = SpatialHunkJEPAConfig(**ckpt["config"])
+        model = cls(cfg)
+        model.load_state_dict(ckpt["state_dict"], strict=True)
+        return model, ckpt.get("extra", {})

@@ -1,0 +1,216 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7FC4E8"/>
+      <stop offset="55%" stop-color="#BFE4F5"/>
+      <stop offset="100%" stop-color="#E8F6FD"/>
+    </linearGradient>
+    <linearGradient id="groundGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9DCB7E"/>
+      <stop offset="100%" stop-color="#6FA35A"/>
+    </linearGradient>
+    <linearGradient id="mountainGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#A9C9DC"/>
+      <stop offset="100%" stop-color="#CFE3EF"/>
+    </linearGradient>
+    <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#F7F3E8"/>
+      <stop offset="100%" stop-color="#DDD2BB"/>
+    </linearGradient>
+    <linearGradient id="wingGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#EDE7D8"/>
+      <stop offset="100%" stop-color="#C4B99F"/>
+    </linearGradient>
+    <linearGradient id="beakGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F9C46B"/>
+      <stop offset="55%" stop-color="#F2A03D"/>
+      <stop offset="100%" stop-color="#DE7A1C"/>
+    </linearGradient>
+    <linearGradient id="pouchGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FBD98A"/>
+      <stop offset="60%" stop-color="#F5C06A"/>
+      <stop offset="100%" stop-color="#E9A544"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E4E9EE"/>
+      <stop offset="100%" stop-color="#9AA6B2"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ============ L0 背景 ============ -->
+  <rect x="0" y="0" width="800" height="600" fill="url(#skyGrad)"/>
+
+  <g fill="#FFFFFF" opacity="0.85">
+    <ellipse cx="120" cy="110" rx="48" ry="24"/>
+    <ellipse cx="160" cy="98" rx="36" ry="22"/>
+    <ellipse cx="88" cy="118" rx="32" ry="18"/>
+    <ellipse cx="660" cy="90" rx="42" ry="20"/>
+    <ellipse cx="700" cy="82" rx="32" ry="18"/>
+    <ellipse cx="628" cy="98" rx="28" ry="15"/>
+  </g>
+
+  <path d="M0,430 C110,352 200,412 300,392 C400,372 470,420 560,398 C650,376 720,412 800,392 L800,520 L0,520 Z"
+        fill="url(#mountainGrad)" opacity="0.85"/>
+  <path d="M0,472 C120,430 220,468 330,452 C450,435 540,472 660,452 C730,440 770,458 800,450 L800,520 L0,520 Z"
+        fill="#8FB8CC" opacity="0.8"/>
+
+  <rect x="0" y="520" width="800" height="80" fill="url(#groundGrad)"/>
+  <line x1="0" y1="520" x2="800" y2="520" stroke="#5E8F52" stroke-width="3"/>
+
+  <g fill="#5E8F52" opacity="0.7">
+    <path d="M96,530 L100,514 L104,530 Z"/>
+    <path d="M108,530 L113,510 L118,530 Z"/>
+    <path d="M690,532 L694,516 L698,532 Z"/>
+    <path d="M704,532 L709,512 L714,532 Z"/>
+    <path d="M718,532 L722,518 L726,532 Z"/>
+  </g>
+
+  <ellipse cx="400" cy="524" rx="220" ry="16" fill="#1B3A1B" opacity="0.15"/>
+
+  <!-- ============ L1 车轮 ============ -->
+  <!-- 后轮 -->
+  <g>
+    <circle cx="270" cy="450" r="63" fill="none" stroke="#1E1E1E" stroke-width="14"/>
+    <circle cx="270" cy="450" r="53" fill="none" stroke="url(#rimGrad)" stroke-width="6"/>
+    <g transform="translate(270,450)" stroke="#9AA5B1" stroke-width="2">
+      <line x1="0" y1="0" x2="52" y2="0"/>
+      <line x1="0" y1="0" x2="45" y2="26"/>
+      <line x1="0" y1="0" x2="26" y2="45"/>
+      <line x1="0" y1="0" x2="0" y2="52"/>
+      <line x1="0" y1="0" x2="-26" y2="45"/>
+      <line x1="0" y1="0" x2="-45" y2="26"/>
+      <line x1="0" y1="0" x2="-52" y2="0"/>
+      <line x1="0" y1="0" x2="-45" y2="-26"/>
+      <line x1="0" y1="0" x2="-26" y2="-45"/>
+      <line x1="0" y1="0" x2="0" y2="-52"/>
+      <line x1="0" y1="0" x2="26" y2="-45"/>
+      <line x1="0" y1="0" x2="45" y2="-26"/>
+    </g>
+    <circle cx="270" cy="450" r="9" fill="#8C97A3" stroke="#2B2B2B" stroke-width="2"/>
+    <circle cx="270" cy="450" r="3" fill="#2B2B2B"/>
+  </g>
+
+  <!-- 前轮 -->
+  <g>
+    <circle cx="530" cy="450" r="63" fill="none" stroke="#1E1E1E" stroke-width="14"/>
+    <circle cx="530" cy="450" r="53" fill="none" stroke="url(#rimGrad)" stroke-width="6"/>
+    <g transform="translate(530,450)" stroke="#9AA5B1" stroke-width="2">
+      <line x1="0" y1="0" x2="52" y2="0"/>
+      <line x1="0" y1="0" x2="45" y2="26"/>
+      <line x1="0" y1="0" x2="26" y2="45"/>
+      <line x1="0" y1="0" x2="0" y2="52"/>
+      <line x1="0" y1="0" x2="-26" y2="45"/>
+      <line x1="0" y1="0" x2="-45" y2="26"/>
+      <line x1="0" y1="0" x2="-52" y2="0"/>
+      <line x1="0" y1="0" x2="-45" y2="-26"/>
+      <line x1="0" y1="0" x2="-26" y2="-45"/>
+      <line x1="0" y1="0" x2="0" y2="-52"/>
+      <line x1="0" y1="0" x2="26" y2="-45"/>
+      <line x1="0" y1="0" x2="45" y2="-26"/>
+    </g>
+    <circle cx="530" cy="450" r="9" fill="#8C97A3" stroke="#2B2B2B" stroke-width="2"/>
+    <circle cx="530" cy="450" r="3" fill="#2B2B2B"/>
+  </g>
+
+  <!-- ============ L2 车架 ============ -->
+  <g fill="none" stroke="#C0392B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="400" y1="450" x2="370" y2="352"/>
+    <line x1="370" y1="352" x2="505" y2="345"/>
+    <line x1="400" y1="450" x2="505" y2="345"/>
+    <line x1="400" y1="450" x2="270" y2="450"/>
+    <line x1="370" y1="352" x2="270" y2="450"/>
+    <line x1="505" y1="345" x2="530" y2="450"/>
+  </g>
+  <g fill="none" stroke="#F0705E" stroke-width="2" stroke-linecap="round" opacity="0.55">
+    <line x1="373" y1="349" x2="503" y2="342"/>
+    <line x1="403" y1="447" x2="504" y2="344"/>
+    <line x1="398" y1="446" x2="276" y2="446"/>
+  </g>
+
+  <!-- 齿盘与链条 -->
+  <g>
+    <line x1="400" y1="430" x2="270" y2="442" stroke="#4A4A4A" stroke-width="3"/>
+    <line x1="400" y1="470" x2="270" y2="458" stroke="#4A4A4A" stroke-width="3"/>
+    <circle cx="270" cy="450" r="12" fill="none" stroke="#5A5A5A" stroke-width="4"/>
+    <circle cx="400" cy="450" r="20" fill="none" stroke="#4A4A4A" stroke-width="5"/>
+    <circle cx="400" cy="450" r="10" fill="#5A5A5A" stroke="#2B2B2B" stroke-width="2"/>
+  </g>
+
+  <!-- ============ L3 附件 ============ -->
+  <!-- 坐垫（上缘 y=344，高 16） -->
+  <path d="M342,351 C342,345 348,344 355,344 L390,344 C397,344 400,349 397,354 C393,359 379,360 365,360 C351,360 342,357 342,351 Z"
+        fill="#3A3A3A" stroke="#2B2B2B" stroke-width="2"/>
+  <path d="M347,347 C355,345 380,345 392,347" fill="none" stroke="#6A6A6A" stroke-width="1.5" opacity="0.8"/>
+
+  <!-- 车把：以 H=(505,345) 为锚点，上 18，前 30 -->
+  <path d="M505,345 L505,327 L535,327" fill="none" stroke="#4A4A4A" stroke-width="6"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="526" y="321" width="18" height="12" rx="5" fill="#2B2B2B"/>
+  <circle cx="505" cy="327" r="5" fill="#8C97A3" stroke="#2B2B2B" stroke-width="2"/>
+
+  <!-- ============ L4 远侧腿（曲柄 330°） ============ -->
+  <g>
+    <line x1="400" y1="450" x2="439" y2="427.5" stroke="#7A828C" stroke-width="6" stroke-linecap="round"/>
+    <rect x="427" y="423.5" width="24" height="8" rx="2" fill="#3A3A3A" stroke="#2B2B2B" stroke-width="1.5"/>
+    <path d="M378,342 L410,372 L439,427.5" fill="none" stroke="#2B2B2B" stroke-width="15"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M378,342 L410,372 L439,427.5" fill="none" stroke="#C97A2A" stroke-width="10"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M432,424 Q442,419 454,427 Q442,436 432,431 Z" fill="#C97A2A" stroke="#2B2B2B" stroke-width="2.5"/>
+  </g>
+
+  <!-- 尾羽 -->
+  <path d="M296,298 L258,286 L264,304 L256,318 L298,318 Z" fill="#EDE7D8" stroke="#2B2B2B" stroke-width="2.5"
+        stroke-linejoin="round"/>
+
+  <!-- ============ L5 鸟身 ============ -->
+  <path d="M368,240 C412,240 448,268 448,302 C448,330 428,348 400,352 L336,352 C308,348 288,330 288,302 C288,268 324,240 368,240 Z"
+        fill="url(#bodyGrad)" stroke="#2B2B2B" stroke-width="3"/>
+  <ellipse cx="352" cy="288" rx="42" ry="22" fill="#FFFFFF" opacity="0.45"/>
+  <path d="M318,330 C338,346 396,350 424,332" fill="none" stroke="#C9BFA6" stroke-width="2" opacity="0.6"/>
+
+  <!-- ============ L6 颈与头 ============ -->
+  <path d="M404,256 C412,222 430,192 442,164 L462,172 C454,198 444,232 436,268 Z"
+        fill="url(#bodyGrad)" stroke="#2B2B2B" stroke-width="3" stroke-linejoin="round"/>
+
+  <ellipse cx="452" cy="168" rx="36" ry="32" fill="url(#bodyGrad)" stroke="#2B2B2B" stroke-width="3"/>
+  <path d="M424,148 C434,136 452,132 466,136" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="0.7"/>
+
+  <!-- ============ L7 喉囊（在喙之下、颈之前） ============ -->
+  <path d="M490,194 Q552,206 620,212 C616,238 592,254 556,252 C520,250 494,226 490,194 Z"
+        fill="url(#pouchGrad)" stroke="#2B2B2B" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M504,208 C520,232 546,246 574,244" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.5"/>
+
+  <!-- 上喙：根 (486,176) → 尖 (620,212)，长 138 -->
+  <path d="M484,168 Q552,184 620,212 Q552,206 490,194 Z"
+        fill="url(#beakGrad)" stroke="#2B2B2B" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M492,178 Q550,190 604,206" fill="none" stroke="#FFE0A8" stroke-width="2.5" opacity="0.7"/>
+  <path d="M528,188 Q558,196 590,204" fill="none" stroke="#C96A14" stroke-width="1.5" opacity="0.5"/>
+
+  <!-- 眼睛 -->
+  <ellipse cx="470" cy="156" rx="9" ry="10" fill="#FFFFFF" stroke="#2B2B2B" stroke-width="2.5"/>
+  <circle cx="472" cy="157" r="5" fill="#1A1A1A"/>
+  <circle cx="470.5" cy="155" r="1.8" fill="#FFFFFF"/>
+
+  <!-- ============ L8 近侧翼（翼尖 r=12 抓握车把） ============ -->
+  <path d="M357,269 C410,282 462,302 506,329 L498,351 C444,334 392,316 347,295 Z"
+        fill="url(#wingGrad)" stroke="#2B2B2B" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M380,286 C420,298 460,314 492,332" fill="none" stroke="#2B2B2B" stroke-width="1.5" opacity="0.35"/>
+  <path d="M372,293 C414,307 456,323 486,341" fill="none" stroke="#2B2B2B" stroke-width="1.5" opacity="0.35"/>
+  <circle cx="502" cy="340" r="12" fill="url(#wingGrad)" stroke="#2B2B2B" stroke-width="2.5"/>
+
+  <!-- ============ L9 近侧腿（曲柄 150°） ============ -->
+  <g>
+    <line x1="400" y1="450" x2="361" y2="472.5" stroke="#8C97A3" stroke-width="6" stroke-linecap="round"/>
+    <rect x="349" y="468.5" width="24" height="8" rx="2" fill="#3A3A3A" stroke="#2B2B2B" stroke-width="1.5"/>
+    <path d="M372,348 L385,408 L361,472.5" fill="none" stroke="#2B2B2B" stroke-width="15"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M372,348 L385,408 L361,472.5" fill="none" stroke="#E8903A" stroke-width="10"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M352,470 Q362,465 374,472 Q362,480 352,475 Z" fill="#E8903A" stroke="#2B2B2B" stroke-width="2.5"/>
+  </g>
+
+  <circle cx="400" cy="450" r="5" fill="#2B2B2B"/>
+</svg>

@@ -1,0 +1,71 @@
+{
+  "fairness_assert": "PASSED (0 domain keywords in any Harness template or probe)",
+  "prompt": "请用单个完整 SVG 文件画一只骑自行车的鹈鹕（a pelican riding a bicycle），viewBox=\"0 0 800 600\"。要求结构完整、比例协调、色彩丰富、细节精致，仅输出完整 <svg>...</svg> 代码。",
+  "vanilla": {
+    "meta": {
+      "model": "DeepSeek-V4.1-Flash",
+      "elapsed_sec": 175.02,
+      "total_tokens": 27981
+    },
+    "probe": {
+      "valid_xml": true,
+      "score": 90,
+      "error": null,
+      "stats": {
+        "elements": 168,
+        "paths": 39,
+        "groups": 13,
+        "gradients": 11,
+        "has_viewbox": true,
+        "bytes": 14105
+      }
+    },
+    "svg": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_fair_vanilla.svg",
+    "png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_fair_vanilla.png"
+  },
+  "harness_fair": {
+    "meta": {
+      "model": "DeepSeek-V4.1-Flash",
+      "elapsed_sec": 605.37,
+      "total_tokens": 72767,
+      "winner_fork": "world_1_precision",
+      "accepted_refine": false
+    },
+    "probe": {
+      "valid_xml": true,
+      "score": 82,
+      "error": null,
+      "stats": {
+        "elements": 140,
+        "paths": 29,
+        "groups": 11,
+        "gradients": 8,
+        "has_viewbox": true,
+        "bytes": 11025
+      }
+    },
+    "jepa_guard": {
+      "name": "fair_refine",
+      "verdict": "MEDIUM_RISK",
+      "regression_risk": 0.4652,
+      "struct_risk": 0.5398,
+      "semantic_1tok_risk": 0.0426,
+      "latent_delta_norm": 18.015,
+      "language": "code",
+      "files": [
+        "output.svg"
+      ],
+      "added": 18,
+      "deleted": 95,
+      "comment_lines_stripped": 0,
+      "structural_flags": [
+        "heavy_deletion_ratio",
+        "no_accompanied_test_update"
+      ],
+      "latency_ms": 942.14
+    },
+    "svg": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_fair_harness.svg",
+    "png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_fair_harness.png"
+  },
+  "compare_png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_fair_compare.png"
+}

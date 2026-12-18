@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 推理集群监控与任务队列控制台</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  :root{
+    --bg:#080b12;
+    --panel-a:#121a2b;
+    --panel-b:#0e1422;
+    --border:#1b2436;
+    --border-2:#243049;
+    --txt:#e6edf8;
+    --muted:#7c8ba3;
+    --dim:#58667d;
+    --cyan:#22d3ee;
+    --violet:#a78bfa;
+    --green:#34d399;
+    --amber:#fbbf24;
+    --red:#f87171;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
+  }
+  html,body{height:100%;}
+  body{
+    background:
+      radial-gradient(1100px 520px at 12% -12%, #101c31 0%, rgba(16,28,49,0) 62%),
+      radial-gradient(900px 460px at 96% -6%, #1a1430 0%, rgba(26,20,48,0) 58%),
+      var(--bg);
+    color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:13px;
+    line-height:1.45;
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  .app{
+    height:100vh;
+    max-width:1600px;
+    margin:0 auto;
+    padding:14px;
+    display:grid;
+    grid-template-rows:56px 98px minmax(0,1fr) minmax(0,1.3fr);
+    gap:12px;
+  }
+
+  /* ============ 顶部状态栏 ============ */
+  .topbar{
+    display:flex;
+    align-items:center;
+    gap:18px;
+    padding:0 18px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:linear-gradient(90deg,rgba(19,26,43,.94),rgba(14,20,34,.86));
+    position:relative;
+    overflow:hidden;
+  }
+  .topbar::before{
+    content:"";
+    position:absolute;left:0;top:0;right:0;height:1px;
+    background:linear-gradient(90deg,rgba(34,211,238,0),rgba(34,211,238,.55),rgba(167,139,250,.5),rgba(167,139,250,0));
+  }
+  .brand{display:flex;align-items:center;gap:11px;flex:0 0 auto;}
+  .logo{
+    width:34px;height:34px;border-radius:9px;
+    display:grid;place-items:center;
+    background:linear-gradient(135deg,#0ea5e9,#8b5cf6);
+    box-shadow:0 0 20px rgba(59,130,246,.35);
+    flex:0 0 auto;
+  }
+  .brand-text h1{font-size:14px;font-weight:650;letter-spacing:.3px;white-space:nowrap;}
+  .brand-text span{font-size:11px;color:var(--muted);white-space:nowrap;}
+
+  .status-pill{
+    display:flex;align-items:center;gap:7px;
+    padding:5px 12px;border-radius:99px;
+    background:rgba(52,211,153,.1);
+    border:1px solid rgba(52,211,153,.3);
+    color:#6ee7b7;font-size:11.5px;font-weight:600;
+    white-space:nowrap;flex:0 0 auto;
+  }
+  .dot{
+    width:6px;height:6px;border-radius:50%;background:#34d399;
+    animation:pulse 2s infinite;
+  }
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(52,211,153,.65);}
+    70%{box-shadow:0 0 0 7px rgba(52,211,153,0);}
+    100%{box-shadow:0 0 0 0 rgba(52,211,153,0);}
+  }
+
+  .top-stats{display:flex;gap:26px;margin-left:auto;flex:0 0 auto;}
+  .tstat{display:flex;flex-direction:column;line-height:1.3;}
+  .tstat .k{font-size:10px;color:var(--dim);letter-spacing:.6px;text-transform:uppercase;}
+  .tstat .v{font-size:13px;font-weight:650;font-family:var(--mono);color:#cbd7e8;}
+
+  .clock{
+    flex:0 0 auto;
+    padding-left:20px;
+    margin-left:4px;
+    border-left:1px solid var(--border);
+    font-family:var(--mono);
+    font-size:14px;
+    font-weight:600;
+    color:#9fb3cc;
+    letter-spacing:.5px;
+    white-space:nowrap;
+  }
+
+  /* ============ KPI 卡片 ============ */
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+  .kpi{
+    position:relative;
+    overflow:hidden;
+    padding:11px 14px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:linear-gradient(180deg,var(--panel-a),var(--panel-b));
+    display:flex;flex-direction:column;justify-content:space-between;
+  }
+  .kpi::after{
+    content:"";position:absolute;left:0;right:0;top:0;height:2px;
+    background:linear-gradient(90deg,transparent,var(--c),transparent);
+    opacity:.85;
+  }
+  .kpi::before{
+    content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;
+    background:radial-gradient(circle,var(--c),transparent 70%);
+    opacity:.09;pointer-events:none;
+  }
+  .kpi-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .kpi-title{font-size:11.5px;color:var(--muted);letter-spacing:.3px;white-space:nowrap;}
+  .kpi-tag{
+    font-size:10px;font-weight:700;font-family:var(--mono);
+    padding:1px 6px;border-radius:5px;white-space:nowrap;
+  }
+  .kpi-tag.up{color:#6ee7b7;background:rgba(52,211,153,.13);}
+  .kpi-tag.down{color:#fca5a5;background:rgba(248,113,113,.13);}
+  .kpi-tag.flat{color:#93a5bd;background:rgba(147,165,189,.12);}
+  .kpi-value{
+    font-family:var(--mono);
+    font-size:26px;
+    font-weight:700;
+    line-height:1;
+    letter-spacing:-.5px;
+    color:#f2f7ff;
+    display:flex;align-items:baseline;gap:4px;
+  }
+  .kpi-value .unit{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:0;}
+  .kpi-foot{display:flex;align-items:center;gap:9px;}
+  .kpi-bar{
+    flex:1;height:4px;border-radius:99px;background:#1a2336;overflow:hidden;min-width:40px;
+  }
+  .kpi-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 45%,transparent));}
+  .kpi-sub{font-size:10.5px;color:var(--dim);white-space:nowrap;font-family:var(--mono);}
+
+  /* ============ 面板通用 ============ */
+  .panel{
+    min-height:0;
+    display:flex;flex-direction:column;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:linear-gradient(180deg,var(--panel-a),var(--panel-b));
+    overflow:hidden;
+  }
+  .panel-head{
+    flex:0 0 auto;
+    display:flex;align-items:center;gap:10px;
+    padding:10px 14px;
+    border-bottom:1px solid var(--border);
+    background:rgba(18,26,43,.6);
+  }
+  .panel-head h2{
+    font-size:12.5px;font-weight:650;letter-spacing:.3px;
+    display:flex;align-items:center;gap:8px;white-space:nowrap;
+  }
+  .panel-head h2::before{
+    content:"";width:3px;height:12px;border-radius:2px;
+    background:linear-gradient(180deg,#22d3ee,#8b5cf6);
+  }
+  .legend{margin-left:auto;display:flex;gap:15px;font-size:11px;color:var(--muted);white-space:nowrap;}
+  .legend i{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:6px;vertical-align:middle;}
+  .tag{
+    margin-left:auto;font-size:10px;font-family:var(--mono);
+    color:#6ee7b7;background:rgba(52,211,153,.1);
+    border:1px solid rgba(52,211,153,.25);
+    padding:2px 8px;border-radius:99px;
+  }
+
+  /* ============ 图表区 ============ */
+  .charts{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(0,1fr);gap:12px;min-height:0;}
+  .chart-body{flex:1;min-height:0;padding:2px 6px 0 6px;}
+  .chart-body svg{width:100%;height:100%;display:block;}
+
+  /* ============ 任务队列 ============ */
+  .filters{display:flex;gap:6px;margin-left:auto;}
+  .fbtn{
+    padding:4px 12px;border-radius:7px;
+    border:1px solid var(--border-2);
+    background:#151d2f;
+    color:var(--muted);
+    font-family:inherit;font-size:11.5px;font-weight:500;
+    cursor:pointer;white-space:nowrap;
+    transition:background .15s,color .15s,border-color .15s;
+  }
+  .fbtn:hover{color:var(--txt);border-color:#33405e;background:#1a2338;}
+  .fbtn.active{
+    background:rgba(34,211,238,.12);
+    border-color:rgba(34,211,238,.45);
+    color:#67e8f9;font-weight:650;
+  }
+  .queue-count{
+    font-size:11px;color:var(--dim);font-family:var(--mono);
+    margin-left:4px;white-space:nowrap;
+  }
+  .queue-count b{color:#9fb3cc;}
+
+  .table-wrap{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;}
+  .table-wrap::-webkit-scrollbar{width:8px;}
+  .table-wrap::-webkit-scrollbar-track{background:transparent;}
+  .table-wrap::-webkit-scrollbar-thumb{background:#243049;border-radius:4px;}
+  .table-wrap::-webkit-scrollbar-thumb:hover{background:#33405e;}
+
+  table{width:100%;border-collapse:collapse;table-layout:fixed;}
+  thead th{
+    position:sticky;top:0;z-index:3;
+    background:#101728;
+    padding:9px 14px;
+    text-align:left;
+    font-size:10px;font-weight:700;
+    letter-spacing:.9px;text-transform:uppercase;
+    color:var(--dim);
+    border-bottom:1px solid var(--border);
+    white-space:nowrap;
+  }
+  tbody tr{height:42px;transition:background .12s;}
+  tbody tr:hover{background:rgba(59,130,246,.07);}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody td{
+    padding:0 14px;
+    border-bottom:1px solid rgba(27,36,54,.75);
+    font-size:12px;
+    vertical-align:middle;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .mono{font-family:var(--mono);font-size:11.5px;letter-spacing:.2px;}
+  .id-cell{color:#67e8f9;font-weight:600;}
+  .model-cell{color:#c9d6ea;}
+  .node-cell{color:#93a5bd;}
+  .dur-cell{color:#9fb3cc;}
+  .at-cell{color:var(--dim);}
+
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:3px 9px;border-radius:6px;
+    font-size:11px;font-weight:650;
+    white-space:nowrap;
+  }
+  .badge i{width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto;}
+  .badge.running{color:#67e8f9;background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.28);}
+  .badge.queued{color:#fcd34d;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.28);}
+  .badge.done{color:#6ee7b7;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.28);}
+  .badge.failed{color:#fca5a5;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);}
+  .badge.running i{animation:pulse-cyan 1.8s infinite;}
+  @keyframes pulse-cyan{
+    0%{box-shadow:0 0 0 0 currentColor;opacity:1;}
+    70%{box-shadow:0 0 0 5px rgba(34,211,238,0);opacity:.6;}
+    100%{box-shadow:0 0 0 0 rgba(34,211,238,0);opacity:1;}
+  }
+
+  .prog{display:flex;align-items:center;gap:9px;}
+  .prog .track{
+    flex:1;height:5px;min-width:50px;border-radius:99px;
+    background:#1a2336;overflow:hidden;
+  }
+  .prog .fill{
+    height:100%;border-radius:99px;
+    transition:width .6s ease;
+  }
+  .prog .num{
+    width:42px;flex:0 0 42px;text-align:right;
+    font-family:var(--mono);font-size:11px;color:var(--muted);
+  }
+  .empty-row td{
+    height:120px;text-align:center;color:var(--dim);font-size:12px;
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ==================== 顶部集群状态栏 ==================== -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="6" rx="2"/>
+          <rect x="3" y="14" width="18" height="6" rx="2"/>
+          <path d="M7 7h.01M7 17h.01"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>AI 推理集群控制台</h1>
+        <span>cluster-prod-cn-01 · 华东一区 · K8s v1.29</span>
+      </div>
+    </div>
+
+    <div class="status-pill"><span class="dot"></span>集群运行正常</div>
+
+    <div class="top-stats">
+      <div class="tstat"><span class="k">Nodes</span><span class="v">8 / 8</span></div>
+      <div class="tstat"><span class="k">GPU</span><span class="v">92 / 96</span></div>
+      <div class="tstat"><span class="k">Queue</span><span class="v">37</span></div>
+      <div class="tstat"><span class="k">Version</span><span class="v">v2.8.4</span></div>
+    </div>
+
+    <div class="clock" id="clock">00:00:00</div>
+  </header>
+
+  <!-- ==================== KPI 卡片 ==================== -->
+  <section class="kpis">
+    <div class="kpi" style="--c:#22d3ee">
+      <div class="kpi-top">
+        <span class="kpi-title">GPU 利用率</span>
+        <span class="kpi-tag up">▲ 2.1%</span>
+      </div>
+      <div class="kpi-value">
+        <span data-live data-base="87.4" data-amp="1.6" data-dec="1">87.4</span><span class="unit">%</span>
+      </div>
+      <div class="kpi-foot">
+        <div class="kpi-bar"><i style="width:87.4%"></i></div>
+        <span class="kpi-sub">92 / 96 GPU</span>
+      </div>
+    </div>
+
+    <div class="kpi" style="--c:#a78bfa">
+      <div class="kpi-top">
+        <span class="kpi-title">推理吞吐</span>
+        <span class="kpi-tag up">▲ 8.2%</span>
+      </div>
+      <div class="kpi-value">
+        <span data-live data-base="12480" data-amp="90" data-dec="0">12,480</span><span class="unit">req/s</span>
+      </div>
+      <div class="kpi-foot">
+        <div class="kpi-bar"><i style="width:74%"></i></div>
+        <span class="kpi-sub">峰值 16.8k</span>
+      </div>
+    </div>
+
+    <div class="kpi" style="--c:#34d399">
+      <div class="kpi-top">
+        <span class="kpi-title">显存占用</span>
+        <span class="kpi-tag flat">— 0.3%</span>
+      </div>
+      <div class="kpi-value">
+        <span data-live data-base="78.6" data-amp="1.2" data-dec="1">78.6</span><span class="unit">%</span>
+      </div>
+      <div class="kpi-foot">
+        <div class="kpi-bar"><i style="width:78.6%"></i></div>
+        <span class="kpi-sub">84.9 / 108 GB</span>
+      </div>
+    </div>
+
+    <div class="kpi" style="--c:#fbbf24">
+      <div class="kpi-top">
+        <span class="kpi-title">P95 延迟</span>
+        <span class="kpi-tag down">▼ 3.4%</span>
+      </div>
+      <div class="kpi-value">
+        <span data-live data-base="69" data-amp="3" data-dec="0">69</span><span class="unit">ms</span>
+      </div>
+      <div class="kpi-foot">
+        <div class="kpi-bar"><i style="width:57%"></i></div>
+        <span class="kpi-sub">SLO ≤ 120ms</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 图表区 ==================== -->
+  <section class="charts">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>显存占用与推理延迟趋势</h2>
+        <div class="legend">
+          <span><i style="background:#22d3ee"></i>显存 GB</span>
+          <span><i style="background:#a78bfa"></i>延迟 ms</span>
+        </div>
+      </div>
+      <div class="chart-body">
+        <svg id="trendSvg" viewBox="0 0 800 200" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>节点负载</h2>
+        <span class="tag">实时</span>
+      </div>
+      <div class="chart-body">
+        <svg id="barSvg" viewBox="0 0 420 200" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 任务队列 ==================== -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>任务队列</h2>
+      <span class="queue-count">匹配 <b id="taskCount">0</b> 条</span>
+      <div class="filters" id="filters">
+        <button class="fbtn active" data-filter="all">全部</button>
+        <button class="fbtn" data-filter="running">运行中</button>
+        <button class="fbtn" data-filter="queued">排队中</button>
+        <button class="fbtn" data-filter="done">已完成</button>
+        <button class="fbtn" data-filter="failed">失败</button>
+      </div>
+    </div>
+
+    <div class="table-wrap" id="tableWrap">
+      <table>
+        <colgroup>
+          <col style="width:110px">
+          <col>
+          <col style="width:104px">
+          <col style="width:92px">
+          <col style="width:250px">
+          <col style="width:92px">
+          <col style="width:104px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>任务 ID</th>
+            <th>模型</th>
+            <th>状态</th>
+            <th>节点</th>
+            <th>进度</th>
+            <th>耗时</th>
+            <th>提交时间</th>
+          </tr>
+        </thead>
+        <tbody id="taskBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================== SVG 工具 ==================== */
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs) {
+    var e = document.createElementNS(SVGNS, tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (Object.prototype.hasOwnProperty.call(attrs, k)) e.setAttribute(k, attrs[k]);
+      }
+    }
+    return e;
+  }
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  /* ==================== 数据 ==================== */
+  var trendLabels = ['10:00','10:10','10:20','10:30','10:40','10:50','11:00','11:10','11:20','11:30','11:40','11:50'];
+  var memData = [62,68,74,71,78,82,79,85,88,84,90,86];
+  var latData = [42,45,51,48,55,62,58,65,71,66,74,69];
+
+  var nodeData = [
+    {name:'gpu-01', util:92},
+    {name:'gpu-02', util:87},
+    {name:'gpu-03', util:95},
+    {name:'gpu-04', util:73},
+    {name:'gpu-05', util:88},
+    {name:'gpu-06', util:64},
+    {name:'gpu-07', util:81},
+    {name:'gpu-08', util:56}
+  ];
+
+  var tasks = [
+    {id:'T-10842', model:'llama-3.1-70b-instruct', status:'running', node:'gpu-03', progress:64, dur:'02:14', at:'11:42:07'},
+    {id:'T-10841', model:'qwen2.5-32b-chat',       status:'running', node:'gpu-01', progress:81, dur:'01:36', at:'11:42:45'},
+    {id:'T-10840', model:'deepseek-v3-moe',        status:'running', node:'gpu-05', progress:37, dur:'03:02', at:'11:41:19'},
+    {id:'T-10839', model:'bge-m3-embedding',       status:'queued',  node:'—',      progress:0,  dur:'—',      at:'11:41:52'},
+    {id:'T-10837', model:'llama-3.1-8b-instruct',  status:'done',    node:'gpu-02', progress:100,dur:'00:26', at:'11:38:11'},
+    {id:'T-10836', model:'qwen2.5-72b-instruct',   status:'failed',  node:'gpu-06', progress:44, dur:'01:12', at:'11:37:04'},
+    {id:'T-10835', model:'bge-m3-embedding',       status:'done',    node:'gpu-04', progress:100,dur:'00:19', at:'11:36:28'},
+    {id:'T-10834', model:'deepseek-v3-moe',        status:'queued',  node:'—',      progress:0,  dur:'—',      at:'11:44:10'},
+    {id:'T-10833', model:'llama-3.1-70b-instruct', status:'done',    node:'gpu-08', progress:100,dur:'02:41', at:'11:33:55'},
+    {id:'T-10832', model:'whisper-large-v3',       status:'done',    node:'gpu-01', progress:100,dur:'00:52', at:'11:33:12'},
+    {id:'T-10831', model:'qwen2.5-32b-chat',       status:'failed',  node:'gpu-05', progress:18, dur:'00:31', at:'11:32:40'},
+    {id:'T-10830', model:'bge-m3-embedding',       status:'done',    node:'gpu-02', progress:100,dur:'00:22', at:'11:31:58'},
+    {id:'T-10829', model:'llama-3.1-8b-instruct',  status:'running', node:'gpu-04', progress:73, dur:'01:04', at:'11:43:02'},
+    {id:'T-10838', model:'whisper-large-v3',       status:'running', node:'gpu-07', progress:92, dur:'00:48', at:'11:43:33'}
+  ];
+
+  var STATUS = {
+    running: {label:'运行中', cls:'running'},
+    queued:  {label:'排队中', cls:'queued'},
+    done:    {label:'已完成', cls:'done'},
+    failed:  {label:'失败',   cls:'failed'}
+  };
+
+  /* ==================== 趋势双曲线图 ==================== */
+  function drawTrend() {
+    var svg = document.getElementById('trendSvg');
+    if (!svg) return;
+    var box = svg.getBoundingClientRect();
+    var W = box.width, H = box.height;
+    if (W < 60 || H < 40) return;
+
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    clear(svg);
+
+    var padL = 46, padR = 46, padT = 18, padB = 24;
+    var iw = W - padL - padR;
+    var ih = H - padT - padB;
+    var n = memData.length;
+
+    var mMin = 55, mMax = 95, lMin = 35, lMax = 80;
+    function X(i) { return padL + iw * i / (n - 1); }
+    function YM(v) { return padT + ih * (1 - (v - mMin) / (mMax - mMin)); }
+    function YL(v) { return padT + ih * (1 - (v - lMin) / (lMax - lMin)); }
+
+    /* 渐变定义 */
+    var defs = svgEl('defs');
+    function makeGrad(id, color) {
+      var g = svgEl('linearGradient', {id: id, x1: '0', y1: '0', x2: '0', y2: '1'});
+      g.appendChild(svgEl('stop', {offset: '0%', 'stop-color': color, 'stop-opacity': '0.30'}));
+      g.appendChild(svgEl('stop', {offset: '100%', 'stop-color': color, 'stop-opacity': '0'}));
+      return g;
+    }
+    defs.appendChild(makeGrad('memFill', '#22d3ee'));
+    defs.appendChild(makeGrad('latFill', '#a78bfa'));
+    svg.appendChild(defs);
+
+    /* 横向网格 + 双 Y 轴刻度 */
+    var rows = 4;
+    for (var t = 0; t <= rows; t++) {
+      var gy = padT + ih * t / rows;
+      svg.appendChild(svgEl('line', {
+        x1: padL, y1: gy, x2: W - padR, y2: gy,
+        stroke: '#1b2436', 'stroke-width': 1,
+        'stroke-dasharray': (t === rows ? '0' : '3 5')
+      }));
+
+      var mv = (mMax - (mMax - mMin) * t / rows).toFixed(0);
+      var lv = (lMax - (lMax - lMin) * t / rows).toFixed(0);
+
+      var tLeft = svgEl('text', {
+        x: padL - 9, y: gy + 3.5, 'text-anchor': 'end',
+        fill: '#58667d', 'font-size': '10', 'font-family': 'ui-monospace,monospace'
+      });
+      tLeft.textContent = mv;
+      svg.appendChild(tLeft);
+
+      var tRight = svgEl('text', {
+        x: W - padR + 9, y: gy + 3.5, 'text-anchor': 'start',
+        fill: '#58667d', 'font-size': '10', 'font-family': 'ui-monospace,monospace'
+      });
+      tRight.textContent = lv;
+      svg.appendChild(tRight);
+    }
+
+    var baseY = (padT + ih).toFixed(1);
+
+    function linePath(data, yf) {
+      var out = '';
+      for (var i = 0; i < data.length; i++) {
+        out += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + yf(data[i]).toFixed(1) + ' ';
+      }
+      return out;
+    }
+    var memLine = linePath(memData, YM);
+    var latLine = linePath(latData, YL);
+    var memArea = memLine + 'L' + X(n - 1).toFixed(1) + ' ' + baseY + ' L' + X(0).toFixed(1) + ' ' + baseY + ' Z';
+    var latArea = latLine + 'L' + X(n - 1).toFixed(1) + ' ' + baseY + ' L' + X(0).toFixed(1) + ' ' + baseY + ' Z';
+
+    svg.appendChild(svgEl('path', {d: latArea, fill: 'url(#latFill)'}));
+    svg.appendChild(svgEl('path', {d: memArea, fill: 'url(#memFill)'}));
+
+    svg.appendChild(svgEl('path', {
+      d: latLine, fill: 'none', stroke: '#a78bfa',
+      'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+    }));
+    svg.appendChild(svgEl('path', {
+      d: memLine, fill: 'none', stroke: '#22d3ee',
+      'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+    }));
+
+    /* 数据点 */
+    for (var a = 0; a < memData.length; a++) {
+      svg.appendChild(svgEl('circle', {
+        cx: X(a), cy: YM(memData[a]), r: 2.8,
+        fill: '#0d1421', stroke: '#22d3ee', 'stroke-width': 1.8
+      }));
+    }
+    for (var b = 0; b < latData.length; b++) {
+      svg.appendChild(svgEl('circle', {
+        cx: X(b), cy: YL(latData[b]), r: 2.4,
+        fill: '#0d1421', stroke: '#a78bfa', 'stroke-width': 1.6
+      }));
+    }
+
+    /* X 轴时间刻度 */
+    for (var c = 0; c < trendLabels.length; c++) {
+      var lb = svgEl('text', {
+        x: X(c), y: H - 6, 'text-anchor': 'middle',
+        fill: '#58667d', 'font-size': '10', 'font-family': 'ui-monospace,monospace'
+      });
+      lb.textContent = trendLabels[c];
+      svg.appendChild(lb);
+    }
+  }
+
+  /* ==================== 节点负载柱状图 ==================== */
+  function barColor(u) {
+    if (u >= 90) return '#f87171';
+    if (u >= 80) return '#fbbf24';
+    if (u >= 60) return '#22d3ee';
+    return '#34d399';
+  }
+
+  function drawBars() {
+    var svg = document.getElementById('barSvg');
+    if (!svg) return;
+    var box = svg.getBoundingClientRect();
+    var W = box.width, H = box.height;
+    if (W < 60 || H < 40) return;
+
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    clear(svg);
+
+    var padT = 26, padB = 24, padL = 6, padR = 6;
+    var iw = W - padL - padR;
+    var ih = H - padT - padB;
+    var n = nodeData.length;
+    var slot = iw / n;
+    var bw = Math.max(10, Math.min(slot * 0.54, 34));
+
+    /* 横向参考线 */
+    for (var t = 0; t <= 4; t++) {
+      var gy = padT + ih * t / 4;
+      svg.appendChild(svgEl('line', {
+        x1: padL, y1: gy, x2: W - padR, y2: gy,
+        stroke: '#1b2436', 'stroke-width': 1, 'stroke-dasharray': '3 5'
+      }));
+    }
+
+    for (var i = 0; i < n; i++) {
+      var nd = nodeData[i];
+      var cx = padL + slot * (i + 0.5);
+      var hBar = ih * nd.util / 100;
+      var yBar = padT + ih - hBar;
+      var color = barColor(nd.util);
+      var xBar = cx - bw / 2;
+
+      /* 轨道 */
+      svg.appendChild(svgEl('rect', {
+        x: xBar, y: padT, width: bw, height: ih, rx: 4, fill: '#151d2e'
+      }));
+
+      /* 柱体 */
+      svg.appendChild(svgEl('rect', {
+        x: xBar, y: yBar, width: bw,
+        height: Math.max(hBar, 2), rx: 4,
+        fill: color, opacity: '0.85'
+      }));
+
+      /* 顶部高光 */
+      svg.appendChild(svgEl('rect', {
+        x: xBar, y: yBar, width: bw, height: 3, rx: 1.5,
+        fill: '#ffffff', opacity: '0.32'
+      }));
+
+      /* 数值 */
+      var vt = svgEl('text', {
+        x: cx, y: yBar - 8, 'text-anchor': 'middle',
+        fill: color, 'font-size': '10.5', 'font-weight': '700',
+        'font-family': 'ui-monospace,monospace'
+      });
+      vt.textContent = nd.util;
+      svg.appendChild(vt);
+
+      /* 节点名 */
+      var nt = svgEl('text', {
+        x: cx, y: H - 7, 'text-anchor': 'middle',
+        fill: '#6b7a92', 'font-size': '9.5',
+        'font-family': 'ui-monospace,monospace'
+      });
+      nt.textContent = nd.name;
+      svg.appendChild(nt);
+    }
+  }
+
+  /* ==================== 任务队列渲染 ==================== */
+  var currentFilter = 'all';
+  var tbody = document.getElementById('taskBody');
+  var tableWrap = document.getElementById('tableWrap');
+  var taskCountEl = document.getElementById('taskCount');
+
+  function progressCell(t) {
+    var p = t.progress;
+    var color = '#22d3ee';
+    var label = p + '%';
+
+    if (t.status === 'done')   { p = 100; color = '#34d399'; }
+    if (t.status === 'failed') { color = '#f87171'; }
+    if (t.status === 'queued') { p = 0;   color = '#fbbf24'; label = '—'; }
+
+    return '<div class="prog">' +
+             '<div class="track">' +
+               '<div class="fill" style="width:' + p + '%;background:linear-gradient(90deg,' + color + ',' + color + 'aa)"></div>' +
+             '</div>' +
+             '<span class="num">' + label + '</span>' +
+           '</div>';
+  }
+
+  function renderTasks() {
+    var list = currentFilter === 'all'
+      ? tasks
+      : tasks.filter(function (t) { return t.status === currentFilter; });
+
+    var html = '';
+    if (list.length === 0) {
+      html = '<tr class="empty-row"><td colspan="7">当前筛选条件下暂无任务</td></tr>';
+    } else {
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        var st = STATUS[t.status];
+        html +=
+          '<tr>' +
+            '<td class="mono id-cell">' + t.id + '</td>' +
+            '<td class="model-cell">' + t.model + '</td>' +
+            '<td><span class="badge ' + st.cls + '"><i></i>' + st.label + '</span></td>' +
+            '<td class="mono node-cell">' + t.node + '</td>' +
+            '<td>' + progressCell(t) + '</td>' +
+            '<td class="mono dur-cell">' + t.dur + '</td>' +
+            '<td class="mono at-cell">' + t.at + '</td>' +
+          '</tr>';
+      }
+    }
+
+    var savedTop = tableWrap.scrollTop;
+    tbody.innerHTML = html;
+    tableWrap.scrollTop = savedTop;
+    taskCountEl.textContent = list.length;
+  }
+
+  /* 状态筛选 */
+  var filterButtons = document.querySelectorAll('.fbtn');
+  Array.prototype.forEach.call(filterButtons, function (btn) {
+    btn.addEventListener('click', function () {
+      Array.prototype.forEach.call(filterButtons, function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      currentFilter = btn.getAttribute('data-filter');
+      renderTasks();
+    });
+  });
+
+  /* ==================== 实时动态 ==================== */
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+  function updateClock() {
+    var d = new Date();
+    document.getElementById('clock').textContent =
+      pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
+  /* KPI 数值轻微抖动 */
+  var liveEls = document.querySelectorAll('[data-live]');
+  function jitterKpis() {
+    Array.prototype.forEach.call(liveEls, function (el) {
+      var base = parseFloat(el.getAttribute('data-base'));
+      var amp = parseFloat(el.getAttribute('data-amp'));
+      var dec = parseInt(el.getAttribute('data-dec'), 10) || 0;
+      var v = base + (Math.random() - 0.5) * 2 * amp;
+      el.textContent = v.toLocaleString('en-US', {
+        minimumFractionDigits: dec,
+        maximumFractionDigits: dec
+      });
+    });
+  }
+
+  /* 运行中任务推进 */
+  function advanceTasks() {
+    var changed = false;
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i];
+      if (t.status === 'running') {
+        var step = Math.floor(Math.random() * 3) + 1;
+        t.progress = Math.min(100, t.progress + step);
+        if (t.progress >= 100) {
+          t.status = 'done';
+          t.progress = 100;
+        }
+        changed = true;
+      }
+    }
+    if (changed) renderTasks();
+  }
+
+  /* ==================== 初始化 ==================== */
+  function init() {
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    renderTasks();
+
+    requestAnimationFrame(function () {
+      drawTrend();
+      drawBars();
+    });
+
+    setInterval(jitterKpis, 3000);
+    setInterval(advanceTasks, 2200);
+  }
+
+  /* 窗口尺寸变化重绘 */
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      drawTrend();
+      drawBars();
+    }, 130);
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jepa-agent.local/schema/cost_decision.json",
+  "title": "CostDecision",
+  "description": "Energy-based gating decision produced by CostEvaluator.",
+  "type": "object",
+  "$defs": {
+    "CostBreakdown": {
+      "type": "object",
+      "required": ["safety_component", "blast_component", "goal_component", "uncertainty_component", "total_energy"],
+      "properties": {
+        "safety_component": { "type": "number" },
+        "blast_component": { "type": "number" },
+        "goal_component": { "type": "number" },
+        "uncertainty_component": { "type": "number" },
+        "total_energy": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "GateDecision": {
+      "type": "object",
+      "required": ["decision", "energy", "components", "reason", "suggested_probe", "selected_action_id", "candidates"],
+      "properties": {
+        "decision": { "type": "string", "enum": ["allow", "deny", "probe", "ask"] },
+        "energy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "components": { "$ref": "#/$defs/CostBreakdown" },
+        "reason": { "type": "string" },
+        "suggested_probe": { "type": ["string", "null"] },
+        "selected_action_id": { "type": ["string", "null"] },
+        "candidates": { "type": "array", "items": { "type": "object" } }
+      }
+    }
+  },
+  "$ref": "#/$defs/GateDecision"
+}

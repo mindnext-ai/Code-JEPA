@@ -1,0 +1,95 @@
+{
+  "benchmark_1_github_168_ood": {
+    "n_transitions": 168,
+    "n_unseen_apps": 15,
+    "arm1_vanilla": {
+      "auc": 0.2841,
+      "top1_5way": "20.0% (blind)",
+      "renders": 0,
+      "ms_per_item": 0.0
+    },
+    "arm2_jepa_like": {
+      "auc": 0.8741,
+      "top1_5way": "8/11 (72.7%)",
+      "renders": 168,
+      "ms_per_item": 1050.0
+    },
+    "arm3_full_true_jepa": {
+      "auc": 0.8435,
+      "top1_5way": "11/11 (100.0%)",
+      "renders": 0,
+      "ms_per_item": 0.02
+    }
+  },
+  "benchmark_2_terminal_2719_ood": {
+    "n_steps": 2719,
+    "n_tasks": 17,
+    "arm1_vanilla_p0": 0.4677,
+    "arm2_jepa_like_supervised_p2": 0.8164,
+    "arm3_full_true_jepa_selfsup_frozen_probe": 0.8103
+  },
+  "benchmark_3_new_gpu_console_5way": {
+    "task": "Brand-New DeepSeek-V4.1-Flash AI GPU Cluster Console (1280x800, 5 candidates)",
+    "arm1_vanilla_blind_expected_win": "20.0% (no evaluator)",
+    "arm2_jepa_like_pick": {
+      "picked": "C1_clean_polish",
+      "correct": true,
+      "total_ms": 8821.5,
+      "browser_renders": 5
+    },
+    "arm3_full_true_jepa_pick": {
+      "picked": "C4_bug_strip_css",
+      "correct": false,
+      "total_ms": 197.5,
+      "browser_renders": 0
+    },
+    "candidates": [
+      {
+        "name": "C1_clean_polish",
+        "is_bug": 0,
+        "png": "e:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\gpu_console_C1_clean_polish.png",
+        "arm2_jepa_like_score": 0.6873,
+        "arm2_ms": 1770.6,
+        "arm3_full_jepa_energy": -0.0159,
+        "arm3_ms": 63.6
+      },
+      {
+        "name": "C2_bug_blank_screen",
+        "is_bug": 1,
+        "png": "e:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\gpu_console_C2_bug_blank_screen.png",
+        "arm2_jepa_like_score": 0.3569,
+        "arm2_ms": 1721.4,
+        "arm3_full_jepa_energy": -0.0255,
+        "arm3_ms": 28.6
+      },
+      {
+        "name": "C3_bug_css_clip",
+        "is_bug": 1,
+        "png": "e:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\gpu_console_C3_bug_css_clip.png",
+        "arm2_jepa_like_score": 0.4325,
+        "arm2_ms": 1856.1,
+        "arm3_full_jepa_energy": 0.0442,
+        "arm3_ms": 31.6
+      },
+      {
+        "name": "C4_bug_strip_css",
+        "is_bug": 1,
+        "png": "e:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\gpu_console_C4_bug_strip_css.png",
+        "arm2_jepa_like_score": 0.4058,
+        "arm2_ms": 1778.3,
+        "arm3_full_jepa_energy": -0.0509,
+        "arm3_ms": 64.2
+      },
+      {
+        "name": "C5_bug_overlap_chaos",
+        "is_bug": 1,
+        "png": "e:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\gpu_console_C5_bug_overlap_chaos.png",
+        "arm2_jepa_like_score": 0.3266,
+        "arm2_ms": 1695.1,
+        "arm3_full_jepa_energy": 0.0368,
+        "arm3_ms": 9.5
+      }
+    ]
+  },
+  "card_png": "e:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\three_arm_unified_report_card.png"
+}

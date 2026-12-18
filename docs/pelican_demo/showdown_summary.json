@@ -1,0 +1,84 @@
+{
+  "prompt": "请用单个完整 SVG 文件画一只骑自行车的鹈鹕（a pelican riding a bicycle），viewBox=\"0 0 800 600\"。要求结构完整、比例协调、色彩丰富、细节精致，仅输出完整 <svg>...</svg> 代码。",
+  "vanilla": {
+    "meta": {
+      "model": "group/deepseek-v4.1-flash",
+      "finish_reason": "stop",
+      "reasoning_chars": 24430,
+      "content_chars": 14154,
+      "elapsed_sec": 52.08,
+      "prompt_tokens": 97,
+      "completion_tokens": 16909,
+      "total_tokens": 17006
+    },
+    "probe": {
+      "valid_xml": true,
+      "score": 88,
+      "issues": [
+        "Wheels misaligned: centers=(650,150,r=90) & (0,0,r=80)"
+      ],
+      "stats": {
+        "elements": 166,
+        "paths": 46,
+        "circles_ellipses": 24,
+        "lines_polys": 39,
+        "groups": 19,
+        "gradients": 8,
+        "wheels_found": 2,
+        "wheels_aligned": false,
+        "wheel_span_px": 650.0,
+        "svg_bytes": 14687
+      }
+    },
+    "svg": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_vanilla.svg",
+    "png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_vanilla.png"
+  },
+  "harness": {
+    "meta": {
+      "model": "DeepSeek-V4.1-Flash",
+      "elapsed_sec": 408.4,
+      "total_tokens": 109539,
+      "winner_fork": "world_1_editorial",
+      "accepted_refine": true
+    },
+    "probe": {
+      "valid_xml": true,
+      "score": 100,
+      "issues": [],
+      "stats": {
+        "elements": 326,
+        "paths": 81,
+        "circles_ellipses": 53,
+        "lines_polys": 66,
+        "groups": 36,
+        "gradients": 17,
+        "wheels_found": 3,
+        "wheels_aligned": true,
+        "wheel_span_px": 290.0,
+        "svg_bytes": 27154
+      }
+    },
+    "jepa_guard": {
+      "name": "pelican_refine",
+      "verdict": "SAFE",
+      "regression_risk": 0.0293,
+      "struct_risk": 0.0207,
+      "semantic_1tok_risk": 0.0778,
+      "latent_delta_norm": 15.258,
+      "language": "code",
+      "files": [
+        "pelican_harness.svg"
+      ],
+      "added": 174,
+      "deleted": 134,
+      "comment_lines_stripped": 0,
+      "structural_flags": [
+        "no_accompanied_test_update"
+      ],
+      "latency_ms": 486.29
+    },
+    "svg": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_harness.svg",
+    "png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_harness.png"
+  },
+  "compare_png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_compare_side_by_side.png"
+}

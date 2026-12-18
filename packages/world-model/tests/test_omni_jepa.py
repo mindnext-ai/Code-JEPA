@@ -1,0 +1,137 @@
+"""Unit tests for Omni-JEPA V4 (5-Head Code/Infra World Model) & Visual-UI JEPA."""
+
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+import torch
+from PIL import Image, ImageDraw
+
+from jepa_world_model.omni_code_jepa import (
+    OMNI_HEAD_NAMES,
+    OMNI_NUM_DIM,
+    OmniCodeJEPAConfig,
+    OmniCodeJEPAV4,
+    compute_omni_numeric_features,
+)
+from jepa_world_model.visual_ui_jepa import (
+    VISUAL_PIXEL_DIM,
+    VisualUIJEPAConfig,
+    VisualUIQualityHead,
+    extract_pixel_geometry_features,
+)
+
+
+class TestOmniJEPA(unittest.TestCase):
+    def test_omni_code_jepa_v4_forward_and_loss(self) -> None:
+        cfg = OmniCodeJEPAConfig(sem_dim=64, num_dim=OMNI_NUM_DIM, d_model=64, d_latent=32, n_blocks=1)
+        model = OmniCodeJEPAV4(cfg)
+        sem = torch.randn(16, 64)
+        num = torch.randn(16, OMNI_NUM_DIM)
+        y = torch.randint(0, 2, (16, len(OMNI_HEAD_NAMES))).float()
+        m = torch.ones_like(y)
+        out = model.compute_loss(sem, num, y, m)
+        self.assertEqual(tuple(out["logits"].shape), (16, 5))
+        self.assertTrue(bool(torch.isfinite(out["loss"])))
+        self.assertGreater(out["r_eff"], 1.0)
+
+    def test_omni_numeric_features_detect_security_and_infra(self) -> None:
+        diff_sec = "--- a/auth.py\n+++ b/auth.py\n@@ -1,3 +1,1 @@\n-if not verify_jwt_signature(token): raise PermissionError()\n return ok()\n"
+        f_sec = compute_omni_numeric_features([0.0] * 16, diff_sec, ["auth.py"], False)
+        self.assertEqual(f_sec.shape, (OMNI_NUM_DIM,))
+        self.assertEqual(f_sec[17], 0.0)
+        self.assertGreater(f_sec[18], 0.0)
+
+        diff_infra = "--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1,2 +1,1 @@\n-USER nonroot\n CMD [\"app\"]\n"
+        f_inf = compute_omni_numeric_features([0.0] * 16, diff_infra, ["Dockerfile"], False)
+        self.assertEqual(f_inf[17], 1.0)
+
+    def test_visual_ui_pixel_telemetry_and_quality_head(self) -> None:
+        blank = Image.new("RGB", (400, 300), (255, 255, 255))
+        v_blank, info_blank = extract_pixel_geometry_features(blank)
+        self.assertEqual(v_blank.shape, (VISUAL_PIXEL_DIM,))
+        self.assertLess(info_blank["fg_coverage"], 0.01)
+
+        rich = Image.new("RGB", (400, 300), (240, 248, 255))
+        draw = ImageDraw.Draw(rich)
+        draw.rectangle([80, 60, 320, 240], fill=(56, 189, 248))
+        draw.ellipse([130, 90, 270, 210], fill=(249, 115, 22))
+        v_rich, info_rich = extract_pixel_geometry_features(rich)
+        self.assertGreater(info_rich["fg_coverage"], 0.25)
+        self.assertGreater(info_rich["color_entropy"], info_blank["color_entropy"])
+
+        head = VisualUIQualityHead(VisualUIJEPAConfig(clip_dim=32, d_hidden=32, d_latent=16))
+        c = torch.randn(8, 32)
+        p = torch.tensor(np.stack([v_blank, v_rich] * 4), dtype=torch.float32)
+        y = torch.tensor([[0.0, 0.0], [1.0, 1.0]] * 4, dtype=torch.float32)
+        res = head.compute_loss(c, p, y)
+        self.assertTrue(bool(torch.isfinite(res["loss"])))
+        self.assertGreater(res["r_eff"], 1.0)
+
+    def test_true_latent_jepa_pure_selfsup_rollout_and_ema(self) -> None:
+        from jepa_world_model.true_jepa import TrueJEPAConfig, TrueLatentJEPA
+
+        cfg = TrueJEPAConfig(state_dim=32, action_dim=48, d_latent=24, d_hidden=32, n_pred_layers=1)
+        m = TrueLatentJEPA(cfg)
+        s0 = torch.randn(12, 32)
+        acts = torch.randn(12, 3, 48)
+        tgts = torch.randn(12, 3, 32)
+        out = m.compute_self_supervised_loss(s0, acts, tgts)
+        self.assertTrue(bool(torch.isfinite(out["loss"])))
+        self.assertGreater(out["r_eff"], 1.0)
+        tau = m.update_ema(0.5)
+        self.assertGreater(tau, 0.98)
+        im = m.imagine_next(s0, acts[:, 0, :])
+        self.assertEqual(tuple(im["s_hat"].shape), (12, 32))
+
+    def test_spatial_hunk_true_jepa_v2(self) -> None:
+        from jepa_world_model.spatial_true_jepa import (
+            SpatialHunkJEPAConfig,
+            SpatialHunkTrueJEPAV2,
+            TOPO_DIM,
+            extract_zero_truncation_diff_topology,
+            split_diff_into_multi_hunks,
+        )
+
+        # Build a >20 KB inline <style> deletion diff spanning >400 CSS lines
+        removed_css = "".join(f"-.card-{i} {{ color: #38bdf8; border: 1px solid #1e293b; }}\n" for i in range(420))
+        big_diff = f"--- a/app.html\n+++ b/app.html\n@@ -7,422 +7,2 @@\n-<style>\n{removed_css}-</style>\n"
+        self.assertGreater(len(big_diff), 20000)
+
+        topo = extract_zero_truncation_diff_topology(big_diff)
+        self.assertEqual(topo.shape, (TOPO_DIM,))
+        self.assertGreater(topo[7], 0.0)   # <style> removed flag
+        self.assertGreater(topo[21], 0.5)  # heavy deletion shock
+        self.assertGreater(topo[22], 0.5)  # stylesheet/<style> strip shock
+
+        hunks = split_diff_into_multi_hunks(big_diff, max_hunks=12, chunk_chars=700)
+        self.assertGreaterEqual(len(hunks), 8)
+        self.assertLessEqual(len(hunks), 12)
+        self.assertIn(".card-0", hunks[0])
+        self.assertIn(".card-41", hunks[-1])
+
+        cfg = SpatialHunkJEPAConfig(
+            patch_dim=32, global_dim=16, n_patches=50, hunk_dim=24,
+            max_hunks=6, d_model=32, n_heads=4, n_layers=2,
+        )
+        v2 = SpatialHunkTrueJEPAV2(cfg)
+        p0 = torch.randn(8, 50, 32)
+        s0 = torch.randn(8, 16)
+        hk = torch.randn(8, 6, 24)
+        hm = torch.ones(8, 6, dtype=torch.bool)
+        tp = torch.randn(8, TOPO_DIM)
+        pt = torch.randn(8, 50, 32)
+        st = torch.randn(8, 16)
+        loss_out = v2.compute_self_supervised_loss(p0, s0, hk, hm, tp, pt, st)
+        self.assertTrue(bool(torch.isfinite(loss_out["loss"])))
+        self.assertGreater(loss_out["r_eff"], 1.0)
+        tau = v2.update_ema(0.5)
+        self.assertGreater(tau, 0.98)
+        im = v2.imagine_next(p0, s0, hk, hm, tp)
+        self.assertEqual(tuple(im["s_hat_global"].shape), (8, 16))
+        self.assertEqual(tuple(im["patch_delta_7x7"].shape), (8, 7, 7))
+
+
+if __name__ == "__main__":
+    unittest.main()

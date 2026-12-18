@@ -1,0 +1,746 @@
+{
+  "corpus_summary": {
+    "num_repos": 10,
+    "repos": [
+      "closure-vm-compiler-18",
+      "crdt-rga-sync-18",
+      "dag-scheduler-16",
+      "ledger-idempotency-14",
+      "lru-ttl-cache-15",
+      "mini-sql-3vl-18",
+      "mvcc-kv-store-16",
+      "rbac-policy-compiler-15",
+      "reactive-glitch-graph-18",
+      "wal-crash-recovery-18"
+    ],
+    "total_transitions": 373,
+    "hidden_passed": 117,
+    "hidden_failed": 256,
+    "public_passed": 204,
+    "public_mirages": 88,
+    "hybrid_public_mirages": 10,
+    "multisite_public_mirages": 23,
+    "paired_forks": 1188,
+    "hard_mirage_pairs": 548
+  },
+  "experiment_b_leave_repos_out_cv": {
+    "v4_baseline_fixed_sigreg": {
+      "regime": "v4_baseline_fixed_sigreg",
+      "blind_hidden_failure_auroc": 0.602414,
+      "blind_public_mirage_auroc": 0.526205,
+      "mean_within_repo_public_mirage_auroc": 0.642437,
+      "ast_flip_only_public_mirage_auroc": 0.429859,
+      "per_repo_public_mirage_auroc": [
+        {
+          "repo": "closure-vm-compiler-18",
+          "n_pub_pass": 19,
+          "n_mirage": 9,
+          "auroc": 0.666667
+        },
+        {
+          "repo": "crdt-rga-sync-18",
+          "n_pub_pass": 16,
+          "n_mirage": 4,
+          "auroc": 0.8125
+        },
+        {
+          "repo": "dag-scheduler-16",
+          "n_pub_pass": 22,
+          "n_mirage": 8,
+          "auroc": 0.508929
+        },
+        {
+          "repo": "ledger-idempotency-14",
+          "n_pub_pass": 22,
+          "n_mirage": 9,
+          "auroc": 0.641026
+        },
+        {
+          "repo": "lru-ttl-cache-15",
+          "n_pub_pass": 18,
+          "n_mirage": 9,
+          "auroc": 0.425926
+        },
+        {
+          "repo": "mini-sql-3vl-18",
+          "n_pub_pass": 27,
+          "n_mirage": 7,
+          "auroc": 0.5
+        },
+        {
+          "repo": "mvcc-kv-store-16",
+          "n_pub_pass": 24,
+          "n_mirage": 19,
+          "auroc": 0.805263
+        },
+        {
+          "repo": "rbac-policy-compiler-15",
+          "n_pub_pass": 15,
+          "n_mirage": 11,
+          "auroc": 0.681818
+        },
+        {
+          "repo": "reactive-glitch-graph-18",
+          "n_pub_pass": 12,
+          "n_mirage": 6,
+          "auroc": 0.875
+        },
+        {
+          "repo": "wal-crash-recovery-18",
+          "n_pub_pass": 29,
+          "n_mirage": 6,
+          "auroc": 0.507246
+        }
+      ],
+      "unseen_hard_mirage_pair_acc": 0.636861,
+      "hard_mirage_pair_correct": 349,
+      "hard_mirage_pair_total": 548,
+      "unseen_all_pair_acc": 0.640572,
+      "pair_correct": 761,
+      "pair_total": 1188,
+      "mean_eff_rank": 3.8632,
+      "mean_delta_eff_rank": 3.1471,
+      "mean_pred_mse": 1.832721,
+      "folds": [
+        {
+          "fold": 1,
+          "held_out_repos": [
+            "dag-scheduler-16",
+            "mini-sql-3vl-18"
+          ],
+          "blind_hidden_auroc": 0.579284,
+          "blind_public_mirage_auroc": 0.441176,
+          "within_repo_public_mirage_auroc": 0.504464,
+          "hard_mirage_pair_acc": 0.6167,
+          "all_pair_acc": 0.6833,
+          "delta_eff_rank": 3.0361,
+          "pred_mse": 0.643403
+        },
+        {
+          "fold": 2,
+          "held_out_repos": [
+            "closure-vm-compiler-18",
+            "mvcc-kv-store-16"
+          ],
+          "blind_hidden_auroc": 0.556452,
+          "blind_public_mirage_auroc": 0.432143,
+          "within_repo_public_mirage_auroc": 0.735965,
+          "hard_mirage_pair_acc": 0.7167,
+          "all_pair_acc": 0.6667,
+          "delta_eff_rank": 3.6854,
+          "pred_mse": 1.219675
+        },
+        {
+          "fold": 3,
+          "held_out_repos": [
+            "ledger-idempotency-14",
+            "reactive-glitch-graph-18"
+          ],
+          "blind_hidden_auroc": 0.725146,
+          "blind_public_mirage_auroc": 0.647368,
+          "within_repo_public_mirage_auroc": 0.758013,
+          "hard_mirage_pair_acc": 0.7083,
+          "all_pair_acc": 0.5875,
+          "delta_eff_rank": 2.4,
+          "pred_mse": 3.348702
+        },
+        {
+          "fold": 4,
+          "held_out_repos": [
+            "crdt-rga-sync-18",
+            "rbac-policy-compiler-15"
+          ],
+          "blind_hidden_auroc": 0.366356,
+          "blind_public_mirage_auroc": 0.354167,
+          "within_repo_public_mirage_auroc": 0.747159,
+          "hard_mirage_pair_acc": 0.6848,
+          "all_pair_acc": 0.636,
+          "delta_eff_rank": 4.2061,
+          "pred_mse": 1.073284
+        },
+        {
+          "fold": 5,
+          "held_out_repos": [
+            "lru-ttl-cache-15",
+            "wal-crash-recovery-18"
+          ],
+          "blind_hidden_auroc": 0.607672,
+          "blind_public_mirage_auroc": 0.580208,
+          "within_repo_public_mirage_auroc": 0.466586,
+          "hard_mirage_pair_acc": 0.4833,
+          "all_pair_acc": 0.6292,
+          "delta_eff_rank": 2.4078,
+          "pred_mse": 2.878539
+        }
+      ]
+    },
+    "v5_core_delta_sigreg": {
+      "regime": "v5_core_delta_sigreg",
+      "blind_hidden_failure_auroc": 0.678035,
+      "blind_public_mirage_auroc": 0.605163,
+      "mean_within_repo_public_mirage_auroc": 0.675251,
+      "ast_flip_only_public_mirage_auroc": 0.548197,
+      "per_repo_public_mirage_auroc": [
+        {
+          "repo": "closure-vm-compiler-18",
+          "n_pub_pass": 19,
+          "n_mirage": 9,
+          "auroc": 0.755556
+        },
+        {
+          "repo": "crdt-rga-sync-18",
+          "n_pub_pass": 16,
+          "n_mirage": 4,
+          "auroc": 0.9375
+        },
+        {
+          "repo": "dag-scheduler-16",
+          "n_pub_pass": 22,
+          "n_mirage": 8,
+          "auroc": 0.455357
+        },
+        {
+          "repo": "ledger-idempotency-14",
+          "n_pub_pass": 22,
+          "n_mirage": 9,
+          "auroc": 0.683761
+        },
+        {
+          "repo": "lru-ttl-cache-15",
+          "n_pub_pass": 18,
+          "n_mirage": 9,
+          "auroc": 0.561728
+        },
+        {
+          "repo": "mini-sql-3vl-18",
+          "n_pub_pass": 27,
+          "n_mirage": 7,
+          "auroc": 0.557143
+        },
+        {
+          "repo": "mvcc-kv-store-16",
+          "n_pub_pass": 24,
+          "n_mirage": 19,
+          "auroc": 0.647368
+        },
+        {
+          "repo": "rbac-policy-compiler-15",
+          "n_pub_pass": 15,
+          "n_mirage": 11,
+          "auroc": 0.863636
+        },
+        {
+          "repo": "reactive-glitch-graph-18",
+          "n_pub_pass": 12,
+          "n_mirage": 6,
+          "auroc": 0.819444
+        },
+        {
+          "repo": "wal-crash-recovery-18",
+          "n_pub_pass": 29,
+          "n_mirage": 6,
+          "auroc": 0.471014
+        }
+      ],
+      "unseen_hard_mirage_pair_acc": 0.576642,
+      "hard_mirage_pair_correct": 316,
+      "hard_mirage_pair_total": 548,
+      "unseen_all_pair_acc": 0.643098,
+      "pair_correct": 764,
+      "pair_total": 1188,
+      "mean_eff_rank": 3.1243,
+      "mean_delta_eff_rank": 3.162,
+      "mean_pred_mse": 0.559019,
+      "folds": [
+        {
+          "fold": 1,
+          "held_out_repos": [
+            "dag-scheduler-16",
+            "mini-sql-3vl-18"
+          ],
+          "blind_hidden_auroc": 0.66624,
+          "blind_public_mirage_auroc": 0.570588,
+          "within_repo_public_mirage_auroc": 0.50625,
+          "hard_mirage_pair_acc": 0.4667,
+          "all_pair_acc": 0.5917,
+          "delta_eff_rank": 3.0624,
+          "pred_mse": 0.350986
+        },
+        {
+          "fold": 2,
+          "held_out_repos": [
+            "closure-vm-compiler-18",
+            "mvcc-kv-store-16"
+          ],
+          "blind_hidden_auroc": 0.634946,
+          "blind_public_mirage_auroc": 0.422619,
+          "within_repo_public_mirage_auroc": 0.701462,
+          "hard_mirage_pair_acc": 0.5667,
+          "all_pair_acc": 0.6333,
+          "delta_eff_rank": 3.5227,
+          "pred_mse": 0.275281
+        },
+        {
+          "fold": 3,
+          "held_out_repos": [
+            "ledger-idempotency-14",
+            "reactive-glitch-graph-18"
+          ],
+          "blind_hidden_auroc": 0.72807,
+          "blind_public_mirage_auroc": 0.678947,
+          "within_repo_public_mirage_auroc": 0.751602,
+          "hard_mirage_pair_acc": 0.6146,
+          "all_pair_acc": 0.5875,
+          "delta_eff_rank": 1.9475,
+          "pred_mse": 0.997044
+        },
+        {
+          "fold": 4,
+          "held_out_repos": [
+            "crdt-rga-sync-18",
+            "rbac-policy-compiler-15"
+          ],
+          "blind_hidden_auroc": 0.564495,
+          "blind_public_mirage_auroc": 0.4625,
+          "within_repo_public_mirage_auroc": 0.900568,
+          "hard_mirage_pair_acc": 0.837,
+          "all_pair_acc": 0.7719,
+          "delta_eff_rank": 4.4961,
+          "pred_mse": 0.415585
+        },
+        {
+          "fold": 5,
+          "held_out_repos": [
+            "lru-ttl-cache-15",
+            "wal-crash-recovery-18"
+          ],
+          "blind_hidden_auroc": 0.643133,
+          "blind_public_mirage_auroc": 0.661458,
+          "within_repo_public_mirage_auroc": 0.516371,
+          "hard_mirage_pair_acc": 0.4667,
+          "all_pair_acc": 0.6375,
+          "delta_eff_rank": 2.7814,
+          "pred_mse": 0.756198
+        }
+      ]
+    },
+    "v6_semantic_diff_no_sigreg": {
+      "regime": "v6_semantic_diff_no_sigreg",
+      "blind_hidden_failure_auroc": 0.65191,
+      "blind_public_mirage_auroc": 0.568084,
+      "mean_within_repo_public_mirage_auroc": 0.647138,
+      "ast_flip_only_public_mirage_auroc": 0.484718,
+      "per_repo_public_mirage_auroc": [
+        {
+          "repo": "closure-vm-compiler-18",
+          "n_pub_pass": 19,
+          "n_mirage": 9,
+          "auroc": 0.7
+        },
+        {
+          "repo": "crdt-rga-sync-18",
+          "n_pub_pass": 16,
+          "n_mirage": 4,
+          "auroc": 1.0
+        },
+        {
+          "repo": "dag-scheduler-16",
+          "n_pub_pass": 22,
+          "n_mirage": 8,
+          "auroc": 0.441964
+        },
+        {
+          "repo": "ledger-idempotency-14",
+          "n_pub_pass": 22,
+          "n_mirage": 9,
+          "auroc": 0.324786
+        },
+        {
+          "repo": "lru-ttl-cache-15",
+          "n_pub_pass": 18,
+          "n_mirage": 9,
+          "auroc": 0.666667
+        },
+        {
+          "repo": "mini-sql-3vl-18",
+          "n_pub_pass": 27,
+          "n_mirage": 7,
+          "auroc": 0.478571
+        },
+        {
+          "repo": "mvcc-kv-store-16",
+          "n_pub_pass": 24,
+          "n_mirage": 19,
+          "auroc": 0.721053
+        },
+        {
+          "repo": "rbac-policy-compiler-15",
+          "n_pub_pass": 15,
+          "n_mirage": 11,
+          "auroc": 0.681818
+        },
+        {
+          "repo": "reactive-glitch-graph-18",
+          "n_pub_pass": 12,
+          "n_mirage": 6,
+          "auroc": 0.833333
+        },
+        {
+          "repo": "wal-crash-recovery-18",
+          "n_pub_pass": 29,
+          "n_mirage": 6,
+          "auroc": 0.623188
+        }
+      ],
+      "unseen_hard_mirage_pair_acc": 0.594891,
+      "hard_mirage_pair_correct": 326,
+      "hard_mirage_pair_total": 548,
+      "unseen_all_pair_acc": 0.659933,
+      "pair_correct": 784,
+      "pair_total": 1188,
+      "mean_eff_rank": 1.6473,
+      "mean_delta_eff_rank": 1.9935,
+      "mean_pred_mse": 4.6e-05,
+      "folds": [
+        {
+          "fold": 1,
+          "held_out_repos": [
+            "dag-scheduler-16",
+            "mini-sql-3vl-18"
+          ],
+          "blind_hidden_auroc": 0.637148,
+          "blind_public_mirage_auroc": 0.50098,
+          "within_repo_public_mirage_auroc": 0.460268,
+          "hard_mirage_pair_acc": 0.3583,
+          "all_pair_acc": 0.4625,
+          "delta_eff_rank": 1.3041,
+          "pred_mse": 2.3e-05
+        },
+        {
+          "fold": 2,
+          "held_out_repos": [
+            "closure-vm-compiler-18",
+            "mvcc-kv-store-16"
+          ],
+          "blind_hidden_auroc": 0.698387,
+          "blind_public_mirage_auroc": 0.641667,
+          "within_repo_public_mirage_auroc": 0.710527,
+          "hard_mirage_pair_acc": 0.675,
+          "all_pair_acc": 0.675,
+          "delta_eff_rank": 2.1523,
+          "pred_mse": 9.4e-05
+        },
+        {
+          "fold": 3,
+          "held_out_repos": [
+            "ledger-idempotency-14",
+            "reactive-glitch-graph-18"
+          ],
+          "blind_hidden_auroc": 0.715887,
+          "blind_public_mirage_auroc": 0.512281,
+          "within_repo_public_mirage_auroc": 0.57906,
+          "hard_mirage_pair_acc": 0.5417,
+          "all_pair_acc": 0.6333,
+          "delta_eff_rank": 2.0258,
+          "pred_mse": 3.8e-05
+        },
+        {
+          "fold": 4,
+          "held_out_repos": [
+            "crdt-rga-sync-18",
+            "rbac-policy-compiler-15"
+          ],
+          "blind_hidden_auroc": 0.575133,
+          "blind_public_mirage_auroc": 0.391667,
+          "within_repo_public_mirage_auroc": 0.840909,
+          "hard_mirage_pair_acc": 0.8478,
+          "all_pair_acc": 0.8553,
+          "delta_eff_rank": 1.7456,
+          "pred_mse": 1.8e-05
+        },
+        {
+          "fold": 5,
+          "held_out_repos": [
+            "lru-ttl-cache-15",
+            "wal-crash-recovery-18"
+          ],
+          "blind_hidden_auroc": 0.682785,
+          "blind_public_mirage_auroc": 0.722917,
+          "within_repo_public_mirage_auroc": 0.644927,
+          "hard_mirage_pair_acc": 0.6,
+          "all_pair_acc": 0.6833,
+          "delta_eff_rank": 2.7399,
+          "pred_mse": 5.9e-05
+        }
+      ]
+    },
+    "v6_semantic_diff_delta_sigreg": {
+      "regime": "v6_semantic_diff_delta_sigreg",
+      "blind_hidden_failure_auroc": 0.656717,
+      "blind_public_mirage_auroc": 0.565929,
+      "mean_within_repo_public_mirage_auroc": 0.625468,
+      "ast_flip_only_public_mirage_auroc": 0.501959,
+      "per_repo_public_mirage_auroc": [
+        {
+          "repo": "closure-vm-compiler-18",
+          "n_pub_pass": 19,
+          "n_mirage": 9,
+          "auroc": 0.811111
+        },
+        {
+          "repo": "crdt-rga-sync-18",
+          "n_pub_pass": 16,
+          "n_mirage": 4,
+          "auroc": 1.0
+        },
+        {
+          "repo": "dag-scheduler-16",
+          "n_pub_pass": 22,
+          "n_mirage": 8,
+          "auroc": 0.415179
+        },
+        {
+          "repo": "ledger-idempotency-14",
+          "n_pub_pass": 22,
+          "n_mirage": 9,
+          "auroc": 0.273504
+        },
+        {
+          "repo": "lru-ttl-cache-15",
+          "n_pub_pass": 18,
+          "n_mirage": 9,
+          "auroc": 0.691358
+        },
+        {
+          "repo": "mini-sql-3vl-18",
+          "n_pub_pass": 27,
+          "n_mirage": 7,
+          "auroc": 0.485714
+        },
+        {
+          "repo": "mvcc-kv-store-16",
+          "n_pub_pass": 24,
+          "n_mirage": 19,
+          "auroc": 0.605263
+        },
+        {
+          "repo": "rbac-policy-compiler-15",
+          "n_pub_pass": 15,
+          "n_mirage": 11,
+          "auroc": 0.590909
+        },
+        {
+          "repo": "reactive-glitch-graph-18",
+          "n_pub_pass": 12,
+          "n_mirage": 6,
+          "auroc": 0.722222
+        },
+        {
+          "repo": "wal-crash-recovery-18",
+          "n_pub_pass": 29,
+          "n_mirage": 6,
+          "auroc": 0.65942
+        }
+      ],
+      "unseen_hard_mirage_pair_acc": 0.571168,
+      "hard_mirage_pair_correct": 313,
+      "hard_mirage_pair_total": 548,
+      "unseen_all_pair_acc": 0.670875,
+      "pair_correct": 797,
+      "pair_total": 1188,
+      "mean_eff_rank": 3.0874,
+      "mean_delta_eff_rank": 2.9533,
+      "mean_pred_mse": 0.659626,
+      "folds": [
+        {
+          "fold": 1,
+          "held_out_repos": [
+            "dag-scheduler-16",
+            "mini-sql-3vl-18"
+          ],
+          "blind_hidden_auroc": 0.648018,
+          "blind_public_mirage_auroc": 0.538235,
+          "within_repo_public_mirage_auroc": 0.450446,
+          "hard_mirage_pair_acc": 0.3417,
+          "all_pair_acc": 0.4375,
+          "delta_eff_rank": 2.792,
+          "pred_mse": 0.232181
+        },
+        {
+          "fold": 2,
+          "held_out_repos": [
+            "closure-vm-compiler-18",
+            "mvcc-kv-store-16"
+          ],
+          "blind_hidden_auroc": 0.620968,
+          "blind_public_mirage_auroc": 0.417857,
+          "within_repo_public_mirage_auroc": 0.708187,
+          "hard_mirage_pair_acc": 0.6833,
+          "all_pair_acc": 0.7,
+          "delta_eff_rank": 2.9742,
+          "pred_mse": 0.344523
+        },
+        {
+          "fold": 3,
+          "held_out_repos": [
+            "ledger-idempotency-14",
+            "reactive-glitch-graph-18"
+          ],
+          "blind_hidden_auroc": 0.651559,
+          "blind_public_mirage_auroc": 0.466667,
+          "within_repo_public_mirage_auroc": 0.497863,
+          "hard_mirage_pair_acc": 0.4792,
+          "all_pair_acc": 0.6583,
+          "delta_eff_rank": 2.3803,
+          "pred_mse": 1.056716
+        },
+        {
+          "fold": 4,
+          "held_out_repos": [
+            "crdt-rga-sync-18",
+            "rbac-policy-compiler-15"
+          ],
+          "blind_hidden_auroc": 0.597739,
+          "blind_public_mirage_auroc": 0.375,
+          "within_repo_public_mirage_auroc": 0.795454,
+          "hard_mirage_pair_acc": 0.8043,
+          "all_pair_acc": 0.8904,
+          "delta_eff_rank": 4.3633,
+          "pred_mse": 0.448376
+        },
+        {
+          "fold": 5,
+          "held_out_repos": [
+            "lru-ttl-cache-15",
+            "wal-crash-recovery-18"
+          ],
+          "blind_hidden_auroc": 0.69697,
+          "blind_public_mirage_auroc": 0.7375,
+          "within_repo_public_mirage_auroc": 0.675389,
+          "hard_mirage_pair_acc": 0.5833,
+          "all_pair_acc": 0.6792,
+          "delta_eff_rank": 2.2567,
+          "pred_mse": 1.216336
+        }
+      ]
+    }
+  },
+  "experiment_c_latent_pre_pruning_pareto": {
+    "pareto_frontier": [
+      {
+        "keep_fraction": 0.2,
+        "sandbox_compute_saved_pct": 80.16,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 0.25,
+        "sandbox_compute_saved_pct": 74.8,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 0.4,
+        "sandbox_compute_saved_pct": 60.32,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 0.5,
+        "sandbox_compute_saved_pct": 49.87,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      },
+      {
+        "keep_fraction": 1.0,
+        "sandbox_compute_saved_pct": 0.0,
+        "repos_retaining_hidden_pass": "10/10",
+        "hidden_pass_retention_pct": 100.0,
+        "mean_best_true_energy": 0.0
+      }
+    ]
+  },
+  "experiment_d_online_surprise_consolidation": {
+    "mean_adapt_surprise_before": 0.811141,
+    "mean_adapt_surprise_after": 0.437467,
+    "mean_eval_hidden_auroc_before": 0.689733,
+    "mean_eval_hidden_auroc_after": 0.664588,
+    "mean_eval_mirage_auroc_before": 0.612706,
+    "mean_eval_mirage_auroc_after": 0.622521,
+    "mean_eval_hard_pair_acc_before": 0.512626,
+    "mean_eval_hard_pair_acc_after": 0.529798,
+    "folds": [
+      {
+        "fold": 1,
+        "r_adapt": "dag-scheduler-16",
+        "r_eval": "mini-sql-3vl-18",
+        "adapt_surprise_before": 0.442745,
+        "adapt_surprise_after": 0.330298,
+        "eval_hidden_auroc_before": 0.643182,
+        "eval_hidden_auroc_after": 0.645455,
+        "eval_mirage_auroc_before": 0.485714,
+        "eval_mirage_auroc_after": 0.5,
+        "eval_hard_pair_acc_before": 0.216667,
+        "eval_hard_pair_acc_after": 0.25
+      },
+      {
+        "fold": 2,
+        "r_adapt": "closure-vm-compiler-18",
+        "r_eval": "mvcc-kv-store-16",
+        "adapt_surprise_before": 0.398459,
+        "adapt_surprise_after": 0.444158,
+        "eval_hidden_auroc_before": 0.693548,
+        "eval_hidden_auroc_after": 0.7,
+        "eval_mirage_auroc_before": 0.605263,
+        "eval_mirage_auroc_after": 0.615789,
+        "eval_hard_pair_acc_before": 0.566667,
+        "eval_hard_pair_acc_after": 0.6
+      },
+      {
+        "fold": 3,
+        "r_adapt": "ledger-idempotency-14",
+        "r_eval": "reactive-glitch-graph-18",
+        "adapt_surprise_before": 1.712995,
+        "adapt_surprise_after": 0.465673,
+        "eval_hidden_auroc_before": 0.677083,
+        "eval_hidden_auroc_after": 0.71875,
+        "eval_mirage_auroc_before": 0.722222,
+        "eval_mirage_auroc_after": 0.861111,
+        "eval_hard_pair_acc_before": 0.722222,
+        "eval_hard_pair_acc_after": 0.861111
+      },
+      {
+        "fold": 4,
+        "r_adapt": "crdt-rga-sync-18",
+        "r_eval": "rbac-policy-compiler-15",
+        "adapt_surprise_before": 0.534542,
+        "adapt_surprise_after": 0.45285,
+        "eval_hidden_auroc_before": 0.814815,
+        "eval_hidden_auroc_after": 0.648148,
+        "eval_mirage_auroc_before": 0.590909,
+        "eval_mirage_auroc_after": 0.454545,
+        "eval_hard_pair_acc_before": 0.590909,
+        "eval_hard_pair_acc_after": 0.454545
+      },
+      {
+        "fold": 5,
+        "r_adapt": "lru-ttl-cache-15",
+        "r_eval": "wal-crash-recovery-18",
+        "adapt_surprise_before": 0.966965,
+        "adapt_surprise_after": 0.494358,
+        "eval_hidden_auroc_before": 0.620038,
+        "eval_hidden_auroc_after": 0.610586,
+        "eval_mirage_auroc_before": 0.65942,
+        "eval_mirage_auroc_after": 0.681159,
+        "eval_hard_pair_acc_before": 0.466667,
+        "eval_hard_pair_acc_after": 0.483333
+      }
+    ]
+  },
+  "weights_path": "e:/Desktop/software/jepa-agent/data/code_jepa_v6_weights.npz",
+  "elapsed_sec": 236.44
+}

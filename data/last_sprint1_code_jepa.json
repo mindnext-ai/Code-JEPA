@@ -1,0 +1,77 @@
+{
+  "device": "cuda",
+  "runs": {
+    "bge384_9M_ood_repo": {
+      "label": "BGE-384 / 9.3M (OOD Go+TS Repos)",
+      "n_params": 9333890,
+      "elapsed_sec": 40.64,
+      "peak_vram_mb": 518.9,
+      "best_ood": {
+        "n_val": 3153,
+        "n_pairs": 969,
+        "ood_auc": 0.9188,
+        "ood_ap": 0.8516,
+        "pair_acc": 0.9009,
+        "rank4_top1": 0.8308,
+        "rank4_mrr": 0.9058,
+        "recall_at_top20_risk": 0.579,
+        "eff_rank": 14.51,
+        "mse_gain_pct": 66.63
+      }
+    },
+    "unixcoder768_21M_ood_repo": {
+      "label": "UniXcoder-768 / 21M (OOD Go+TS Repos)",
+      "n_params": 23140866,
+      "elapsed_sec": 52.89,
+      "peak_vram_mb": 1363.7,
+      "best_ood": {
+        "n_val": 3153,
+        "n_pairs": 969,
+        "ood_auc": 0.9171,
+        "ood_ap": 0.8494,
+        "pair_acc": 0.9061,
+        "rank4_top1": 0.8318,
+        "rank4_mrr": 0.9069,
+        "recall_at_top20_risk": 0.578,
+        "eff_rank": 33.0,
+        "mse_gain_pct": 66.81
+      }
+    },
+    "unixcoder768_21M_zeroshot_rust": {
+      "label": "UniXcoder-768 / 21M (ZERO-SHOT unseen RUST serde)",
+      "n_params": 23140866,
+      "elapsed_sec": 53.58,
+      "peak_vram_mb": 1363.7,
+      "best_ood": {
+        "n_val": 2521,
+        "n_pairs": 214,
+        "ood_auc": 0.7574,
+        "ood_ap": 0.2941,
+        "pair_acc": 0.8785,
+        "rank4_top1": 0.5467,
+        "rank4_mrr": 0.7418,
+        "recall_at_top20_risk": 0.443,
+        "eff_rank": 25.09,
+        "mse_gain_pct": 58.23
+      }
+    },
+    "bge384_9M_zeroshot_rust": {
+      "label": "BGE-384 / 9.3M (ZERO-SHOT unseen RUST serde)",
+      "n_params": 9333890,
+      "elapsed_sec": 40.61,
+      "peak_vram_mb": 1363.7,
+      "best_ood": {
+        "n_val": 2521,
+        "n_pairs": 214,
+        "ood_auc": 0.8099,
+        "ood_ap": 0.34,
+        "pair_acc": 0.8411,
+        "rank4_top1": 0.528,
+        "rank4_mrr": 0.7333,
+        "recall_at_top20_risk": 0.557,
+        "eff_rank": 17.58,
+        "mse_gain_pct": 64.9
+      }
+    }
+  }
+}

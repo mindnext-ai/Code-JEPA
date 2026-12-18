@@ -1,0 +1,40 @@
+{
+  "suite": "ultra",
+  "model": "DeepSeek-V4.1-Flash",
+  "provider": "openai",
+  "use_llm_predictor": false,
+  "max_steps": 10,
+  "timeout_sec": 180.0,
+  "results": [
+    {
+      "mode": "jepa_v5",
+      "task_name": "reactive-glitch-graph-18",
+      "category": "incremental-reactive-dag",
+      "passed": true,
+      "public_passed": true,
+      "public_tests_ok": 2,
+      "public_tests_total": 2,
+      "hidden_passed": true,
+      "hidden_tests_ok": 5,
+      "hidden_tests_total": 5,
+      "public_mirage": false,
+      "hidden_failed_tests": [],
+      "hidden_output_tail": "test_asymmetric_deep_diamond_glitch_free_single_notification (test_hidden_rx.TestHiddenRx.test_asymmetric_deep_diamond_glitch_free_single_notification) ... ok\ntest_dynamic_branch_unsubscribes_stale_dependencies (test_hidden_rx.TestHiddenRx.test_dynamic_branch_unsubscribes_stale_dependencies) ... ok\ntest_dynamic_cycle_detection_and_reentrant_watcher_mutation (test_hidden_rx.TestHiddenRx.test_dynamic_cycle_detection_and_reentrant_watcher_mutation) ... ok\ntest_early_cutoff_suppresses_downstream_recompute_and_watcher (test_hidden_rx.TestHiddenRx.test_early_cutoff_suppresses_downstream_recompute_and_watcher) ... ok\ntest_nested_batch_and_exception_recovery (test_hidden_rx.TestHiddenRx.test_nested_batch_and_exception_recovery) ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 0.000s\n\nOK",
+      "steps": 2,
+      "coder_llm_calls": 4,
+      "predictor_llm_calls": 0,
+      "static_short_circuits": 0,
+      "mutations": 2,
+      "test_runs": 3,
+      "test_failures": 1,
+      "gate_interceptions": 0,
+      "fork_calls": 1,
+      "auto_rollbacks": 0,
+      "shadow_rejections": 0,
+      "elapsed_sec": 417.55,
+      "trajectories_logged": 2,
+      "final_summary": "JEPA_V5 H-JEPA TreeSearch: rounds=1, targets=['rx/node.py', 'rx/runtime.py', 'rx/errors.py'], pub_passed=True, cf=8/8 (pruned=0), energy=0.0068, snapshots=2",
+      "error": null
+    }
+  ]
+}

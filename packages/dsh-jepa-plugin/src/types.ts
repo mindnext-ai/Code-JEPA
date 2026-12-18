@@ -1,0 +1,232 @@
+/**
+ * Cross-language types matching schema/*.json and DeepSeek Harness contracts
+ * (verified against vendor/deepseek-harness/packages/core/tools/src/contracts.ts).
+ */
+
+export type ActionKind = 'read' | 'write' | 'shell' | 'other'
+export type GateActionDecision = 'allow' | 'deny' | 'probe' | 'ask'
+export type FailMode = 'open' | 'closed'
+
+export interface ContentBlock {
+  readonly type: 'text'
+  readonly text: string
+}
+
+export interface UserMessage {
+  readonly id: string
+  readonly role: 'user'
+  readonly content: ContentBlock[]
+  readonly source: { readonly kind: string }
+}
+
+export interface ToolErrorInfo {
+  readonly name: string
+  readonly code: string
+  readonly reason?: string
+}
+
+export type PreToolDecision =
+  | { readonly kind: 'allow' }
+  | { readonly kind: 'deny'; readonly reason: string; readonly info?: ToolErrorInfo }
+  | { readonly kind: 'cancel' }
+  | { readonly kind: 'ask'; readonly reason?: string }
+
+export type PostToolDecision =
+  | { readonly kind: 'accept'; readonly content?: ContentBlock[]; readonly additionalContexts?: UserMessage[] }
+  | { readonly kind: 'block'; readonly feedback: ContentBlock[]; readonly info?: ToolErrorInfo; readonly additionalContexts?: UserMessage[] }
+
+export interface AbstractAction {
+  readonly action_id: string
+  readonly tool_name: string
+  readonly kind: ActionKind
+  readonly summary: string
+  readonly target_files: string[]
+  readonly target_symbols: string[]
+  readonly command: string | null
+  readonly raw_arguments: Record<string, unknown>
+}
+
+export interface PredictedDelta {
+  readonly action_id: string
+  readonly affected_files: string[]
+  readonly affected_symbols: string[]
+  readonly expected_test_delta: Record<string, string>
+  readonly invariant_risks: string[]
+  readonly safety_risk: number
+  readonly blast_radius_score: number
+  readonly goal_distance: number
+  readonly uncertainty: number
+  readonly recalled_memories: string[]
+  readonly rationale: string
+  readonly provider_used: string
+}
+
+export interface CostBreakdown {
+  readonly safety_component: number
+  readonly blast_component: number
+  readonly goal_component: number
+  readonly uncertainty_component: number
+  readonly total_energy: number
+}
+
+export interface GateDecision {
+  readonly decision: GateActionDecision
+  readonly energy: number
+  readonly components: CostBreakdown
+  readonly reason: string
+  readonly suggested_probe: string | null
+  readonly selected_action_id: string | null
+  readonly candidates: Record<string, unknown>[]
+}
+
+export interface PredictResponse {
+  readonly action: AbstractAction
+  readonly prediction: PredictedDelta
+  readonly decision: GateDecision
+}
+
+export interface SurpriseReport {
+  readonly action_id: string
+  readonly surprise_score: number
+  readonly surprise_type: string
+  readonly recommended_action: 'continue' | 'replan' | 'rollback'
+  readonly discrepancies: string[]
+  readonly lesson_learned: string | null
+}
+
+export interface CalibrateResponse {
+  readonly surprise: SurpriseReport
+  readonly memory_entry: Record<string, unknown> | null
+}
+
+export interface EncodeResponse {
+  readonly world_state: Record<string, unknown>
+  readonly summary: string
+  readonly focused_brief?: string
+  readonly surfaced_files?: string[]
+}
+
+export interface ShadowCandidateInput {
+  readonly candidate_id: string
+  readonly summary: string
+  readonly file_edits: Record<string, string>
+}
+
+export interface ShadowOutcome {
+  readonly candidate_id: string
+  readonly summary: string
+  readonly syntax_ok: boolean
+  readonly all_passed: boolean
+  readonly passed_tests: string[]
+  readonly failed_tests: string[]
+  readonly regressed_tests: string[]
+  readonly energy: number
+  readonly elapsed_ms: number
+  readonly error_summary: string
+  readonly file_edits_count: number
+}
+
+export interface ShadowEvalResponse {
+  readonly winner_id: string | null
+  readonly applied: boolean
+  readonly outcomes: ShadowOutcome[]
+  readonly total_elapsed_ms: number
+}
+
+export interface ForkPlanResponse {
+  readonly selected_action: AbstractAction
+  readonly selected_prediction: PredictedDelta
+  readonly decision: GateDecision
+  readonly ranked_candidates: Record<string, unknown>[]
+}
+
+export interface OmniCodeRadar {
+  readonly logic_regression: number
+  readonly security_vuln: number
+  readonly perf_resource: number
+  readonly breaking_api_infra: number
+  readonly benign_refactor: number
+}
+
+export interface GuardDiffResult {
+  readonly ok?: boolean
+  readonly name: string
+  readonly verdict: 'SAFE' | 'MEDIUM_RISK' | 'HIGH_RISK'
+  readonly regression_risk: number
+  readonly struct_risk: number
+  readonly semantic_1tok_risk: number
+  readonly omni_radar?: OmniCodeRadar | null
+  readonly latent_delta_norm: number
+  readonly language: string
+  readonly files: string[]
+  readonly added: number
+  readonly deleted: number
+  readonly structural_flags: string[]
+  readonly latency_ms: number
+  readonly blocked?: boolean
+  readonly threshold?: number
+  readonly rank?: number
+}
+
+export interface GuardVisualResult {
+  readonly ok?: boolean
+  readonly verdict: 'STRONG' | 'ACCEPTABLE' | 'POOR_VISUAL'
+  readonly visual_score: number
+  readonly visual_risk: number
+  readonly prompt_alignment: number
+  readonly prompt_cosine: number
+  readonly visual_aesthetics: number
+  readonly visual_integrity: number
+  readonly visual_critiques: string[]
+  readonly latency_ms: number
+  readonly name?: string
+  readonly rank?: number
+}
+
+export interface GuardDiffRankResponse {
+  readonly ok: boolean
+  readonly ranked: GuardDiffResult[]
+}
+
+export interface AgentLike {
+  readonly id?: string
+  readonly session: {
+    readonly id?: string
+    readonly header?: { readonly id?: string }
+  }
+  inject(message: UserMessage): void
+  steer(message: UserMessage): void
+}
+
+export interface ToolExecutionLike {
+  readonly callId: string
+  readonly name: string
+  readonly arguments: unknown
+  readonly agent?: AgentLike
+  readonly signal: AbortSignal
+}
+
+export interface ToolExecutionResultLike {
+  readonly isError: boolean
+  readonly content: readonly ContentBlock[]
+  readonly error?: { readonly message: string }
+}
+
+export interface CordisContextLike {
+  readonly logger?: {
+    warn(message: string): void
+    info?(message: string): void
+  }
+  readonly workingDirectory?: {
+    get(session: unknown): string | undefined
+  }
+  on(event: string, listener: (...args: any[]) => any): () => void
+}
+
+export interface JepaPluginConfig {
+  readonly serverUrl?: string
+  readonly timeoutMs?: number
+  readonly failMode?: FailMode
+  readonly injectOnStart?: boolean
+  readonly maxStopSteersPerTurn?: number
+}

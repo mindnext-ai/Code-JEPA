@@ -1,0 +1,19 @@
+{
+  "name": "@jepa-agent/dsh-jepa-plugin",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Thin Cordis plugin and hook bridge connecting DeepSeek Harness to the Python JEPA World Model",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test tests/plugin.test.ts"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./jepa.cordis.patch.yml"
+    }
+  }
+}

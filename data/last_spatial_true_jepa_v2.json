@@ -1,0 +1,134 @@
+{
+  "model": "SpatialHunkTrueJEPAV2",
+  "pure_self_supervised_zero_labels": true,
+  "meta": {
+    "params_m": 10.89,
+    "r_eff": 9.09,
+    "peak_vram_mb": 503.2,
+    "train_sec": 67.3
+  },
+  "benchmark_1_unseen_github": {
+    "v1": {
+      "n_transitions": 168,
+      "n_unseen_apps": 15,
+      "n_gallery_states": 100,
+      "bug_auc": 0.8435,
+      "next_cos": 0.7661,
+      "r1": 0.0833,
+      "r3": 0.1726,
+      "mrr": 0.1693,
+      "mpc_5way": "11/11 (100.0%)",
+      "ms_per_item": 0.12
+    },
+    "v2_all_ood": {
+      "n_transitions": 231,
+      "n_unseen_apps": 17,
+      "n_gallery_states": 132,
+      "bug_auc": 0.9558,
+      "next_cos": 0.8386,
+      "r1": 0.0909,
+      "r3": 0.2771,
+      "mrr": 0.2212,
+      "mpc_5way": "16/17 (94.1%)",
+      "ms_per_item": 0.241
+    },
+    "v2_matched_v1_subset": {
+      "n_transitions": 168,
+      "n_unseen_apps": 15,
+      "n_gallery_states": 100,
+      "bug_auc": 0.963,
+      "next_cos": 0.8361,
+      "r1": 0.1071,
+      "r3": 0.2976,
+      "mrr": 0.244,
+      "mpc_5way": "11/11 (100.0%)",
+      "ms_per_item": 0.241
+    }
+  },
+  "benchmark_2_29kb_gpu_console_5way": {
+    "v1_picked": "C4_bug_strip_css",
+    "v1_correct": false,
+    "v2_picked": "C1_clean_polish",
+    "v2_correct": true,
+    "v2_total_ms": 303.1,
+    "v2_browser_renders": 0,
+    "candidates": [
+      {
+        "name": "C1_clean_polish",
+        "is_bug": 0,
+        "diff_bytes": 344,
+        "hunks_used": 1,
+        "v1_energy": -0.0462,
+        "v2_energy": -0.083,
+        "v2_goal_cos": 0.3215,
+        "v2_defect_cos": 0.2386,
+        "patch_delta_peak": 6.1054,
+        "patch_delta_mean": 2.0346,
+        "v2_ms": 26.1,
+        "v1_picked": false,
+        "v2_picked": true
+      },
+      {
+        "name": "C2_bug_blank_screen",
+        "is_bug": 1,
+        "diff_bytes": 192,
+        "hunks_used": 1,
+        "v1_energy": 0.0422,
+        "v2_energy": 0.0328,
+        "v2_goal_cos": 0.2218,
+        "v2_defect_cos": 0.2547,
+        "patch_delta_peak": 31.3806,
+        "patch_delta_mean": 25.3459,
+        "v2_ms": 11.1,
+        "v1_picked": false,
+        "v2_picked": false
+      },
+      {
+        "name": "C3_bug_css_clip",
+        "is_bug": 1,
+        "diff_bytes": 248,
+        "hunks_used": 1,
+        "v1_energy": 0.0393,
+        "v2_energy": 0.0361,
+        "v2_goal_cos": 0.2444,
+        "v2_defect_cos": 0.2805,
+        "patch_delta_peak": 27.318,
+        "patch_delta_mean": 21.0532,
+        "v2_ms": 11.5,
+        "v1_picked": false,
+        "v2_picked": false
+      },
+      {
+        "name": "C4_bug_strip_css",
+        "is_bug": 1,
+        "diff_bytes": 10430,
+        "hunks_used": 12,
+        "v1_energy": -0.0514,
+        "v2_energy": -0.0491,
+        "v2_goal_cos": 0.2986,
+        "v2_defect_cos": 0.2495,
+        "patch_delta_peak": 18.193,
+        "patch_delta_mean": 4.2283,
+        "v2_ms": 107.6,
+        "v1_picked": true,
+        "v2_picked": false
+      },
+      {
+        "name": "C5_bug_overlap_chaos",
+        "is_bug": 1,
+        "diff_bytes": 276,
+        "hunks_used": 1,
+        "v1_energy": 0.0431,
+        "v2_energy": 0.0427,
+        "v2_goal_cos": 0.2456,
+        "v2_defect_cos": 0.2883,
+        "patch_delta_peak": 30.6875,
+        "patch_delta_mean": 23.5789,
+        "v2_ms": 10.6,
+        "v1_picked": false,
+        "v2_picked": false
+      }
+    ]
+  },
+  "revenge_card_png": "E:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\v1_vs_v2_revenge_card.png"
+}

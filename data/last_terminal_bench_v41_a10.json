@@ -1,0 +1,181 @@
+{
+  "benchmark": "terminal-bench-4.1",
+  "mode": "jepa_v5",
+  "tasks_evaluated": 10,
+  "tasks_passed": 0,
+  "pass_rate_pct": 0.0,
+  "est_input_tokens": 71061,
+  "est_output_tokens": 1722,
+  "est_total_tokens": 72783,
+  "total_elapsed_sec": 376.57,
+  "by_category": {
+    "Software": {
+      "passed": 0,
+      "total": 2
+    },
+    "Science": {
+      "passed": 0,
+      "total": 2
+    },
+    "ML": {
+      "passed": 0,
+      "total": 2
+    },
+    "Hardware": {
+      "passed": 0,
+      "total": 1
+    },
+    "Security": {
+      "passed": 0,
+      "total": 1
+    },
+    "Media": {
+      "passed": 0,
+      "total": 1
+    },
+    "Operations": {
+      "passed": 0,
+      "total": 1
+    }
+  },
+  "results": [
+    {
+      "task_id": "bun-sourcemap-leak",
+      "category": "Software",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "reward_source": "reward.txt",
+      "missing_artifacts": [],
+      "verifier_output": "{\"scores\": {\"reward\": 0.0}, \"criteria\": 37, \"passed\": 15}",
+      "steps_used": 18,
+      "verify_gate_triggered": false,
+      "checkpoints_created": 0,
+      "surprise_count": 8,
+      "est_input_tokens": 71061,
+      "est_output_tokens": 1722,
+      "elapsed_sec": 374.55,
+      "finish_summary": "",
+      "error": null,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "atrx-vep-crispr",
+      "category": "Science",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.25,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "batched-eval-parity",
+      "category": "ML",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.25,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "cad-model",
+      "category": "Hardware",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.21,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "formal-crypto",
+      "category": "Security",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.21,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "layout-config-recreation",
+      "category": "Media",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.23,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "cargo-flight-dispatch",
+      "category": "Operations",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.22,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "biped-contact-dynamics",
+      "category": "Science",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.22,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "data-anonymization",
+      "category": "Software",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.21,
+      "model": "DeepSeek-V4.1-Flash"
+    },
+    {
+      "task_id": "embedding-drift-monitor",
+      "category": "ML",
+      "mode": "jepa_v5",
+      "passed": false,
+      "reward": 0.0,
+      "error": "docker build failed (1): WARNING: Error loading config file: open C:\\Users\\lenovo\\.docker\\config.json: Access is denied.\nDEPRECATED: The legacy builder is deprecated and will be removed in a future release.\n            Install the buildx component to build images with BuildKit:\n            https://docs.docker.com/go/buildx/\n\npermission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine\n",
+      "steps_used": 0,
+      "est_input_tokens": 0,
+      "est_output_tokens": 0,
+      "elapsed_sec": 0.22,
+      "model": "DeepSeek-V4.1-Flash"
+    }
+  ],
+  "model": "DeepSeek-V4.1-Flash"
+}

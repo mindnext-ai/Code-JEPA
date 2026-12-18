@@ -1,0 +1,73 @@
+{
+  "fairness": "100% Zero-Domain-Leak",
+  "elapsed_sec": 481.84,
+  "total_tokens": 64600,
+  "winner_fork": "world_1_clean_layered",
+  "accepted_refine": true,
+  "scores": {
+    "A_vanilla": {
+      "verdict": "STRONG",
+      "visual_score": 0.7409,
+      "visual_risk": 0.2591,
+      "prompt_alignment": 0.8504,
+      "prompt_cosine": 0.3286,
+      "visual_aesthetics": 0.5736,
+      "visual_integrity": 0.7875,
+      "clip_quality_margin": 0.0873,
+      "pixel_stats": {
+        "fg_coverage": 0.9016,
+        "border_clip_max": 0.0175,
+        "edge_density": 0.0283,
+        "color_entropy": 0.5309,
+        "saturation_mean": 0.3213,
+        "center_offset": 0.0494,
+        "dark_ink_ratio": 0.0
+      },
+      "visual_critiques": [],
+      "latency_ms": 50.95
+    },
+    "B_blind_harness": {
+      "verdict": "STRONG",
+      "visual_score": 0.7486,
+      "visual_risk": 0.2514,
+      "prompt_alignment": 0.8699,
+      "prompt_cosine": 0.3387,
+      "visual_aesthetics": 0.4651,
+      "visual_integrity": 0.972,
+      "clip_quality_margin": 0.0585,
+      "pixel_stats": {
+        "fg_coverage": 0.8387,
+        "border_clip_max": 0.0105,
+        "edge_density": 0.0353,
+        "color_entropy": 0.4218,
+        "saturation_mean": 0.2958,
+        "center_offset": 0.0807,
+        "dark_ink_ratio": 0.0116
+      },
+      "visual_critiques": [],
+      "latency_ms": 52.73
+    },
+    "C_omni_visual_jepa": {
+      "verdict": "STRONG",
+      "visual_score": 0.8188,
+      "visual_risk": 0.1812,
+      "prompt_alignment": 0.8609,
+      "prompt_cosine": 0.334,
+      "visual_aesthetics": 0.6692,
+      "visual_integrity": 0.9855,
+      "clip_quality_margin": 0.0976,
+      "pixel_stats": {
+        "fg_coverage": 0.7956,
+        "border_clip_max": 0.0,
+        "edge_density": 0.0428,
+        "color_entropy": 0.4382,
+        "saturation_mean": 0.3159,
+        "center_offset": 0.0937,
+        "dark_ink_ratio": 0.0044
+      },
+      "visual_critiques": [],
+      "latency_ms": 38.01
+    }
+  },
+  "card_png": "e:\\Desktop\\software\\jepa-agent\\docs\\pelican_demo\\pelican_omni_3way_compare.png"
+}
