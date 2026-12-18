@@ -39,19 +39,19 @@
 
 ---
 
-### 阶段 1：Agent Harness 工程化演进（V1–V8''-Final）与 Terminal-Bench 4.1 真实容器评测（含证伪结论）
+### 阶段 1：V1–V8''-Final 全版本演进、全部评测轮次与核心发现台账
 
-最初基于 DeepSeek Harness (`dsh`) 构建 AST 依赖图状态编码、Fork-JEPA 多方案对比、能量门控与意外度因果记忆（`packages/world-model/` + `packages/dsh-jepa-plugin/`），随后在官方 **Terminal-Bench 4.1** 隔离 Docker 沙盒中进行多轮真实容器评测（`DeepSeek-V4.1-Flash` 基座）：
+从 V1 到 V8''-Final，我们累计进行了 **17+ 轮次** 渐进式严格基准测试（从本地玩具仓库一路升级到零提示多文件沙盒，再升级到官方 **Terminal-Bench 4.1 (`v4.1.0`)** 物理隔离 Docker 容器）。下表如实记录**每一代版本、评测多少次、每次结果与核心发现（含暴露的瓶颈与被证伪的假设）**：
 
-| 轮次 / 架构版本 | 核心改动 | 5 个快速真实容器任务通过率 | Token / 关键发现与教训 |
-|---|---|---:|---|
-| **Run 1（低步数基线 `max_steps=18`）** | 串行基线 | `0/7`（含构建超时） | 18 步上限远不足以完成真实容器工程任务 |
-| **Run 2（V5 初版 `json` 模式 `max_steps=80`）** | 缓存镜像 + Working Memory + 并行 | `0/5` | 暴露 DeepSeek 原生 DSML/非 JSON 崩溃（`llm_error`），`bun-sourcemap-leak` 升至 `28/37` |
-| **Run 3（V5 `tools` + Spec-to-Probe + 自动存档点）** | 原生 Function Calling + `/tmp/jepa_spec_probe.py` + `docker commit` | **`1/5`（`20.0%`）** | `0` 崩溃；`embedding-drift-monitor` 首次官测 **PASS**；`cargo-flight-dispatch` 跃升至 `32/40` |
-| **Run 4（V6 对抗门控 + 分块压缩）** | `AdversarialGate` + `StuckPivot` + 上下文压缩 | **`1/5`（`20.0%`）** | 连续可复现通过 `embedding-drift-monitor`；`data-anonymization` Token 降 `25.4%` |
-| **Run 5（V7 混合双模型 `Flash` Actor + `Qwen4-Max` Critic）** | `Qwen4-Max` 在关键节点做代码级审计建议（仅占 `0.87%` Token） | `0/5`（`cargo` 峰值 `37/40`，1 题网关 TLS 断流） | 总 Token 由 `13.77M` 降至 **`8.92M`（-35.2%）**；**证伪核心假设**——仅靠强文本 Critic 提建议而保留弱 Actor 独自改代码，无法突破复杂多文件不变量上限 |
-
-- 详尽实验记录：[terminal-bench-v41-report.md](docs/terminal-bench-v41-report.md) | 理论与 V4–V8 方案：[code-jepa-theory.md](docs/code-jepa-theory.md)、[code-jepa-v8pp-final-plan.md](docs/code-jepa-v8pp-final-plan.md)
+| 版本 | 评测基准与轮次 | 每次评测原始结果 | 重大发现 / 架构转折意义 | 数据日志 |
+|---|---|---|---|---|
+| **V1–V2** | ① 本地 3 题 + Live 2 题 + Hard 2 题（共 3 轮）<br>② Frontier R1（5 仓库，10 次）<br>③ Frontier-Ultra R1（5 零提示难库，10 次） | ① `3/3` / `2/2` / `2/2` 全过；3 题步数 `7 -> 2–5` 步（`-47.6%`），耗时 `130.8s -> 67.1s`（**提速 `1.95×`**）<br>② Frontier R1：`ReAct 4/5 (80%)` vs **`JEPA V2 5/5 (100%)`**<br>③ Ultra R1：`ReAct` Hidden `3/5` vs `JEPA V2` Public `4/5`、Hidden **`3/5 (60%)`**（`18/25` 断言） | 首次发现 **“Public Mirage（公开测试幻觉）”**——公开测试全绿时，模型会提前停止并踩中隐藏边界回归；普通基准已无法区分能力代差，研究重心转向抗幻觉。 | [v2](data/last_v2_benchmark.json) · [r1](data/last_frontier_r1_baseline.json) · [ultra_r1](data/last_frontier_ultra_r1_baseline.json) |
+| **V3** | Ultra 5 难库端到端（1 轮） | Public **`5/5 (100%)`**，Hidden **`4/5 (80%)`**，隐藏断言从 `18/25 (72%)` 跃升至 **`24/25 (96%)`** | 引入 **H-JEPA 分层约束 + Step-0 反事实世界探针**，直接消除了大部分“公开测试全绿即幻觉”问题。 | [ultra_v3](data/last_frontier_ultra_v3.json) |
+| **V4** | 10 仓库真实沙盒离线 5-Fold CV + 消融（`285` 转移 / `898` 对分支，3 组实验） | ① 无 `SIGReg` 有效秩坍缩至 **`7.20–8.04 / 32`**；加 `SIGReg` 升至 **`20.24 / 32`**<br>② 5-Fold 未见仓库成对排序 **`74.16%`**（`<0.5ms`）<br>③ **仅保留 Top 25% 候选即可 `10/10 (100%)` 保留通过解（省 `75.44%` 沙盒算力）** | `SIGReg` 彻底抑制了表征坍缩；但暴露了“仓库间方差掩盖迁移方向”问题，导致跨仓库绝对阈值 AUROC 偏低（`0.5381`，`Fold 4 = 0.359`）。 | [v4_ablations](data/last_v4_ablations.json) · [详情](docs/code-jepa-v4-experiments.md) |
+| **V5** | ① 离线 5-Fold 消融（`373` 转移，4 组实验）<br>② Ultra 5 难库端到端 + 定向 1 题<br>③ **TB 4.1 Docker 真容器 Runs 1–3**（`7` 题 + `5` 题 × 2） | ① 离线：Hidden AUROC `0.6024 -> 0.6780`，Mirage AUROC `0.5262 -> 0.6052`，**省 `80.16%` 算力仍 `10/10` 命中**<br>② Ultra：`4/5 (80%)` / `24/25 (96%)`，总耗时由 `2404.3s` 降至 **`1733.1s (-27.9%)`**（定向测 `reactive` 首次 `5/5`）<br>③ TB 4.1：Run 1 (`0/7`, 18步太短) -> Run 2 (`0/5`, DSML/JSON 崩溃) -> Run 3（`tools + SpecProbe + docker commit`）：**`1/5 (20.0%)`**（`embedding` 全过，`cargo 32/40`） | **`Delta-SIGReg` + 平移不变 `RMSNorm` Delta Critic** 根除了 Fold-4 辛普森悖论；但在 TB 4.1 真实容器中暴露：单步静态特征撞上 `ast_flip` 算符翻转贝叶斯天花板，且多文件长程任务仍受限于 1800s 超时与协议格式。 | [v5_ablations](data/last_v5_ablations.json) · [ultra_v5](data/last_frontier_ultra_v5.json) · [tb_run3](data/last_terminal_bench_v41_fast5_v2.json) |
+| **V6** | ① 离线 32/36 语义 AST-Diff 消融<br>② Ultra 5 难库（1 轮）<br>③ **TB 4.1 Run 4**（5 题，对抗门 + `52k` 压缩） | ① 离线：`AllPair Acc = 0.6709`（最高），但 AUROC 略低于 `V5-Core`<br>② Ultra：`3/5`（`23/25`，耗时增至 `2385.9s`）<br>③ TB 4.1 Run 4：**`1/5 (20.0%)`**（可复现通过 `embedding`；`data-anonymization` 省 Token `-25.4%`） | **重要权衡发现**：静态算符极性计数无法替代动态执行语义；高频 `52k` 上下文压缩（163 次）会破坏 KV Cache 并推高总 Token（`13.77M`）。 | [v6_ablations](data/last_v6_ablations.json) · [ultra_v6](data/last_frontier_ultra_v6.json) · [tb_run4](data/last_terminal_bench_v41_fast5_v3.json) |
+| **V7** | **TB 4.1 Run 5**（`Flash` Actor + `Qwen4-Max` 文本 Critic 混合双模型，5 题） | 总 Token 从 `13.77M` 锐减至 **`8.92M (-35.2%)`**（`Qwen4-Max` 仅花 `78k / 0.87%`）；`cargo` 初跑飙至 **`37/40`**，重跑 `0/5`（`embedding` 晚期遇网关 TLS 断流） | **核心科学假设被证伪**：仅靠外部超强文本 Critic 做审计建议、却让轻量 `Flash` 独自写代码，无法突破复杂多文件不变式的编码上限；`6 步冷却压缩` + 首步蓝图是极其有效的降本工程技巧。 | [tb_run5](data/last_terminal_bench_v41_fast5_v4_hybrid.json) · [TB4.1报告](docs/terminal-bench-v41-report.md) |
+| **V8 / V8''-Final** | ① Stage 1 等预算 `B0 (V5)` vs `B1 (V8-L1)`（各 5 题）<br>② Stage 2 `Group C (Best-of-2)`（2 题）与 `Group D/E`（4 题）<br>③ **12 题全新冻结盲测**（`673` 实时步） | ① `B0` vs `B1` 均为 **`1/5 (20.0%)`**（`V8-L1` Token 微降 `3.7%`）<br>② `Group C` `0/2`、`Group D/E` `0/4`（700k 净 Token 预算耗尽）<br>③ **12 题盲测：`1/12 (8.33%)`**（`mvcc-lsm-compaction` 全过，实时 `P2` 探针线上 `StepAUC = 0.7487`） | **彻底摸清“L1 规则/文本编排 + 单一轻量模型”的天花板**：光靠外挂系统控制已不足以跨越代码与多模态语义理解鸿沟，必须转向**阶段 2–4：在本地 RTX 4060 上训练大规模真代码/视觉神经世界模型（`Code-JEPA -> Omni-JEPA -> Spatial-Hunk True-JEPA V2`）**！ | [b0](data/last_stage1_b0_v5.json) · [b1](data/last_stage1_b1_v8l1.json) · [heldout12](data/last_heldout12_v8_final.json) |
 
 ---
 
