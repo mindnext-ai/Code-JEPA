@@ -132,6 +132,48 @@ class TestOmniJEPA(unittest.TestCase):
         self.assertEqual(tuple(im["s_hat_global"].shape), (8, 16))
         self.assertEqual(tuple(im["patch_delta_7x7"].shape), (8, 7, 7))
 
+    def test_spatial_hunk_v25_rollout_and_mpc(self) -> None:
+        from jepa_world_model.spatial_true_jepa import (
+            SpatialHunkJEPAConfig,
+            SpatialHunkTrueJEPAV2,
+            SpatialLatentMPCPlanner,
+            TOPO_DIM,
+        )
+
+        cfg = SpatialHunkJEPAConfig(
+            patch_dim=32, global_dim=16, n_patches=50, hunk_dim=24,
+            max_hunks=4, d_model=32, n_heads=4, n_layers=2,
+        )
+        m = SpatialHunkTrueJEPAV2(cfg)
+        p0 = torch.randn(6, 50, 32)
+        s0 = torch.randn(6, 16)
+        hk_seq = torch.randn(6, 3, 4, 24)
+        hm_seq = torch.ones(6, 3, 4, dtype=torch.bool)
+        tp_seq = torch.randn(6, 3, TOPO_DIM)
+        p_tgts = torch.randn(6, 3, 50, 32)
+        s_tgts = torch.randn(6, 3, 16)
+
+        ro = m.rollout_latent(p0, s0, hk_seq, hm_seq, tp_seq)
+        self.assertEqual(tuple(ro["z_preds"].shape), (6, 3, 50, 32))
+        self.assertEqual(tuple(ro["s_preds"].shape), (6, 3, 16))
+        self.assertEqual(tuple(ro["patch_deltas_7x7"].shape), (6, 3, 7, 7))
+
+        rl = m.compute_rollout_loss(p0, s0, hk_seq, hm_seq, tp_seq, p_tgts, s_tgts)
+        self.assertTrue(bool(torch.isfinite(rl["loss"])))
+        self.assertGreater(rl["r_eff"], 1.0)
+
+        planner = SpatialLatentMPCPlanner(m)
+        cands = [
+            {"name": f"cand_{i}", "hunks": np.random.randn(4, 24).astype(np.float32), "hunk_mask": np.ones(4, dtype=bool), "topo": np.random.randn(TOPO_DIM).astype(np.float32)}
+            for i in range(4)
+        ]
+        gv = np.random.randn(16).astype(np.float32)
+        dv = np.random.randn(16).astype(np.float32)
+        plans = planner.plan_beam(p0[0], s0[0], cands, gv, dv, horizon=2, beam_width=3, top_k=2)
+        self.assertEqual(len(plans), 2)
+        self.assertEqual(len(plans[0]["actions"]), 2)
+        self.assertLessEqual(plans[0]["total_cost"], plans[1]["total_cost"])
+
 
 if __name__ == "__main__":
     unittest.main()

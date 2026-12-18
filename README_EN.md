@@ -64,11 +64,13 @@ At the very beginning of the project, we briefly pursued a **wrong direction**: 
   ![3-Arm Ablation](docs/three_arm_ablation/three_arm_unified_report_card.png)
 - **Spatial-Hunk True-JEPA V2** (`10.89M`, `50×768` `[CLS]+7×7` spatial patches + `12-Hunk` zero-truncation Cross-Attention + 50/50 topology fusion + full-patch FP32 `SIGReg` keeping $r_{\text{eff}}=9.09$, recovering from `4.55`): Boosted unseen GitHub Bug AUC from **`0.8435 -> 0.9630`** (`+0.1195`, beating even the real-browser Critic!) and caught `C4`'s spatial shock (`7×7` peak `18.193` vs `C1 6.105`) in `98.4 ms` with **0 browser renders**.
   ![V1 vs V2 Revenge](docs/three_arm_ablation/v1_vs_v2_revenge_card.png)
+- **Spatial-Hunk True-JEPA V2.5 (Closed-Loop Multi-Step Rollout + Beam-Search MPC)**: Decoupled `encode_context` + `forward_step_latent`, added `rollout_latent` (zero peeking at intermediate ground-truth images), `SpatialLatentMPCPlanner.plan_beam`, and `POST /plan-visual` (`data/spatial_true_jepa_v25.pt`, $r_{\text{eff}}=10.05$). Boosted unseen GitHub `k=2` Bug AUC **`0.8541 -> 0.9586`** (`+0.1045`), unseen SaaS `k=3` Cosine **`0.8830 -> 0.9304`** / R@3 **`73.61% -> 91.67%`**, achieved **`109/109 (100.0%)`** on `H=2` planning vs **`95/109 (87.2%)`** 1-step greedy (`88/88` repair-then-polish, `9.32 ms/plan`), while keeping single-step GitHub 168 OOD at **`0.9542` AUC (`11/11`)** and 29 KB console `C1` pick. *Honest edge case*: on arbitrary unseen 2-step compositions on the 29 KB console with `lambda_peak=0.0`, Step 2 still slightly under-penalizes `C4_bug_strip_css`.
+  ![V2.5 Rollout and MPC](docs/three_arm_ablation/v2_vs_v25_rollout_mpc_card.png)
 
 ---
 
 ## 3. Repository Structure & Reproduction
-- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`) & `77/77` passing unit tests.
+- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`) & `78/78` passing unit tests.
 - `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin (`4/4` tests passing).
 - `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, and `rtx4060_jepa_guard_server.py`.
-- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `*.jsonl` logs, and **all 16 trained JEPA checkpoints** (`data/*.pt` & `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).
+- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `*.jsonl` logs, and **all 17 trained JEPA checkpoints** (`data/*.pt` & `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).

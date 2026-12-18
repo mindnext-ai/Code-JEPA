@@ -103,6 +103,7 @@ class RTX4060GuardBundle:
         self._visual_ckpt = visual_ckpt
         self._true_visual_jepa_ckpt = REPO_ROOT / "data" / "true_code_to_visual_jepa.pt"
         self._spatial_true_jepa_v2_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v2.pt"
+        self._spatial_true_jepa_v25_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v25.pt"
         self.visual_guard: Any = None
         self.true_visual_jepa: Any = None
         self.spatial_true_jepa_v2: Any = None
@@ -160,11 +161,104 @@ class RTX4060GuardBundle:
         if self.spatial_true_jepa_v2 is None:
             from jepa_world_model.spatial_true_jepa import SpatialHunkTrueJEPAV2
 
-            if not self._spatial_true_jepa_v2_ckpt.exists():
-                raise FileNotFoundError(f"Spatial-Hunk True-JEPA V2 checkpoint missing: {self._spatial_true_jepa_v2_ckpt}")
-            tm, _ = SpatialHunkTrueJEPAV2.load_checkpoint(self._spatial_true_jepa_v2_ckpt, map_location=self.device)
+            ckpt = self._spatial_true_jepa_v25_ckpt if self._spatial_true_jepa_v25_ckpt.exists() else self._spatial_true_jepa_v2_ckpt
+            if not ckpt.exists():
+                raise FileNotFoundError(f"Spatial-Hunk True-JEPA checkpoint missing: {ckpt}")
+            tm, _ = SpatialHunkTrueJEPAV2.load_checkpoint(ckpt, map_location=self.device)
             self.spatial_true_jepa_v2 = tm.to(self.device).eval()
         return self.spatial_true_jepa_v2
+
+    @torch.no_grad()
+    def plan_visual_actions(
+        self,
+        *,
+        current_image_path: str,
+        candidate_diffs: list[dict[str, str]],
+        horizon: int = 2,
+        beam_width: int = 4,
+        gamma: float = 0.9,
+        lambda_peak: float = 0.0,
+        allow_repeat: bool = False,
+        top_k: int = 5,
+        goal_prompt: str = "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table",
+        defect_prompt: str = "broken blank empty dashboard box, clipped cut off page, or raw unstyled plain white HTML wireframe",
+    ) -> dict[str, Any]:
+        """Zero-browser multi-step Beam-Search MPC planning in Spatial JEPA V2.5 latent space."""
+        from PIL import Image
+        from jepa_world_model.spatial_true_jepa import (
+            SpatialLatentMPCPlanner,
+            encode_clip_spatial_and_global,
+            extract_zero_truncation_diff_topology,
+            split_diff_into_multi_hunks,
+        )
+
+        t0 = time.time()
+        with self._lock:
+            vg = self._ensure_visual_guard()
+            code_enc = self._ensure_code_encoder()
+            model = self._ensure_spatial_true_jepa_v2()
+            planner = SpatialLatentMPCPlanner(model, device=self.device)
+
+            with Image.open(current_image_path) as im:
+                p0, s0 = encode_clip_spatial_and_global(
+                    vg.clip,
+                    vg.processor,
+                    [im.convert("RGB")],
+                    device=self.device,
+                    batch_size=1,
+                )
+            goal_v = vg.encode_texts([goal_prompt])[0]
+            defect_v = vg.encode_texts([defect_prompt])[0]
+
+            max_h = int(model.cfg.max_hunks)
+            h_dim = int(model.cfg.hunk_dim)
+            cand_acts: list[dict[str, Any]] = []
+            for i, item in enumerate(candidate_diffs, 1):
+                dtxt = str(item.get("diff") or "")
+                if not dtxt.strip():
+                    continue
+                hs = split_diff_into_multi_hunks(dtxt, max_hunks=max_h, chunk_chars=700)
+                topo = extract_zero_truncation_diff_topology(dtxt)
+                h_arr = np.zeros((max_h, h_dim), dtype=np.float32)
+                h_msk = np.zeros((max_h,), dtype=bool)
+                if hs:
+                    he = code_enc.encode_texts(hs, batch_size=max_h).astype(np.float32)
+                    h_arr[: len(hs)] = he
+                    h_msk[: len(hs)] = True
+                cand_acts.append(
+                    {
+                        "name": str(item.get("name") or f"action_{i}"),
+                        "hunks": h_arr,
+                        "hunk_mask": h_msk,
+                        "topo": topo,
+                    }
+                )
+
+            plans = planner.plan_beam(
+                p0[0],
+                s0[0],
+                cand_acts,
+                goal_v,
+                defect_v,
+                horizon=max(1, min(4, int(horizon))),
+                beam_width=max(1, min(16, int(beam_width))),
+                gamma=float(gamma),
+                lambda_peak=float(lambda_peak),
+                allow_repeat=bool(allow_repeat),
+                top_k=max(1, int(top_k)),
+            )
+            self.imaginations += len(plans)
+        ver = "v2.5_rollout_mpc" if self._spatial_true_jepa_v25_ckpt.exists() else "v2_spatial_hunk"
+        return {
+            "mode": "zero_browser_spatial_latent_mpc",
+            "model_version": ver,
+            "horizon": int(horizon),
+            "beam_width": int(beam_width),
+            "n_candidates": len(cand_acts),
+            "best_plan": plans[0] if plans else None,
+            "plans": plans,
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
 
     def _ensure_code_encoder(self) -> FrozenCodeEncoder:
         if self.patch_guard is not None:
@@ -476,6 +570,22 @@ def create_rtx4060_server(
                         goal_prompt=str(body.get("goal_prompt") or "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table"),
                     )
                     self._send_json(200, {"ok": True, **res_im})
+                    return
+
+                if parsed.path == "/plan-visual":
+                    res_pl = guard.plan_visual_actions(
+                        current_image_path=str(body.get("current_image_path") or ""),
+                        candidate_diffs=list(body.get("candidate_diffs") or []),
+                        horizon=int(body.get("horizon") or 2),
+                        beam_width=int(body.get("beam_width") or 4),
+                        gamma=float(body.get("gamma") if body.get("gamma") is not None else 0.9),
+                        lambda_peak=float(body.get("lambda_peak") or 0.0),
+                        allow_repeat=bool(body.get("allow_repeat") or False),
+                        top_k=int(body.get("top_k") or 5),
+                        goal_prompt=str(body.get("goal_prompt") or "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table"),
+                        defect_prompt=str(body.get("defect_prompt") or "broken blank empty dashboard box, clipped cut off page, or raw unstyled plain white HTML wireframe"),
+                    )
+                    self._send_json(200, {"ok": True, **res_pl})
                     return
 
                 if parsed.path == "/guard-visual":

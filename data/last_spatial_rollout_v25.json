@@ -1,0 +1,454 @@
+{
+  "model": "SpatialHunkTrueJEPAV2_5_Rollout_MPC",
+  "meta": {
+    "r_eff": 10.05,
+    "loss": 0.0852,
+    "peak_vram_mb": 1458.4,
+    "elapsed_sec": 182.1
+  },
+  "test1_closed_loop_rollout": {
+    "v2_baseline_github_h2": {
+      "n_seqs": 443,
+      "k1": {
+        "next_cos": 0.7746,
+        "bug_auc": 0.9473,
+        "r3": 0.2438,
+        "mrr": 0.1976
+      },
+      "k2": {
+        "next_cos": 0.7803,
+        "bug_auc": 0.8541,
+        "r3": 0.1084,
+        "mrr": 0.1305
+      }
+    },
+    "v25_rollout_github_h2": {
+      "n_seqs": 443,
+      "k1": {
+        "next_cos": 0.7693,
+        "bug_auc": 0.9344,
+        "r3": 0.2551,
+        "mrr": 0.2066
+      },
+      "k2": {
+        "next_cos": 0.8012,
+        "bug_auc": 0.9586,
+        "r3": 0.1084,
+        "mrr": 0.1263
+      }
+    },
+    "v2_baseline_saas_h3": {
+      "n_seqs": 72,
+      "k1": {
+        "next_cos": 0.9539,
+        "bug_auc": null,
+        "r3": 0.9444,
+        "mrr": 0.9583
+      },
+      "k2": {
+        "next_cos": 0.9091,
+        "bug_auc": null,
+        "r3": 0.8333,
+        "mrr": 0.875
+      },
+      "k3": {
+        "next_cos": 0.883,
+        "bug_auc": 1.0,
+        "r3": 0.7361,
+        "mrr": 0.6398
+      }
+    },
+    "v25_rollout_saas_h3": {
+      "n_seqs": 72,
+      "k1": {
+        "next_cos": 0.9551,
+        "bug_auc": null,
+        "r3": 1.0,
+        "mrr": 0.963
+      },
+      "k2": {
+        "next_cos": 0.9508,
+        "bug_auc": null,
+        "r3": 1.0,
+        "mrr": 0.9352
+      },
+      "k3": {
+        "next_cos": 0.9304,
+        "bug_auc": 0.9979,
+        "r3": 0.9167,
+        "mrr": 0.8698
+      }
+    }
+  },
+  "test2_mpc_vs_greedy": {
+    "v2_baseline": {
+      "n_multistep_tasks": 109,
+      "mpc_2step_top1": "109/109 (100.0%)",
+      "greedy_1step_top1": "93/109 (85.3%)",
+      "mpc_wins": 109,
+      "greedy_wins": 93,
+      "repair_combo_top1": "88/88 (100.0%)",
+      "avg_plan_ms": 8.8,
+      "sample_plans": [
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_blank",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0206,
+          "greedy_path": [
+            "fix_blank",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_clip",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0161,
+          "greedy_path": [
+            "fix_clip",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_overlap",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": -0.0003,
+          "greedy_path": [
+            "fix_overlap",
+            "bug_blank"
+          ],
+          "greedy_end_clean": false
+        },
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_strip_css",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0224,
+          "greedy_path": [
+            "fix_strip_css",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 4,
+          "mpc_path": [
+            "clean_header",
+            "clean_accent"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": -0.002,
+          "greedy_path": [
+            "clean_header",
+            "clean_accent"
+          ],
+          "greedy_end_clean": true
+        }
+      ],
+      "beam_search_api_demo": {
+        "app_id": 40,
+        "n_candidates": 14,
+        "beam_ms": 49.38,
+        "top3_plans": [
+          {
+            "actions": [
+              "clean_header",
+              "clean_accent"
+            ],
+            "action_indices": [
+              1,
+              2
+            ],
+            "total_cost": 0.0086,
+            "final_energy": -0.004,
+            "step_energies": [
+              0.0122,
+              -0.004
+            ],
+            "step_peaks": [
+              17.2156,
+              7.4814
+            ],
+            "step_goal_cos": [
+              0.3056,
+              0.2977
+            ],
+            "step_defect_cos": [
+              0.3178,
+              0.2937
+            ]
+          },
+          {
+            "actions": [
+              "clean_header",
+              "clean_restyle"
+            ],
+            "action_indices": [
+              1,
+              0
+            ],
+            "total_cost": 0.0115,
+            "final_energy": -0.0008,
+            "step_energies": [
+              0.0122,
+              -0.0008
+            ],
+            "step_peaks": [
+              17.2156,
+              8.7725
+            ],
+            "step_goal_cos": [
+              0.3056,
+              0.2994
+            ],
+            "step_defect_cos": [
+              0.3178,
+              0.2987
+            ]
+          },
+          {
+            "actions": [
+              "clean_accent",
+              "clean_header"
+            ],
+            "action_indices": [
+              2,
+              1
+            ],
+            "total_cost": 0.0137,
+            "final_energy": -0.0022,
+            "step_energies": [
+              0.0157,
+              -0.0022
+            ],
+            "step_peaks": [
+              9.8491,
+              15.9796
+            ],
+            "step_goal_cos": [
+              0.2926,
+              0.2977
+            ],
+            "step_defect_cos": [
+              0.3083,
+              0.2955
+            ]
+          }
+        ]
+      }
+    },
+    "v25_rollout": {
+      "n_multistep_tasks": 109,
+      "mpc_2step_top1": "109/109 (100.0%)",
+      "greedy_1step_top1": "95/109 (87.2%)",
+      "mpc_wins": 109,
+      "greedy_wins": 95,
+      "repair_combo_top1": "88/88 (100.0%)",
+      "avg_plan_ms": 9.32,
+      "sample_plans": [
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_blank",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0321,
+          "greedy_path": [
+            "fix_blank",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_clip",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0244,
+          "greedy_path": [
+            "fix_clip",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_overlap",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0141,
+          "greedy_path": [
+            "fix_overlap",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 5,
+          "mpc_path": [
+            "fix_strip_css",
+            "clean_header"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.0232,
+          "greedy_path": [
+            "fix_strip_css",
+            "clean_restyle"
+          ],
+          "greedy_end_clean": true
+        },
+        {
+          "app_id": 40,
+          "n_paths": 4,
+          "mpc_path": [
+            "clean_header",
+            "clean_accent"
+          ],
+          "mpc_end_clean": true,
+          "mpc_cost": 0.014,
+          "greedy_path": [
+            "clean_header",
+            "clean_accent"
+          ],
+          "greedy_end_clean": true
+        }
+      ],
+      "beam_search_api_demo": {
+        "app_id": 40,
+        "n_candidates": 14,
+        "beam_ms": 32.77,
+        "top3_plans": [
+          {
+            "actions": [
+              "clean_header",
+              "clean_accent"
+            ],
+            "action_indices": [
+              1,
+              2
+            ],
+            "total_cost": 0.0242,
+            "final_energy": 0.0071,
+            "step_energies": [
+              0.0178,
+              0.0071
+            ],
+            "step_peaks": [
+              21.4407,
+              8.4513
+            ],
+            "step_goal_cos": [
+              0.2971,
+              0.2949
+            ],
+            "step_defect_cos": [
+              0.315,
+              0.302
+            ]
+          },
+          {
+            "actions": [
+              "clean_accent",
+              "clean_header"
+            ],
+            "action_indices": [
+              2,
+              1
+            ],
+            "total_cost": 0.0254,
+            "final_energy": 0.0084,
+            "step_energies": [
+              0.0178,
+              0.0084
+            ],
+            "step_peaks": [
+              10.6616,
+              19.5301
+            ],
+            "step_goal_cos": [
+              0.2855,
+              0.2956
+            ],
+            "step_defect_cos": [
+              0.3033,
+              0.304
+            ]
+          },
+          {
+            "actions": [
+              "clean_header",
+              "clean_restyle"
+            ],
+            "action_indices": [
+              1,
+              0
+            ],
+            "total_cost": 0.0275,
+            "final_energy": 0.0107,
+            "step_energies": [
+              0.0178,
+              0.0107
+            ],
+            "step_peaks": [
+              21.4407,
+              10.8258
+            ],
+            "step_goal_cos": [
+              0.2971,
+              0.2906
+            ],
+            "step_defect_cos": [
+              0.315,
+              0.3013
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "test3_single_step_regression": {
+    "gh168_bug_auc": 0.9542,
+    "gh168_mpc": "11/11 (100.0%)",
+    "gpu_console_picked": "C1_clean_polish",
+    "gpu_console_correct": true,
+    "gpu_console_ms": 320.4,
+    "gpu_console_scores": {
+      "C1_clean_polish": -0.0565,
+      "C2_bug_blank_screen": 0.0263,
+      "C3_bug_css_clip": 0.0305,
+      "C4_bug_strip_css": -0.0279,
+      "C5_bug_overlap_chaos": 0.0461
+    }
+  },
+  "card_png": "E:\\Desktop\\software\\jepa-agent\\docs\\three_arm_ablation\\v2_vs_v25_rollout_mpc_card.png"
+}

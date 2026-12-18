@@ -112,6 +112,14 @@
 
    ![V1 vs V2 复仇对决与 7x7 空间热力图](docs/three_arm_ablation/v1_vs_v2_revenge_card.png)
 
+3. **Spatial-Hunk True-JEPA V2.5（补齐多步闭环推演 Rollout + 潜空间 Beam-Search MPC 动作规划）**：
+   - 将单步架构解耦为 `encode_context(p0)` + `forward_step_latent(z_cur, s_cur, ...)`，新增闭环 `rollout_latent(...)`（绝不偷看中间真实截图）与 `SpatialLatentMPCPlanner.plan_beam(...)`，并在守护服务新增 **`POST /plan-visual`**（权重 [spatial_true_jepa_v25.pt](data/spatial_true_jepa_v25.pt)，`r_eff=10.05`，峰值显存 `1,458 MiB`）。
+   - **闭环多步预测**：未见 GitHub `H=2 · k=2` Bug AUC 由 **`0.8541` 跃升至 `0.9586`（`+0.1045`）**；未见 SaaS `H=3 · k=3` 余弦由 `0.8830` 升至 **`0.9304`**、R@3 由 `73.61%` 升至 **`91.67%`**。
+   - **Beam-Search MPC 规划**：`109` 场未见 `H=2` 多步规划 **`109/109 (100.0%)`**（vs 1 步贪心 `95/109 = 87.2%`），`[修复→美化]` 组合 **`88/88 (100.0%)`**，平均 **`9.32 ms/场`**；单步 GitHub 168 OOD 维持 **`0.9542` AUC / `11/11`**，29 KB 控制台命中 **`C1_clean_polish`**。
+   - **诚实边界发现**：在 `/plan-visual` 烟测中，若对 29 KB 全新 SPA 强行拼接从未组合过的任意 2 步补丁且 `lambda_peak=0.0`，第 1 步仍偏好 `C1_polish_card`，但第 2 步 `C4_bug_strip_css` 的能量仍略低于 `C1_polish_top`（需补充更多长 SPA 多步组合语料或启用 `lambda_peak > 0`）。
+
+   ![V2.5 多步闭环推演与 MPC 规划实测](docs/three_arm_ablation/v2_vs_v25_rollout_mpc_card.png)
+
 ---
 
 ## 三、核心代码、报告与复现方式
@@ -131,7 +139,7 @@
 ### 运行单元测试与本地服务
 
 ```powershell
-# 1. Python 世界模型全量单元测试（当前 77 项全部通过）
+# 1. Python 世界模型全量单元测试（当前 78 项全部通过）
 $env:PYTHONPATH = ".\packages\world-model\src"
 .\.venv-torch\Scripts\python.exe -m unittest discover -s packages\world-model\tests -v
 
@@ -142,4 +150,4 @@ node --test packages\dsh-jepa-plugin\tests\plugin.test.ts
 .\.venv-torch\Scripts\python.exe scripts\rtx4060_jepa_guard_server.py
 ```
 
-> **说明**：仓库已包含全部 **16 份自研训练好的 JEPA 模型权重**（`data/*.pt` 与 `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。
+> **说明**：仓库已包含全部 **17 份自研训练好的 JEPA 模型权重**（`data/*.pt` 与 `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。

@@ -357,16 +357,20 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         act_summary = 0.5 * t_tok.squeeze(1) + 0.5 * h_mean  # (B, D)
         return act_tokens, kpm, act_summary
 
-    def forward_imagine(
+    def encode_context(self, p0: torch.Tensor) -> torch.Tensor:
+        """Encode raw CLIP spatial patch grid `(B, 50, 768)` into latent tokens `(B, 50, D)`."""
+        return self.context_patch_enc(p0)
+
+    def forward_step_latent(
         self,
-        p0: torch.Tensor,         # (B, 50, 768)
-        s0_global: torch.Tensor,  # (B, 512)
-        hunks: torch.Tensor,      # (B, M, 768)
-        hunk_mask: torch.Tensor,  # (B, M) bool
-        topo: torch.Tensor,       # (B, 24)
+        z_cur: torch.Tensor,         # (B, 50, D)
+        s_cur_global: torch.Tensor,  # (B, 512)
+        hunks: torch.Tensor,         # (B, M, 768)
+        hunk_mask: torch.Tensor,     # (B, M) bool
+        topo: torch.Tensor,          # (B, 24)
     ) -> dict[str, torch.Tensor]:
-        z_ctx = self.context_patch_enc(p0)  # (B, 50, D)
-        h = z_ctx + self.spatial_pos_emb
+        """Single closed-loop latent dynamics step `z_cur -> z_hat_next` (never touches raw target pixels)."""
+        h = z_cur + self.spatial_pos_emb
         act_tokens, kpm, act_summary = self._encode_actions(hunks, hunk_mask, topo)
 
         for blk in self.blocks:
@@ -375,20 +379,141 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         raw_delta = self.delta_head(h)  # (B, 50, D)
         gate = self.action_gate(act_summary).unsqueeze(1)  # (B, 1, D)
         delta = raw_delta * (0.25 + 1.5 * gate)
-        z_hat_next = z_ctx + delta
+        z_hat_next = z_cur + delta
 
         patch_mean_delta = delta[:, 1:, :].mean(dim=1)  # (B, D)
         g_in = torch.cat([delta[:, 0, :], patch_mean_delta, z_hat_next[:, 0, :], act_summary], dim=-1)
-        s_hat_global = F.normalize(s0_global + self.global_delta_head(g_in), dim=-1)
+        s_hat_global = F.normalize(s_cur_global + self.global_delta_head(g_in), dim=-1)
 
-        patch_delta_7x7 = delta[:, 1:, :].norm(dim=-1).reshape(p0.shape[0], 7, 7)
+        patch_delta_7x7 = delta[:, 1:, :].norm(dim=-1).reshape(z_cur.shape[0], 7, 7)
         delta_norm = delta.norm(dim=-1).mean(dim=-1)
         return {
-            "z_ctx": z_ctx,
             "z_hat_next": z_hat_next,
             "s_hat_global": s_hat_global,
             "patch_delta_7x7": patch_delta_7x7,
             "delta_norm": delta_norm,
+        }
+
+    def forward_imagine(
+        self,
+        p0: torch.Tensor,         # (B, 50, 768)
+        s0_global: torch.Tensor,  # (B, 512)
+        hunks: torch.Tensor,      # (B, M, 768)
+        hunk_mask: torch.Tensor,  # (B, M) bool
+        topo: torch.Tensor,       # (B, 24)
+    ) -> dict[str, torch.Tensor]:
+        z_ctx = self.encode_context(p0)  # (B, 50, D)
+        step = self.forward_step_latent(z_ctx, s0_global, hunks, hunk_mask, topo)
+        step["z_ctx"] = z_ctx
+        return step
+
+    def rollout_latent(
+        self,
+        p0: torch.Tensor,             # (B, 50, 768)
+        s0_global: torch.Tensor,      # (B, 512)
+        hunks_seq: torch.Tensor,      # (B, H, M, 768)
+        hunk_mask_seq: torch.Tensor,  # (B, H, M) bool
+        topo_seq: torch.Tensor,       # (B, H, TOPO_DIM)
+    ) -> dict[str, torch.Tensor]:
+        """Pure closed-loop multi-step latent rollout: z_0 -> z_hat_1 -> ... -> z_hat_H (no intermediate peeking)."""
+        H = int(hunks_seq.shape[1])
+        z_0 = self.encode_context(p0)
+        z_cur = z_0
+        s_cur = s0_global
+        z_preds: list[torch.Tensor] = []
+        s_preds: list[torch.Tensor] = []
+        deltas_7x7: list[torch.Tensor] = []
+        delta_norms: list[torch.Tensor] = []
+        for k in range(H):
+            step = self.forward_step_latent(
+                z_cur,
+                s_cur,
+                hunks_seq[:, k],
+                hunk_mask_seq[:, k],
+                topo_seq[:, k],
+            )
+            z_next = step["z_hat_next"]
+            s_next = step["s_hat_global"]
+            z_preds.append(z_next)
+            s_preds.append(s_next)
+            deltas_7x7.append(step["patch_delta_7x7"])
+            delta_norms.append(step["delta_norm"])
+            z_cur = z_next
+            s_cur = s_next
+        return {
+            "z_0": z_0,
+            "z_preds": torch.stack(z_preds, dim=1),            # (B, H, 50, D)
+            "s_preds": torch.stack(s_preds, dim=1),            # (B, H, 512)
+            "patch_deltas_7x7": torch.stack(deltas_7x7, dim=1),  # (B, H, 7, 7)
+            "delta_norms": torch.stack(delta_norms, dim=1),    # (B, H)
+        }
+
+    def compute_rollout_loss(
+        self,
+        p0: torch.Tensor,                 # (B, 50, 768)
+        s0_global: torch.Tensor,          # (B, 512)
+        hunks_seq: torch.Tensor,          # (B, H, M, 768)
+        hunk_mask_seq: torch.Tensor,      # (B, H, M) bool
+        topo_seq: torch.Tensor,           # (B, H, TOPO_DIM)
+        p_tgts: torch.Tensor,             # (B, H, 50, 768)
+        s_tgts_global: torch.Tensor,      # (B, H, 512)
+        step_mask: torch.Tensor | None = None,  # (B, H) float/bool
+        horizon_weights: tuple[float, ...] = (1.0, 0.7, 0.5),
+    ) -> dict[str, Any]:
+        """100% pure self-supervised closed-loop multi-step JEPA loss (ZERO supervised risk/bug labels)."""
+        B, H = int(p_tgts.shape[0]), int(p_tgts.shape[1])
+        out = self.rollout_latent(p0, s0_global, hunks_seq, hunk_mask_seq, topo_seq)
+        with torch.no_grad():
+            z_tgts = self.target_patch_enc(p_tgts.reshape(B * H, p_tgts.shape[2], p_tgts.shape[3])).reshape(
+                B, H, p_tgts.shape[2], -1
+            )
+
+        if step_mask is None:
+            mask_f = torch.ones((B, H), device=p0.device, dtype=torch.float32)
+        else:
+            mask_f = step_mask.float()
+
+        w_list = [horizon_weights[k] if k < len(horizon_weights) else horizon_weights[-1] for k in range(H)]
+        hw = torch.tensor(w_list, device=p0.device, dtype=torch.float32).unsqueeze(0)  # (1, H)
+        weights = mask_f * hw
+        w_denom = weights.sum().clamp(min=1e-6)
+
+        z_hat_n = F.normalize(out["z_preds"].float(), dim=-1)
+        z_tgt_n = F.normalize(z_tgts.float(), dim=-1)
+        per_step_l1 = F.smooth_l1_loss(z_hat_n, z_tgt_n, reduction="none").mean(dim=(-1, -2))  # (B, H)
+        per_step_cos = 1.0 - (z_hat_n * z_tgt_n).sum(dim=-1).mean(dim=-1)                      # (B, H)
+        patch_jepa_loss = ((per_step_l1 + 0.5 * per_step_cos) * weights).sum() / w_denom
+
+        s_hat_g = out["s_preds"].float()
+        s_tgt_g = F.normalize(s_tgts_global.float(), dim=-1)
+        per_step_gcos = 1.0 - (s_hat_g * s_tgt_g).sum(dim=-1)                                  # (B, H)
+        per_step_gl1 = F.smooth_l1_loss(s_hat_g, s_tgt_g, reduction="none").mean(dim=-1)       # (B, H)
+        global_align_loss = ((per_step_gcos + 0.5 * per_step_gl1) * weights).sum() / w_denom
+
+        # FP32 SIGReg anti-collapse on z_0 and valid predicted rollout step tokens
+        d_mod = out["z_0"].shape[-1]
+        z_ctx_flat = out["z_0"].reshape(-1, d_mod).float()
+        valid_steps = mask_f > 0.5
+        if valid_steps.any():
+            z_pred_flat = out["z_preds"][valid_steps].reshape(-1, d_mod).float()
+        else:
+            z_pred_flat = out["z_preds"][:, 0].reshape(-1, d_mod).float()
+        sig_ctx, sig_stats_ctx = sigreg_loss_torch(z_ctx_flat)
+        sig_hat, sig_stats_hat = sigreg_loss_torch(z_pred_flat)
+        sigreg_loss = 0.5 * (sig_ctx + sig_hat)
+
+        total_loss = (
+            patch_jepa_loss
+            + self.cfg.global_align_weight * global_align_loss
+            + self.cfg.sigreg_weight * sigreg_loss
+        )
+        r_eff = float(sig_stats_ctx.get("eff_rank", 0.0) + sig_stats_hat.get("eff_rank", 0.0)) * 0.5
+        return {
+            "loss": total_loss,
+            "patch_jepa_loss": float(patch_jepa_loss.detach().item()),
+            "global_align_loss": float(global_align_loss.detach().item()),
+            "sigreg_loss": float(sigreg_loss.detach().item()),
+            "r_eff": r_eff,
         }
 
     def compute_self_supervised_loss(
@@ -479,3 +604,152 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         model = cls(cfg)
         model.load_state_dict(ckpt["state_dict"], strict=True)
         return model, ckpt.get("extra", {})
+
+
+class SpatialLatentMPCPlanner:
+    """Zero-Browser Multi-Step Beam-Search Model Predictive Control (MPC) in Spatial JEPA Latent Space.
+
+    Plans action sequences `(a_1, ..., a_H)` purely via closed-loop latent rollouts
+    `z_0 -> z_hat_1 -> ... -> z_hat_H` (zero intermediate ground-truth peeking, zero browser renders).
+    """
+
+    def __init__(self, model: SpatialHunkTrueJEPAV2, device: torch.device | None = None) -> None:
+        self.model = model
+        self.device = device or next(model.parameters()).device
+
+    @torch.no_grad()
+    def plan_beam(
+        self,
+        p0: np.ndarray | torch.Tensor,          # (50, 768) or (1, 50, 768)
+        s0_global: np.ndarray | torch.Tensor,   # (512,) or (1, 512)
+        candidate_actions: list[dict[str, Any]],
+        goal_vec: np.ndarray,                   # (512,)
+        defect_vec: np.ndarray,                 # (512,)
+        *,
+        horizon: int = 2,
+        beam_width: int = 4,
+        gamma: float = 0.9,
+        lambda_peak: float = 0.0,
+        allow_repeat: bool = False,
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Run batched Beam-Search MPC returning Top-K minimum-cost action sequences."""
+        if not candidate_actions or horizon <= 0:
+            return []
+
+        dev = self.device
+        p0_t = torch.as_tensor(p0, dtype=torch.float32, device=dev)
+        if p0_t.ndim == 2:
+            p0_t = p0_t.unsqueeze(0)
+        s0_t = torch.as_tensor(s0_global, dtype=torch.float32, device=dev)
+        if s0_t.ndim == 1:
+            s0_t = s0_t.unsqueeze(0)
+        s0_t = F.normalize(s0_t, dim=-1)
+
+        gv = np.asarray(goal_vec, dtype=np.float32)
+        gv = gv / max(1e-8, float(np.linalg.norm(gv)))
+        dv = np.asarray(defect_vec, dtype=np.float32)
+        dv = dv / max(1e-8, float(np.linalg.norm(dv)))
+
+        act_names = [str(a.get("name") or f"act_{i}") for i, a in enumerate(candidate_actions)]
+        act_hunks = torch.as_tensor(
+            np.stack([np.asarray(a["hunks"], dtype=np.float32) for a in candidate_actions], axis=0),
+            dtype=torch.float32,
+            device=dev,
+        )  # (A, M, 768)
+        act_masks = torch.as_tensor(
+            np.stack([np.asarray(a["hunk_mask"], dtype=bool) for a in candidate_actions], axis=0),
+            dtype=torch.bool,
+            device=dev,
+        )  # (A, M)
+        act_topos = torch.as_tensor(
+            np.stack([np.asarray(a["topo"], dtype=np.float32) for a in candidate_actions], axis=0),
+            dtype=torch.float32,
+            device=dev,
+        )  # (A, TOPO_DIM)
+        n_act = len(candidate_actions)
+
+        z0 = self.model.encode_context(p0_t)  # (1, 50, D)
+
+        # Each beam entry: (cum_cost, z_cur (1,50,D), s_cur (1,512), idx_seq, energies, peaks, g_cos, d_cos)
+        beams: list[tuple[float, torch.Tensor, torch.Tensor, list[int], list[float], list[float], list[float], list[float]]] = [
+            (0.0, z0, s0_t, [], [], [], [], [])
+        ]
+
+        for step_k in range(horizon):
+            exp_z_list: list[torch.Tensor] = []
+            exp_s_list: list[torch.Tensor] = []
+            exp_act_idx: list[int] = []
+            exp_parent: list[int] = []
+
+            for b_i, (_, z_c, s_c, seq, _, _, _, _) in enumerate(beams):
+                for a_i in range(n_act):
+                    if not allow_repeat and a_i in seq:
+                        continue
+                    exp_z_list.append(z_c)
+                    exp_s_list.append(s_c)
+                    exp_act_idx.append(a_i)
+                    exp_parent.append(b_i)
+
+            if not exp_act_idx:
+                break
+
+            bz = torch.cat(exp_z_list, dim=0)
+            bs = torch.cat(exp_s_list, dim=0)
+            a_ids = torch.tensor(exp_act_idx, dtype=torch.long, device=dev)
+            step_out = self.model.forward_step_latent(
+                bz,
+                bs,
+                act_hunks[a_ids],
+                act_masks[a_ids],
+                act_topos[a_ids],
+            )
+            z_next_all = step_out["z_hat_next"]
+            s_next_all = step_out["s_hat_global"]
+            s_next_np = s_next_all.cpu().numpy()
+            peaks_np = step_out["patch_delta_7x7"].flatten(1).max(dim=1).values.cpu().numpy()
+
+            g_sims = s_next_np @ gv
+            d_sims = s_next_np @ dv
+            energies = d_sims - g_sims
+            discount = float(gamma ** step_k)
+
+            new_beams = []
+            for e_i in range(len(exp_act_idx)):
+                p_i = exp_parent[e_i]
+                a_i = exp_act_idx[e_i]
+                prev_cost, _, _, seq, e_hist, pk_hist, g_hist, d_hist = beams[p_i]
+                en = float(energies[e_i])
+                pk = float(peaks_np[e_i])
+                step_cost = discount * (en + float(lambda_peak) * pk)
+                new_beams.append(
+                    (
+                        prev_cost + step_cost,
+                        z_next_all[e_i : e_i + 1],
+                        s_next_all[e_i : e_i + 1],
+                        seq + [a_i],
+                        e_hist + [round(en, 4)],
+                        pk_hist + [round(pk, 4)],
+                        g_hist + [round(float(g_sims[e_i]), 4)],
+                        d_hist + [round(float(d_sims[e_i]), 4)],
+                    )
+                )
+
+            new_beams.sort(key=lambda item: item[0])
+            beams = new_beams[: max(1, int(beam_width))]
+
+        plans: list[dict[str, Any]] = []
+        for cost, _, _, seq, e_hist, pk_hist, g_hist, d_hist in beams[: max(1, int(top_k))]:
+            plans.append(
+                {
+                    "actions": [act_names[i] for i in seq],
+                    "action_indices": seq,
+                    "total_cost": round(float(cost), 4),
+                    "final_energy": e_hist[-1] if e_hist else 0.0,
+                    "step_energies": e_hist,
+                    "step_peaks": pk_hist,
+                    "step_goal_cos": g_hist,
+                    "step_defect_cos": d_hist,
+                }
+            )
+        return plans
