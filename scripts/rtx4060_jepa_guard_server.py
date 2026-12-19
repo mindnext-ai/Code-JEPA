@@ -137,6 +137,8 @@ class RTX4060GuardBundle:
         self._true_visual_jepa_ckpt = REPO_ROOT / "data" / "true_code_to_visual_jepa.pt"
         self._spatial_true_jepa_v2_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v2.pt"
         self._spatial_true_jepa_v25_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v25.pt"
+        self._spatial_true_jepa_v26_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v26b.pt"
+        self._spatial_model_version = "v1_global"
         self.visual_guard: Any = None
         self.true_visual_jepa: Any = None
         self.spatial_true_jepa_v2: Any = None
@@ -190,15 +192,25 @@ class RTX4060GuardBundle:
             self.true_visual_jepa = tm.to(self.device).eval()
         return self.true_visual_jepa
 
+    def _select_spatial_ckpt(self) -> tuple[Path | None, str]:
+        if self._spatial_true_jepa_v26_ckpt.exists():
+            return self._spatial_true_jepa_v26_ckpt, "v2.6b_topk_pushforward"
+        if self._spatial_true_jepa_v25_ckpt.exists():
+            return self._spatial_true_jepa_v25_ckpt, "v2.5_rollout_mpc"
+        if self._spatial_true_jepa_v2_ckpt.exists():
+            return self._spatial_true_jepa_v2_ckpt, "v2_spatial_hunk"
+        return None, "v1_global"
+
     def _ensure_spatial_true_jepa_v2(self) -> Any:
         if self.spatial_true_jepa_v2 is None:
             from jepa_world_model.spatial_true_jepa import SpatialHunkTrueJEPAV2
 
-            ckpt = self._spatial_true_jepa_v25_ckpt if self._spatial_true_jepa_v25_ckpt.exists() else self._spatial_true_jepa_v2_ckpt
-            if not ckpt.exists():
-                raise FileNotFoundError(f"Spatial-Hunk True-JEPA checkpoint missing: {ckpt}")
+            ckpt, ver = self._select_spatial_ckpt()
+            if ckpt is None:
+                raise FileNotFoundError("Spatial-Hunk True-JEPA checkpoint missing (checked v26b, v25, v2)")
             tm, _ = SpatialHunkTrueJEPAV2.load_checkpoint(ckpt, map_location=self.device)
             self.spatial_true_jepa_v2 = tm.to(self.device).eval()
+            self._spatial_model_version = ver
         return self.spatial_true_jepa_v2
 
     @torch.no_grad()
@@ -281,7 +293,7 @@ class RTX4060GuardBundle:
                 top_k=max(1, int(top_k)),
             )
             self.imaginations += len(plans)
-        ver = "v2.5_rollout_mpc" if self._spatial_true_jepa_v25_ckpt.exists() else "v2_spatial_hunk"
+        _, ver = self._select_spatial_ckpt()
         return {
             "mode": "zero_browser_spatial_latent_mpc",
             "model_version": ver,
@@ -321,7 +333,8 @@ class RTX4060GuardBundle:
             pos_v = vg.encode_texts([goal_prompt])[0]
             neg_v = vg.encode_texts([defect_prompt])[0]
 
-            if self._spatial_true_jepa_v25_ckpt.exists() or self._spatial_true_jepa_v2_ckpt.exists():
+            ckpt_sp, ver = self._select_spatial_ckpt()
+            if ckpt_sp is not None:
                 from jepa_world_model.spatial_true_jepa import (
                     encode_clip_spatial_and_global,
                     extract_zero_truncation_diff_topology,
@@ -329,7 +342,6 @@ class RTX4060GuardBundle:
                 )
 
                 v2 = self._ensure_spatial_true_jepa_v2()
-                ver = "v2.5_rollout_mpc" if self._spatial_true_jepa_v25_ckpt.exists() else "v2_spatial_hunk"
                 with Image.open(current_image_path) as im:
                     p0, s0 = encode_clip_spatial_and_global(
                         vg.clip,
@@ -547,7 +559,7 @@ def create_rtx4060_server(
                             "omni_v4_5head_enabled": bool(guard.patch_guard and guard.patch_guard.omni_v4_model is not None),
                             "visual_ui_loaded": guard.visual_guard is not None,
                             "spatial_true_jepa_v2_loaded": guard.spatial_true_jepa_v2 is not None,
-                            "spatial_model_version": "v2.5_rollout_mpc" if guard._spatial_true_jepa_v25_ckpt.exists() else ("v2_spatial_hunk" if guard._spatial_true_jepa_v2_ckpt.exists() else "v1_global"),
+                            "spatial_model_version": guard._select_spatial_ckpt()[1],
                             "terminal_guard_ready": guard.p2_model is not None,
                             "patch_scores": guard.patch_scores,
                             "visual_scores": guard.visual_scores,

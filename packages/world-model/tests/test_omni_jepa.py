@@ -239,6 +239,64 @@ class TestOmniJEPA(unittest.TestCase):
             self.assertIn("--- /dev/null", diff_new)
             self.assertIn("+<html>new</html>", diff_new)
 
+    def test_phase2_v26_topk_step_emb_pushforward_warm_start(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from jepa_world_model.spatial_true_jepa import (
+            SpatialHunkJEPAConfig,
+            SpatialHunkTrueJEPAV2,
+            SpatialLatentMPCPlanner,
+            TOPO_DIM,
+        )
+
+        v2_cfg = SpatialHunkJEPAConfig(
+            patch_dim=32, global_dim=16, n_patches=50, hunk_dim=24,
+            max_hunks=4, d_model=32, n_heads=4, n_layers=2,
+        )
+        m_v2 = SpatialHunkTrueJEPAV2(v2_cfg)
+        v26_cfg = SpatialHunkJEPAConfig(
+            patch_dim=32, global_dim=16, n_patches=50, hunk_dim=24,
+            max_hunks=4, d_model=32, n_heads=4, n_layers=2,
+            use_topk_max_pool=True, topk_patches=8,
+            use_step_emb=True, max_rollout_steps=4,
+            centered_patch_sigreg=True, delta_sigreg_weight=0.08,
+            hard_patch_weight=0.08, pushforward_prob=0.5,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            ck = Path(td) / "v2.pt"
+            m_v2.save_checkpoint(ck)
+            m_v26 = SpatialHunkTrueJEPAV2.warm_start_v26_from_v2(ck, v26_cfg)
+
+        p0 = torch.randn(4, 50, 32)
+        s0 = torch.randn(4, 16)
+        hk = torch.randn(4, 2, 4, 24)
+        hm = torch.ones(4, 2, 4, dtype=torch.bool)
+        tp = torch.randn(4, 2, TOPO_DIM)
+        pt = torch.randn(4, 2, 50, 32)
+        st = torch.randn(4, 2, 16)
+
+        m_v26.train()
+        rl = m_v26.compute_rollout_loss(p0, s0, hk, hm, tp, pt, st, horizon_weights=(0.0, 1.0))
+        self.assertTrue(bool(torch.isfinite(rl["loss"])))
+        self.assertGreater(rl["hard_patch_loss"], 0.0)
+        self.assertGreater(rl["delta_sigreg_loss"], 0.0)
+
+        m_v26.eval()
+        # Epoch-0 warm-start check: z_hat_next is bit-exact with V2 (step_emb=0); global LayerNorm spans 6D vs 4D
+        im_v2 = m_v2.eval().imagine_next(p0, s0, hk[:, 0], hm[:, 0], tp[:, 0])
+        im_v26 = m_v26.imagine_next(p0, s0, hk[:, 0], hm[:, 0], tp[:, 0])
+        self.assertTrue(torch.allclose(im_v2["z_hat_next"], im_v26["z_hat_next"], atol=1e-5))
+        g_cos = torch.nn.functional.cosine_similarity(im_v2["s_hat_global"], im_v26["s_hat_global"], dim=-1).mean().item()
+        self.assertGreater(g_cos, 0.90)
+
+        planner = SpatialLatentMPCPlanner(m_v26)
+        cands = [
+            {"name": f"c_{i}", "hunks": np.random.randn(4, 24).astype(np.float32), "hunk_mask": np.ones(4, dtype=bool), "topo": np.random.randn(TOPO_DIM).astype(np.float32)}
+            for i in range(3)
+        ]
+        plans = planner.plan_beam(p0[0], s0[0], cands, np.random.randn(16).astype(np.float32), np.random.randn(16).astype(np.float32), horizon=2, beam_width=3, top_k=2)
+        self.assertEqual(len(plans), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

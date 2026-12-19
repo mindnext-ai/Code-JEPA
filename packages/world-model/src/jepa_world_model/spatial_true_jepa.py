@@ -304,6 +304,15 @@ class SpatialHunkJEPAConfig:
     ema_tau_end: float = 0.998
     sigreg_weight: float = 0.25
     global_align_weight: float = 0.60
+    # V2.6 opt-in upgrades (all default False/0.0 for 100% backward compatibility with V2/V2.5 checkpoints)
+    use_topk_max_pool: bool = False
+    topk_patches: int = 8
+    use_step_emb: bool = False
+    max_rollout_steps: int = 4
+    centered_patch_sigreg: bool = False
+    delta_sigreg_weight: float = 0.0
+    hard_patch_weight: float = 0.0
+    pushforward_prob: float = 0.0
 
 
 class _SpatialCrossAttnBlock(nn.Module):
@@ -388,12 +397,18 @@ class SpatialHunkTrueJEPAV2(nn.Module):
             nn.Linear(D, D),
             nn.Sigmoid(),
         )
+        g_in_mult = 6 if cfg.use_topk_max_pool else 4
         self.global_delta_head = nn.Sequential(
-            nn.LayerNorm(D * 4),
-            nn.Linear(D * 4, D),
+            nn.LayerNorm(D * g_in_mult),
+            nn.Linear(D * g_in_mult, D),
             nn.GELU(),
             nn.Linear(D, cfg.global_dim),
         )
+        if cfg.use_step_emb:
+            self.step_emb = nn.Embedding(max(1, int(cfg.max_rollout_steps)), D)
+            nn.init.zeros_(self.step_emb.weight)
+        else:
+            self.step_emb = None
 
     @torch.no_grad()
     def update_ema(self, progress: float) -> float:
@@ -436,10 +451,16 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         hunks: torch.Tensor,         # (B, M, 768)
         hunk_mask: torch.Tensor,     # (B, M) bool
         topo: torch.Tensor,          # (B, 24)
+        step_idx: int = 0,
     ) -> dict[str, torch.Tensor]:
         """Single closed-loop latent dynamics step `z_cur -> z_hat_next` (never touches raw target pixels)."""
         h = z_cur + self.spatial_pos_emb
         act_tokens, kpm, act_summary = self._encode_actions(hunks, hunk_mask, topo)
+        if self.step_emb is not None:
+            k_clamp = max(0, min(int(step_idx), int(self.cfg.max_rollout_steps) - 1))
+            se = self.step_emb.weight[k_clamp].view(1, 1, -1)
+            h = h + se
+            act_summary = act_summary + se.squeeze(1)
 
         for blk in self.blocks:
             h = blk(h, act_tokens, action_key_padding_mask=kpm)
@@ -449,17 +470,32 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         delta = raw_delta * (0.25 + 1.5 * gate)
         z_hat_next = z_cur + delta
 
-        patch_mean_delta = delta[:, 1:, :].mean(dim=1)  # (B, D)
-        g_in = torch.cat([delta[:, 0, :], patch_mean_delta, z_hat_next[:, 0, :], act_summary], dim=-1)
+        patch_d = delta[:, 1:, :]  # (B, 49, D)
+        patch_mean_delta = patch_d.mean(dim=1)  # (B, D)
+        if self.cfg.use_topk_max_pool:
+            patch_norms = patch_d.norm(dim=-1)  # (B, 49)
+            k_top = max(1, min(int(self.cfg.topk_patches), patch_d.shape[1]))
+            top_idx = torch.topk(patch_norms, k=k_top, dim=1).indices  # (B, k)
+            top_exp = top_idx.unsqueeze(-1).expand(-1, -1, patch_d.shape[-1])
+            patch_topk_delta = torch.gather(patch_d, dim=1, index=top_exp).mean(dim=1)  # (B, D)
+            max_idx = patch_norms.argmax(dim=1, keepdim=True).unsqueeze(-1).expand(-1, 1, patch_d.shape[-1])
+            patch_max_delta = torch.gather(patch_d, dim=1, index=max_idx).squeeze(1)  # (B, D)
+            g_in = torch.cat(
+                [delta[:, 0, :], patch_mean_delta, patch_topk_delta, patch_max_delta, z_hat_next[:, 0, :], act_summary],
+                dim=-1,
+            )
+        else:
+            g_in = torch.cat([delta[:, 0, :], patch_mean_delta, z_hat_next[:, 0, :], act_summary], dim=-1)
         s_hat_global = F.normalize(s_cur_global + self.global_delta_head(g_in), dim=-1)
 
-        patch_delta_7x7 = delta[:, 1:, :].norm(dim=-1).reshape(z_cur.shape[0], 7, 7)
+        patch_delta_7x7 = patch_d.norm(dim=-1).reshape(z_cur.shape[0], 7, 7)
         delta_norm = delta.norm(dim=-1).mean(dim=-1)
         return {
             "z_hat_next": z_hat_next,
             "s_hat_global": s_hat_global,
             "patch_delta_7x7": patch_delta_7x7,
             "delta_norm": delta_norm,
+            "delta_tokens": delta,
         }
 
     def forward_imagine(
@@ -482,6 +518,8 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         hunks_seq: torch.Tensor,      # (B, H, M, 768)
         hunk_mask_seq: torch.Tensor,  # (B, H, M) bool
         topo_seq: torch.Tensor,       # (B, H, TOPO_DIM)
+        *,
+        pushforward_prob: float = 0.0,
     ) -> dict[str, torch.Tensor]:
         """Pure closed-loop multi-step latent rollout: z_0 -> z_hat_1 -> ... -> z_hat_H (no intermediate peeking)."""
         H = int(hunks_seq.shape[1])
@@ -492,13 +530,31 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         s_preds: list[torch.Tensor] = []
         deltas_7x7: list[torch.Tensor] = []
         delta_norms: list[torch.Tensor] = []
+        delta_toks: list[torch.Tensor] = []
+        pf = float(pushforward_prob)
         for k in range(H):
+            # Brandstetter et al. (ICLR 2022) Pushforward Trick: detach prefix state on training rollouts
+            # so multi-step BPTT does not damp single-step delta magnitude.
+            if k > 0 and self.training and pf > 0.0:
+                if pf >= 1.0:
+                    z_in = z_cur.detach()
+                    s_in = s_cur.detach()
+                else:
+                    det_mask = (torch.rand((z_cur.shape[0],), device=z_cur.device) < pf).float()
+                    m3 = det_mask.view(-1, 1, 1)
+                    m2 = det_mask.view(-1, 1)
+                    z_in = m3 * z_cur.detach() + (1.0 - m3) * z_cur
+                    s_in = m2 * s_cur.detach() + (1.0 - m2) * s_cur
+            else:
+                z_in = z_cur
+                s_in = s_cur
             step = self.forward_step_latent(
-                z_cur,
-                s_cur,
+                z_in,
+                s_in,
                 hunks_seq[:, k],
                 hunk_mask_seq[:, k],
                 topo_seq[:, k],
+                step_idx=k,
             )
             z_next = step["z_hat_next"]
             s_next = step["s_hat_global"]
@@ -506,6 +562,7 @@ class SpatialHunkTrueJEPAV2(nn.Module):
             s_preds.append(s_next)
             deltas_7x7.append(step["patch_delta_7x7"])
             delta_norms.append(step["delta_norm"])
+            delta_toks.append(step["delta_tokens"])
             z_cur = z_next
             s_cur = s_next
         return {
@@ -514,6 +571,7 @@ class SpatialHunkTrueJEPAV2(nn.Module):
             "s_preds": torch.stack(s_preds, dim=1),            # (B, H, 512)
             "patch_deltas_7x7": torch.stack(deltas_7x7, dim=1),  # (B, H, 7, 7)
             "delta_norms": torch.stack(delta_norms, dim=1),    # (B, H)
+            "delta_tokens": torch.stack(delta_toks, dim=1),    # (B, H, 50, D)
         }
 
     def compute_rollout_loss(
@@ -530,7 +588,14 @@ class SpatialHunkTrueJEPAV2(nn.Module):
     ) -> dict[str, Any]:
         """100% pure self-supervised closed-loop multi-step JEPA loss (ZERO supervised risk/bug labels)."""
         B, H = int(p_tgts.shape[0]), int(p_tgts.shape[1])
-        out = self.rollout_latent(p0, s0_global, hunks_seq, hunk_mask_seq, topo_seq)
+        out = self.rollout_latent(
+            p0,
+            s0_global,
+            hunks_seq,
+            hunk_mask_seq,
+            topo_seq,
+            pushforward_prob=self.cfg.pushforward_prob,
+        )
         with torch.no_grad():
             z_tgts = self.target_patch_enc(p_tgts.reshape(B * H, p_tgts.shape[2], p_tgts.shape[3])).reshape(
                 B, H, p_tgts.shape[2], -1
@@ -552,35 +617,57 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         per_step_cos = 1.0 - (z_hat_n * z_tgt_n).sum(dim=-1).mean(dim=-1)                      # (B, H)
         patch_jepa_loss = ((per_step_l1 + 0.5 * per_step_cos) * weights).sum() / w_denom
 
+        # Optional V2.6 Hard-Patch Top-k auxiliary loss (prevents localized CSS collapses from washing out)
+        hard_patch_loss = torch.tensor(0.0, device=p0.device, dtype=torch.float32)
+        if self.cfg.hard_patch_weight > 0.0:
+            per_patch_err = 1.0 - (z_hat_n[:, :, 1:, :] * z_tgt_n[:, :, 1:, :]).sum(dim=-1)  # (B, H, 49)
+            k_hard = max(1, min(int(self.cfg.topk_patches), per_patch_err.shape[-1]))
+            topk_err = torch.topk(per_patch_err, k=k_hard, dim=-1).values.mean(dim=-1)  # (B, H)
+            hard_patch_loss = (topk_err * weights).sum() / w_denom
+
         s_hat_g = out["s_preds"].float()
         s_tgt_g = F.normalize(s_tgts_global.float(), dim=-1)
         per_step_gcos = 1.0 - (s_hat_g * s_tgt_g).sum(dim=-1)                                  # (B, H)
         per_step_gl1 = F.smooth_l1_loss(s_hat_g, s_tgt_g, reduction="none").mean(dim=-1)       # (B, H)
         global_align_loss = ((per_step_gcos + 0.5 * per_step_gl1) * weights).sum() / w_denom
 
-        # FP32 SIGReg anti-collapse on z_0 and valid predicted rollout step tokens
+        # FP32 SIGReg anti-collapse: when centered_patch_sigreg=True, regularize BOTH raw tokens
+        # (protects global DC/CLS rank) AND per-image centered patches (breaks theme DC monopoly).
         d_mod = out["z_0"].shape[-1]
-        z_ctx_flat = out["z_0"].reshape(-1, d_mod).float()
+        z0_reg = out["z_0"].float()
         valid_steps = mask_f > 0.5
-        if valid_steps.any():
-            z_pred_flat = out["z_preds"][valid_steps].reshape(-1, d_mod).float()
+        zp_reg = out["z_preds"][valid_steps].float() if valid_steps.any() else out["z_preds"][:, 0].float()
+        sig_ctx_raw, sig_stats_ctx = sigreg_loss_torch(z0_reg.reshape(-1, d_mod))
+        sig_hat_raw, sig_stats_hat = sigreg_loss_torch(zp_reg.reshape(-1, d_mod))
+        if self.cfg.centered_patch_sigreg:
+            z0_p = z0_reg[:, 1:, :] - z0_reg[:, 1:, :].mean(dim=1, keepdim=True)
+            zp_p = zp_reg[:, 1:, :] - zp_reg[:, 1:, :].mean(dim=1, keepdim=True)
+            sig_ctx_c, _ = sigreg_loss_torch(z0_p.reshape(-1, d_mod))
+            sig_hat_c, _ = sigreg_loss_torch(zp_p.reshape(-1, d_mod))
+            sigreg_loss = 0.25 * (sig_ctx_raw + sig_hat_raw + sig_ctx_c + sig_hat_c)
         else:
-            z_pred_flat = out["z_preds"][:, 0].reshape(-1, d_mod).float()
-        sig_ctx, sig_stats_ctx = sigreg_loss_torch(z_ctx_flat)
-        sig_hat, sig_stats_hat = sigreg_loss_torch(z_pred_flat)
-        sigreg_loss = 0.5 * (sig_ctx + sig_hat)
+            sigreg_loss = 0.5 * (sig_ctx_raw + sig_hat_raw)
+
+        delta_sig_loss = torch.tensor(0.0, device=p0.device, dtype=torch.float32)
+        if self.cfg.delta_sigreg_weight > 0.0:
+            dt_reg = out["delta_tokens"][valid_steps].float() if valid_steps.any() else out["delta_tokens"][:, 0].float()
+            delta_sig_loss, _ = sigreg_loss_torch(dt_reg.reshape(-1, d_mod))
 
         total_loss = (
             patch_jepa_loss
+            + self.cfg.hard_patch_weight * hard_patch_loss
             + self.cfg.global_align_weight * global_align_loss
             + self.cfg.sigreg_weight * sigreg_loss
+            + self.cfg.delta_sigreg_weight * delta_sig_loss
         )
         r_eff = float(sig_stats_ctx.get("eff_rank", 0.0) + sig_stats_hat.get("eff_rank", 0.0)) * 0.5
         return {
             "loss": total_loss,
             "patch_jepa_loss": float(patch_jepa_loss.detach().item()),
+            "hard_patch_loss": float(hard_patch_loss.detach().item()),
             "global_align_loss": float(global_align_loss.detach().item()),
             "sigreg_loss": float(sigreg_loss.detach().item()),
+            "delta_sigreg_loss": float(delta_sig_loss.detach().item()),
             "r_eff": r_eff,
         }
 
@@ -606,30 +693,51 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         patch_cos = 1.0 - (z_hat_n * z_tgt_n).sum(dim=-1).mean()
         patch_jepa_loss = patch_l1 + 0.5 * patch_cos
 
+        hard_patch_loss = torch.tensor(0.0, device=p0.device, dtype=torch.float32)
+        if self.cfg.hard_patch_weight > 0.0:
+            per_patch_err = 1.0 - (z_hat_n[:, 1:, :] * z_tgt_n[:, 1:, :]).sum(dim=-1)  # (B, 49)
+            k_hard = max(1, min(int(self.cfg.topk_patches), per_patch_err.shape[-1]))
+            hard_patch_loss = torch.topk(per_patch_err, k=k_hard, dim=-1).values.mean()
+
         s_hat_g = out["s_hat_global"]
         g_cos = 1.0 - F.cosine_similarity(s_hat_g, s_tgt_global, dim=-1).mean()
         g_l1 = F.smooth_l1_loss(s_hat_g, s_tgt_global)
         global_align_loss = g_cos + 0.5 * g_l1
 
-        # Strict FP32 SIGReg anti-collapse on full spatial patch tokens (B*50 samples in D-dim)
+        # Strict FP32 SIGReg anti-collapse: hybrid raw + centered when centered_patch_sigreg=True
         d_mod = z_hat.shape[-1]
-        z_ctx_flat = out["z_ctx"].reshape(-1, d_mod).float()
-        z_hat_flat = z_hat.reshape(-1, d_mod).float()
-        sig_ctx, sig_stats_ctx = sigreg_loss_torch(z_ctx_flat)
-        sig_hat, sig_stats_hat = sigreg_loss_torch(z_hat_flat)
-        sigreg_loss = 0.5 * (sig_ctx + sig_hat)
+        z0_reg = out["z_ctx"].float()
+        zh_reg = z_hat.float()
+        sig_ctx_raw, sig_stats_ctx = sigreg_loss_torch(z0_reg.reshape(-1, d_mod))
+        sig_hat_raw, sig_stats_hat = sigreg_loss_torch(zh_reg.reshape(-1, d_mod))
+        if self.cfg.centered_patch_sigreg:
+            z0_p = z0_reg[:, 1:, :] - z0_reg[:, 1:, :].mean(dim=1, keepdim=True)
+            zh_p = zh_reg[:, 1:, :] - zh_reg[:, 1:, :].mean(dim=1, keepdim=True)
+            sig_ctx_c, _ = sigreg_loss_torch(z0_p.reshape(-1, d_mod))
+            sig_hat_c, _ = sigreg_loss_torch(zh_p.reshape(-1, d_mod))
+            sigreg_loss = 0.25 * (sig_ctx_raw + sig_hat_raw + sig_ctx_c + sig_hat_c)
+        else:
+            sigreg_loss = 0.5 * (sig_ctx_raw + sig_hat_raw)
+
+        delta_sig_loss = torch.tensor(0.0, device=p0.device, dtype=torch.float32)
+        if self.cfg.delta_sigreg_weight > 0.0:
+            delta_sig_loss, _ = sigreg_loss_torch(out["delta_tokens"].float().reshape(-1, d_mod))
 
         total_loss = (
             patch_jepa_loss
+            + self.cfg.hard_patch_weight * hard_patch_loss
             + self.cfg.global_align_weight * global_align_loss
             + self.cfg.sigreg_weight * sigreg_loss
+            + self.cfg.delta_sigreg_weight * delta_sig_loss
         )
         r_eff = float(sig_stats_ctx.get("eff_rank", 0.0) + sig_stats_hat.get("eff_rank", 0.0)) * 0.5
         return {
             "loss": total_loss,
             "patch_jepa_loss": float(patch_jepa_loss.detach().item()),
+            "hard_patch_loss": float(hard_patch_loss.detach().item()),
             "global_align_loss": float(global_align_loss.detach().item()),
             "sigreg_loss": float(sigreg_loss.detach().item()),
+            "delta_sigreg_loss": float(delta_sig_loss.detach().item()),
             "r_eff": r_eff,
         }
 
@@ -672,6 +780,41 @@ class SpatialHunkTrueJEPAV2(nn.Module):
         model = cls(cfg)
         model.load_state_dict(ckpt["state_dict"], strict=True)
         return model, ckpt.get("extra", {})
+
+    @classmethod
+    def warm_start_v26_from_v2(
+        cls,
+        v2_path: Path,
+        v26_cfg: SpatialHunkJEPAConfig,
+        map_location: str | torch.device = "cpu",
+    ) -> "SpatialHunkTrueJEPAV2":
+        """Warm-start a V2.6 model from V2/V2.5 weights, zero-initializing new [topk, max] & step_emb slots."""
+        ckpt = torch.load(v2_path, map_location=map_location, weights_only=False)
+        src_sd = ckpt["state_dict"]
+        model = cls(v26_cfg)
+        dst_sd = model.state_dict()
+        D = v26_cfg.d_model
+
+        for k, v in src_sd.items():
+            if k not in dst_sd:
+                continue
+            if dst_sd[k].shape == v.shape:
+                dst_sd[k].copy_(v)
+            elif v26_cfg.use_topk_max_pool and k == "global_delta_head.0.weight" and v.shape[0] == D * 4:
+                dst_sd[k].fill_(1.0)
+                dst_sd[k][: D * 2].copy_(v[: D * 2])
+                dst_sd[k][D * 4 :].copy_(v[D * 2 :])
+            elif v26_cfg.use_topk_max_pool and k == "global_delta_head.0.bias" and v.shape[0] == D * 4:
+                dst_sd[k].zero_()
+                dst_sd[k][: D * 2].copy_(v[: D * 2])
+                dst_sd[k][D * 4 :].copy_(v[D * 2 :])
+            elif v26_cfg.use_topk_max_pool and k == "global_delta_head.1.weight" and v.shape[1] == D * 4:
+                # Zero-init the two new [topk, max] columns so epoch-0 preserves exact V2/V2.5 behavior!
+                dst_sd[k].zero_()
+                dst_sd[k][:, : D * 2].copy_(v[:, : D * 2])
+                dst_sd[k][:, D * 4 :].copy_(v[:, D * 2 :])
+        model.load_state_dict(dst_sd, strict=True)
+        return model
 
 
 class SpatialLatentMPCPlanner:
@@ -771,6 +914,7 @@ class SpatialLatentMPCPlanner:
                 act_hunks[a_ids],
                 act_masks[a_ids],
                 act_topos[a_ids],
+                step_idx=step_k,
             )
             z_next_all = step_out["z_hat_next"]
             s_next_all = step_out["s_hat_global"]

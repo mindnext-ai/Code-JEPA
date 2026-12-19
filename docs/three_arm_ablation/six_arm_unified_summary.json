@@ -1,0 +1,78 @@
+{
+  "tag": "Additive 6-Version Unified Zero-Leakage Benchmark (Arm 1-5 retained intact + Arm 6 V2.6b)",
+  "retained_files": [
+    "docs/three_arm_ablation/four_arm_unified_summary.json",
+    "docs/three_arm_ablation/five_arm_unified_summary.json",
+    "docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json"
+  ],
+  "apples_to_apples_reff_160_states": {
+    "v2": {
+      "r_eff_raw": 5.59,
+      "r_eff_centered": 4.2
+    },
+    "v25": {
+      "r_eff_raw": 6.3,
+      "r_eff_centered": 4.97
+    },
+    "v26": {
+      "r_eff_raw": 6.87,
+      "r_eff_centered": 5.7
+    },
+    "v26b": {
+      "r_eff_raw": 6.63,
+      "r_eff_centered": 5.14
+    }
+  },
+  "arms": {
+    "total_5way_decisions": 18,
+    "arm1_vanilla": {
+      "avg_ood_auc": 0.2509,
+      "total_5way_rate": "~3.6/18 (20.0%)"
+    },
+    "arm2_jepa_like": {
+      "avg_ood_auc_head": 0.8595,
+      "avg_ood_auc_oracle": 0.885,
+      "total_5way_rate_head": "14/18 (77.8%)",
+      "total_5way_rate_oracle": "14/18 (77.8%)"
+    },
+    "arm3_full_jepa_v1": {
+      "avg_ood_auc": 0.8894,
+      "avg_next_cos": 0.8362,
+      "total_5way_rate": "17/18 (94.4%)"
+    },
+    "arm4_full_jepa_v2": {
+      "avg_ood_auc": 0.9508,
+      "avg_next_cos": 0.894,
+      "total_5way_rate": "18/18 (100.0%)"
+    },
+    "speedup_v2_vs_arm2_console": 89.6,
+    "arm5_full_jepa_v25": {
+      "avg_ood_auc": 0.9465,
+      "avg_next_cos": 0.8936,
+      "total_5way_rate": "18/18 (100.0%)"
+    },
+    "speedup_v25_vs_arm2_console": 77.9,
+    "arm6_v26b": {
+      "total_5way_wins": 18,
+      "total_5way_rate": "18/18 (100.0%)",
+      "avg_ood_auc": 0.9545,
+      "bench_a_gh168_auc": 0.9552,
+      "bench_b_saas60_auc": 0.9537,
+      "bench_c_gpu_console_ms": 126.2,
+      "bench_c_c1_energy": -0.1087,
+      "bench_c_c4_energy": 0.0025,
+      "bench_c_margin": 0.1112,
+      "bench_c_h2_live_lambda0": "FULL PASS (BOTH clean combos beat ALL C4 combos by >0.053)",
+      "internal_val_longspa_auc": 1.0,
+      "gh_h2_k2_auc": 0.9594,
+      "gh_h2_k2_cos": 0.803,
+      "saas_h3_k3_r3": 0.9167,
+      "saas_h3_k3_cos": 0.9315,
+      "mpc_orig109": "109/109 (100.0%)",
+      "mpc_all125": "125/125 (100.0%)",
+      "avg_plan_ms": 10.21,
+      "browser_renders": 0
+    }
+  },
+  "v26_ablation_note": "V2.6 (2x long-SPA upsample, centered-only SIGReg) hit 0.9595 SaaS / 95.83% SaaS k=3 R@3 / r_eff_raw=6.87, but dipped GH-168 to 0.9495 (10/11). V2.6b (1x natural ratio, hybrid raw+centered SIGReg) restored 18/18 (11/11 GH), hit 0.9545 mean OOD AUC, 0.9594 GH k=2 AUC, 0.1112 Console margin, and full pass on live H=2 lambda_peak=0.0."
+}

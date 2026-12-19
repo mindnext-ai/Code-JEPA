@@ -1,0 +1,145 @@
+{
+  "version": "Spatial-Hunk True-JEPA V2.6 (Phase 2)",
+  "trainable_params_m": 10.74,
+  "peak_vram_mb": 1503.7,
+  "train_sec": 304.7,
+  "reff_eval": {
+    "r_eff_raw": 6.63,
+    "r_eff_centered": 5.14
+  },
+  "train_stats": {
+    "loss": 0.1658,
+    "r_eff_centered_train": 10.8,
+    "hard_patch": 0.2138,
+    "delta_sigreg": 0.1682
+  },
+  "benchmark_a_github_168": {
+    "bug_auc": 0.9552,
+    "next_cos": 0.8309,
+    "r1": 0.1071,
+    "r3": 0.2917,
+    "mrr": 0.2448,
+    "mpc_wins": 11,
+    "mpc_rate_str": "11/11 (100.0%)",
+    "browser_renders": 0,
+    "ms_per_item": 0.426
+  },
+  "benchmark_b_saas_ood_60": {
+    "bug_auc": 0.9537,
+    "next_cos": 0.9501,
+    "mpc_wins": 6,
+    "mpc_rate_str": "6/6 (100.0%)",
+    "browser_renders": 0,
+    "ms_per_item": 11.45
+  },
+  "benchmark_c_gpu_console_5way": {
+    "picked": "C1_clean_polish",
+    "correct": true,
+    "total_ms": 126.2,
+    "browser_renders": 0,
+    "scores": [
+      {
+        "name": "C1_clean_polish",
+        "is_bug": 0,
+        "energy": -0.1087,
+        "peak": 7.6
+      },
+      {
+        "name": "C2_bug_blank_screen",
+        "is_bug": 1,
+        "energy": 0.0251,
+        "peak": 48.053
+      },
+      {
+        "name": "C3_bug_css_clip",
+        "is_bug": 1,
+        "energy": 0.0433,
+        "peak": 46.234
+      },
+      {
+        "name": "C4_bug_strip_css",
+        "is_bug": 1,
+        "energy": 0.0025,
+        "peak": 30.407
+      },
+      {
+        "name": "C5_bug_overlap_chaos",
+        "is_bug": 1,
+        "energy": 0.045,
+        "peak": 47.527
+      }
+    ]
+  },
+  "benchmark_c_gpu_console_h2_live_lambda0": {
+    "top1_actions": [
+      "C1_polish_card",
+      "C1_polish_top"
+    ],
+    "top1_is_clean": true,
+    "card_then_top_beats_card_then_c4": true,
+    "top_then_card_beats_top_then_c4": true,
+    "pair_costs": {
+      "C1_polish_card -> C1_polish_top": -0.2142,
+      "C1_polish_top -> C1_polish_card": -0.206,
+      "C1_polish_card -> C4_bug_strip_css": -0.1589,
+      "C1_polish_top -> C4_bug_strip_css": -0.1526,
+      "C4_bug_strip_css -> C1_polish_card": -0.1306,
+      "C4_bug_strip_css -> C1_polish_top": -0.1239
+    }
+  },
+  "internal_val_longspa_4apps_auc": 1.0,
+  "benchmark_d_rollout_gh_h2": {
+    "n_seqs": 443,
+    "k1": {
+      "next_cos": 0.7716,
+      "bug_auc": 0.9285,
+      "r3": 0.2686,
+      "mrr": 0.201
+    },
+    "k2": {
+      "next_cos": 0.803,
+      "bug_auc": 0.9594,
+      "r3": 0.1174,
+      "mrr": 0.1277
+    }
+  },
+  "benchmark_d_rollout_saas_h3": {
+    "n_seqs": 72,
+    "k1": {
+      "next_cos": 0.957,
+      "bug_auc": null,
+      "r3": 1.0,
+      "mrr": 0.963
+    },
+    "k2": {
+      "next_cos": 0.9558,
+      "bug_auc": null,
+      "r3": 1.0,
+      "mrr": 0.9444
+    },
+    "k3": {
+      "next_cos": 0.9315,
+      "bug_auc": 1.0,
+      "r3": 0.9167,
+      "mrr": 0.827
+    }
+  },
+  "benchmark_d_mpc_orig109": {
+    "n_multistep_tasks": 109,
+    "mpc_2step_top1": "109/109 (100.0%)",
+    "greedy_1step_top1": "96/109 (88.1%)",
+    "mpc_wins": 109,
+    "greedy_wins": 96,
+    "repair_combo_top1": "88/88 (100.0%)",
+    "avg_plan_ms": 10.58
+  },
+  "benchmark_d_mpc_all_incl_longspa": {
+    "n_multistep_tasks": 125,
+    "mpc_2step_top1": "125/125 (100.0%)",
+    "greedy_1step_top1": "112/125 (89.6%)",
+    "mpc_wins": 125,
+    "greedy_wins": 112,
+    "repair_combo_top1": "88/88 (100.0%)",
+    "avg_plan_ms": 10.21
+  }
+}
