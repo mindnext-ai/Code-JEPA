@@ -42,6 +42,25 @@ Keeping all 4-version single-step results intact above, we add **Arm 5 (`V2.5` R
 
 - Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 
+### 1.3 Additive Extension: Unified 6-Version Zero-Leakage Benchmark (4/5-Version Results Retained Above)
+
+Keeping all Arm 1–5 records intact above, we add **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` + Pushforward + Raw/Centered hybrid `SIGReg` + `20×27.9 KB` zero-overlap long-SPA corpus)**:
+
+![6-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/six_arm_unified_report_card.png)
+
+| Version | 18-Task 5-Way | GH-168 AUC | SaaS-60 AUC | Mean OOD AUC | 29KB C1↔C4 Margin | 29KB H=2 (`λ=0`) | GH `k=2` AUC | SaaS `k=3` R@3 | `H=2` MPC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · Vanilla** | `~3.6/18` (`20.0%`) | `0.2841` | `0.2177` | `0.2509` | — | — | — | — | — |
+| **Arm 2 · JEPA-Like** | `14/18` (`77.8%`) | `0.7919` | `0.9271` | `0.8595` | — | — | — | — | — |
+| **Arm 3 · True-JEPA V1** | `17/18` (`94.4%`) | `0.8435` | `0.9353` | `0.8894` | FAIL (`-0.0052`) | FAIL | — | — | — |
+| **Arm 4 · True-JEPA V2** | **`18/18` (`100.0%`)** | **`0.9630`** | `0.9387` | `0.9508` | `0.0339` | FAIL | `0.8541` | `73.61%` | `93/109` (Greedy) |
+| **Arm 5 · True-JEPA V2.5** | **`18/18` (`100.0%`)** | `0.9542` | `0.9387` | `0.9465` | `0.0499` | PARTIAL* | `0.9586` | **`91.67%`** | **`109/109`** |
+| **Arm 6 · True-JEPA V2.6b** | **`18/18` (`100.0%`)** | `0.9552` | **`0.9537`** | **`0.9545` (Best)** | **`0.1112` (3.3×)** | **FULL PASS** | **`0.9594` (Best)** | **`91.67%`** (`AUC 1.0`) | **`125/125`** (`10.21 ms`) |
+
+- Raw summaries: [six_arm_unified_summary.json](docs/three_arm_ablation/six_arm_unified_summary.json) · [phase1_arm5b_v25fix_summary.json](docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json) · [last_spatial_v26.json](data/last_spatial_v26.json) · [last_spatial_v26b.json](data/last_spatial_v26b.json)
+- **Apples-to-apples `r_eff` (same 160 states)**: `V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`** (train avg `10.80` vs V2.5 `10.05`).
+- **Honest ablation & remaining gaps**: Initial `V2.6` (`2×` long-SPA upsample + centered-only `SIGReg`) reached SaaS `0.9595` and SaaS `k=3` R@3 `95.83%`, but dipped GH-168 to `0.9495 (10/11)`. Balanced `V2.6b` restored `18/18` (`11/11` GH) and achieved **FULL PASS** on live 29 KB console `H=2` at native `lambda_peak=0.0` (`C1_polish_card -> C1_polish_top: -0.2142`, `C1_polish_top -> C1_polish_card: -0.2060` vs `C4` `-0.1589 / -0.1526`, margin `> +0.053`), though GH-168 single-step (`0.9552`) still trails `V2` (`0.9630`) by `0.0078`.
+
 ---
 
 ## 2. Complete Research Chronicle (Phase 0 Wrong Turn → V1–V8 → True-JEPA V2)
@@ -83,10 +102,17 @@ At the very beginning of the project, we briefly pursued a **wrong direction**: 
 - **Spatial-Hunk True-JEPA V2.5 (Closed-Loop Multi-Step Rollout + Beam-Search MPC)**: Decoupled `encode_context` + `forward_step_latent`, added `rollout_latent` (zero peeking at intermediate ground-truth images), `SpatialLatentMPCPlanner.plan_beam`, and `POST /plan-visual` (`data/spatial_true_jepa_v25.pt`, $r_{\text{eff}}=10.05$). Boosted unseen GitHub `k=2` Bug AUC **`0.8541 -> 0.9586`** (`+0.1045`), unseen SaaS `k=3` Cosine **`0.8830 -> 0.9304`** / R@3 **`73.61% -> 91.67%`**, achieved **`109/109 (100.0%)`** on `H=2` planning vs **`95/109 (87.2%)`** 1-step greedy (`88/88` repair-then-polish, `9.32 ms/plan`), while keeping single-step GitHub 168 OOD at **`0.9542` AUC (`11/11`)** and 29 KB console `C1` pick. *Honest edge case*: on arbitrary unseen 2-step compositions on the 29 KB console with `lambda_peak=0.0`, Step 2 still slightly under-penalizes `C4_bug_strip_css`.
   ![V2.5 Rollout and MPC](docs/three_arm_ablation/v2_vs_v25_rollout_mpc_card.png)
 
+### Phase 5: End-to-End Loop, V2.6b & Phase 3 (`PUCT-MCTS` + `Omni-H-JEPA`) Prototype
+- **Phase 1 (`48e378a`)**: Added `topo[23]` mutual-exclusion gating and line-aligned `[-<style> deleted]` hunk tags in `spatial_true_jepa.py` (raising 29 KB `C4` energy `-0.0279 -> +0.0028` with 0 retrain); shared 9 frozen bottom `UniXcoder` layers in `jepa_patch_guard.py` (**saving `504.1 MiB` VRAM**); added full-file diffing & `defect_prompt`/`lambda_peak` passthrough in `rtx4060_jepa_guard_server.py`; wired `/imagine-visual`, `/plan-visual`, `base_png` lazy caching, on-demand `/guard-visual`, and **atomic physical rollback** into `packages/dsh-jepa-plugin/` (`visual_loop.ts`, `5/5` tests passing).
+- **Phase 2 (`791b9b6`)**: `Spatial-Hunk True-JEPA V2.6 / V2.6b` on expanded `20×27.9 KB` zero-overlap long-SPA corpus (`865` states / `1,460` edges / `2,631` `H=2` seqs) — see **§1.3** above.
+- **Phase 3 (`b96aafc`)**:
+  - `packages/world-model/src/jepa_world_model/puct_mcts.py`: Persistent cross-round `PUCT-MCTS` with JEPA priors & `cross_world.admit_cross_probe()` mutation-kill gating. On 20 deceptive-trap tasks: `depth1_greedy` `0/20 (0.0%)`, `uniform_mcts` & `jepa_puct_mcts` both `20/20 (100.0%)` (`3.50` vs `3.55` avg verifications; `jepa_puct_mcts` additionally pruned `19` low-score branches).
+  - `packages/world-model/src/jepa_world_model/omni_h_jepa.py` & `scripts/train_omni_h_jepa_proto.py` ([last_phase3_omni_puct.json](data/last_phase3_omni_puct.json)): Unified `Code (768)` + `Terminal (384)` + `Visual (512)` latent world model (`9.93M` params, **`238.5 MiB` peak VRAM**, `28.3s`, $r_{\text{eff}}=13.88$). OOD `(Code+Visual)` fast cos **`0.9316`** / TD AUC **`0.9809`**; missing-modality `Visual-only` cos **`0.8895`** / TD AUC **`0.9736`**; slow `H=2` macro cos **`0.9431`**. *Honest gap*: trained with alternating modalities (no cloud Docker tri-modal pairs yet); bare BGE-384 Terminal TD AUC without `a_num` structural telemetry is `0.5094`.
+
 ---
 
 ## 3. Repository Structure & Reproduction
-- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`) & `78/78` passing unit tests.
-- `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin (`4/4` tests passing).
-- `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, and `rtx4060_jepa_guard_server.py`.
-- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `*.jsonl` logs, and **all 17 trained JEPA checkpoints** (`data/*.pt` & `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).
+- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`, `puct_mcts.py`, `omni_h_jepa.py`) & `83/83` passing unit tests.
+- `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin with Tier 0–3 visual loop & atomic rollback (`5/5` tests passing).
+- `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, `eval_5arm_unified_benchmark.py`, `build_spatial_v26_corpus.py`, `train_spatial_v26.py`, `train_omni_h_jepa_proto.py`, and `rtx4060_jepa_guard_server.py`.
+- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `*.jsonl` logs, and **all 20 trained JEPA checkpoints** (`data/*.pt` & `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).

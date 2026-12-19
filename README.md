@@ -44,6 +44,25 @@
 - 原始数据：[five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | 复现脚本：[eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 - 客观分工：**V2** 保持单步 GitHub OOD AUC 最高（`0.9630`）；**V2.5** 以极小的单步 AUC 波动（`0.9542`，18/18 仍满贯）换来多步闭环预测质变与 `H=2` Beam-Search MPC 规划能力。
 
+### 1.3 增量扩展：全 6 版本统一零泄漏评测（保留上方 4/5 版本记录，新增 Arm 6 `V2.6b` 与 Phase 1–3 进展）
+
+在完全保留 Arm 1–5 全部原始记录的基础上，新增 **Arm 6（`Spatial-Hunk True-JEPA V2.6b`：`Top-k/Max` 池化 + `step_emb` + Pushforward + Raw/Centered 混合 `SIGReg` + `20×27.9 KB` 长 SPA 零重叠扩容语料）**：
+
+![全 6 版本统一零泄漏对比基准](docs/three_arm_ablation/six_arm_unified_report_card.png)
+
+| 版本 | 18 场未见 5-Way | GH-168 AUC | SaaS-60 AUC | 均值 OOD AUC | 29KB C1↔C4 间隔 | 29KB H=2 (`λ=0`) | GH `k=2` AUC | SaaS `k=3` R@3 | `H=2` MPC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · 原版盲基线** | `~3.6/18` (`20.0%`) | `0.2841` | `0.2177` | `0.2509` | — | — | — | — | — |
+| **Arm 2 · 类 JEPA** | `14/18` (`77.8%`) | `0.7919` | `0.9271` | `0.8595` | — | — | — | — | — |
+| **Arm 3 · 全 JEPA V1** | `17/18` (`94.4%`) | `0.8435` | `0.9353` | `0.8894` | FAIL (`-0.0052`) | FAIL | — | — | — |
+| **Arm 4 · 全 JEPA V2** | **`18/18` (`100.0%`)** | **`0.9630`** | `0.9387` | `0.9508` | `0.0339` | FAIL | `0.8541` | `73.61%` | `93/109` (贪心) |
+| **Arm 5 · 全 JEPA V2.5** | **`18/18` (`100.0%`)** | `0.9542` | `0.9387` | `0.9465` | `0.0499` | PARTIAL* | `0.9586` | **`91.67%`** | **`109/109`** |
+| **Arm 6 · 全 JEPA V2.6b** | **`18/18` (`100.0%`)** | `0.9552` | **`0.9537`** | **`0.9545`（新高）** | **`0.1112`（3.3×）** | **FULL PASS** | **`0.9594`（新高）** | **`91.67%`** (`AUC 1.0`) | **`125/125`** (`10.21 ms`) |
+
+- 原始数据：[six_arm_unified_summary.json](docs/three_arm_ablation/six_arm_unified_summary.json) · [phase1_arm5b_v25fix_summary.json](docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json) · [last_spatial_v26.json](data/last_spatial_v26.json) · [last_spatial_v26b.json](data/last_spatial_v26b.json)
+- **同口径有效秩 `r_eff`（统一 160 状态实测，消除训练批口径差异）**：`V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`**（`V2.6b` 训练批均值 `10.80` > `V2.5` `10.05`）。
+- **诚实记录的消融与短板**：首轮 `V2.6`（`2×` 长 SPA 过采样 + 纯去中心化 `SIGReg`）虽在 SaaS 单步达 `0.9595`、SaaS `k=3` R@3 达 `95.83%`，但 GH-168 轻跌至 `0.9495 (10/11)`；`V2.6b` 恢复 `1×` 自然比例与混合 `SIGReg` 后重返 `18/18`（GH `11/11`），并在 29 KB 控制台原生 `lambda_peak=0.0` 下实现 **FULL PASS**（`C1_polish_card -> C1_polish_top: -0.2142`、`C1_polish_top -> C1_polish_card: -0.2060`，全面领先 `C4` 组合 `-0.1589 / -0.1526` 超 **`+0.053`**），但 GH-168 单步仍微低于 `V2`（`0.9552` vs `0.9630`）。
+
 ---
 
 ## 二、研究演进全历程（从早期弯路到 Spatial-Hunk True-JEPA V2）
@@ -139,6 +158,21 @@
 
 ---
 
+### 阶段 5：工程闭环、V2.6b 根治与 Phase 3（`PUCT-MCTS` + `Omni-H-JEPA`）原型
+
+- **Phase 1（`48e378a`）— 止血修复与 TS 插件闭环**：
+  - 修复 [spatial_true_jepa.py](packages/world-model/src/jepa_world_model/spatial_true_jepa.py) 中 `topo[23]` 互斥门控并添加换行对齐 `<style>` 切片前缀（0 重训令 29 KB 控制台 `C4` 能量由 `-0.0279` 升至 `+0.0028`，反转 `card->top` vs `card->C4`；`lambda_peak <= 0.004` 保持 `109/109`，`>=0.005` 回落至 `108/109`）；
+  - [jepa_patch_guard.py](scripts/jepa_patch_guard.py) 让 `V3` 与 `FrozenCodeEncoder` 共享底层 `9` 层冻结 `UniXcoder`，**净省 `504.1 MiB` 显存**（`921.8 -> 417.7 MiB`）；
+  - [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) 补齐 `write_file` 全量写自动 Unified Diff、`/imagine-visual` 透传 `defect_prompt` 与 `lambda_peak`，并默认优先挂载 `V2.6b -> V2.5 -> V2 -> V1`；
+  - [packages/dsh-jepa-plugin/](packages/dsh-jepa-plugin/) 新增 [visual_loop.ts](packages/dsh-jepa-plugin/src/visual_loop.ts)，打通 **Tier-0（`base_png` 懒缓存）→ Tier-1（`/imagine-visual` 写前拦截）→ Tier-2（按需 `/guard-visual` 核验）→ Tier-3（物理原子回滚）** 全闭环（`5/5` TS 测试通过）。
+- **Phase 2（`791b9b6`）— `Spatial-Hunk True-JEPA V2.6 / V2.6b`**：详见上文 **§1.3 六版本统一评测**；新增 [build_spatial_v26_corpus.py](scripts/build_spatial_v26_corpus.py) 与 [train_spatial_v26.py](scripts/train_spatial_v26.py)。
+- **Phase 3（`b96aafc`）— 持久化 `PUCT-MCTS` 与三模态统一 `Omni-H-JEPA` 原型**：
+  - [puct_mcts.py](packages/world-model/src/jepa_world_model/puct_mcts.py)：实现支持跨轮回溯、JEPA 先验 PUCT 与 `cross_world.admit_cross_probe()` 突变杀伤准入的持久化搜索树。在 20 题欺骗陷阱基准上：`depth1_greedy` `0/20 (0.0%)`，`uniform_mcts` 与 `jepa_puct_mcts` 均为 `20/20 (100.0%)`（平均验证 `3.50` vs `3.55` 次，`jepa_puct_mcts` 额外剪枝 `19` 个低分分支）。
+  - [omni_h_jepa.py](packages/world-model/src/jepa_world_model/omni_h_jepa.py) & [train_omni_h_jepa_proto.py](scripts/train_omni_h_jepa_proto.py)（日志：[last_phase3_omni_puct.json](data/last_phase3_omni_puct.json)）：统一融合 `Code (768)` + `Terminal (384)` + `Visual (512)` 至 `d_model=512`（`9.93M` 参数、峰值显存仅 **`238.5 MiB`**、训练 `28.3s`、`r_eff=13.88`）。未见 OOD `(Code+Visual)` 快预测 cos **`0.9316`** / TD AUC **`0.9809`**；缺失 Code 模态（仅 Visual）cos **`0.8895`** / TD AUC **`0.9736`**；慢尺度 `H=2` 宏观 cos **`0.9431`**。
+  - **诚实范围与短板**：受限于本地尚无同一步 Docker `(Code+Terminal+Visual)` 三联对齐轨迹，本原型采用交替多模态训练；裸 `BGE-384` 提交语义（未接入 `a_num` 结构特征与真实执行输出）在 Terminal 子任务上的 TD AUC 仅 **`0.5094`**，印证了大规模真实 Docker 执行轨迹与结构遥测的必要性。
+
+---
+
 ## 三、核心代码、报告与复现方式
 
 ### 关键源码目录
@@ -156,7 +190,7 @@
 ### 运行单元测试与本地服务
 
 ```powershell
-# 1. Python 世界模型全量单元测试（当前 78 项全部通过）
+# 1. Python 世界模型全量单元测试（当前 83 项全部通过；TS 插件 5/5 全部通过；共 20 个训练权重）
 $env:PYTHONPATH = ".\packages\world-model\src"
 .\.venv-torch\Scripts\python.exe -m unittest discover -s packages\world-model\tests -v
 
