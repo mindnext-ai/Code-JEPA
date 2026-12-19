@@ -1,0 +1,38 @@
+{
+  "phase": "Phase 3 Prototype (Omni-H-JEPA + TD Value + Persistent PUCT-MCTS)",
+  "scientific_scope_note": "Alternating multi-modal prototype on existing zero-leakage corpora (Code+Visual paired; Terminal BGE-384 unpaired with Visual until cloud Docker tri-modal trajectory harvesting is executed).",
+  "omni_h_jepa": {
+    "trainable_params_m": 9.93,
+    "peak_vram_mb": 238.5,
+    "train_sec": 28.3,
+    "train_stats": {
+      "loss": 0.456,
+      "r_eff": 13.88,
+      "td_loss": 0.2532
+    },
+    "ood_code_plus_visual_fast_cos": 0.9316,
+    "ood_code_plus_visual_td_auc": 0.9809,
+    "ood_visual_only_fast_cos": 0.8895,
+    "ood_visual_only_td_auc": 0.9736,
+    "ood_slow_h2_macro_cos": 0.9431,
+    "ood_terminal_bge_td_auc": 0.5094,
+    "checkpoint": "data\\omni_h_jepa_proto.pt"
+  },
+  "puct_mcts_deceptive_trap_20tasks": {
+    "depth1_greedy": {
+      "pass_rate": "0/20 (0.0%)",
+      "avg_verifications": 6.0,
+      "pruned_actions_total": 0
+    },
+    "uniform_mcts": {
+      "pass_rate": "20/20 (100.0%)",
+      "avg_verifications": 3.5,
+      "pruned_actions_total": 0
+    },
+    "jepa_puct_mcts": {
+      "pass_rate": "20/20 (100.0%)",
+      "avg_verifications": 3.55,
+      "pruned_actions_total": 19
+    }
+  }
+}
