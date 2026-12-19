@@ -321,3 +321,182 @@ test('dsh-jepa-plugin client calls /guard-diff for single diff & multi-candidate
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('dsh-jepa-plugin visual loop: /imagine-visual gate, /plan-visual, Tier-2 verify & physical rollback', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { JepaWorldModelClient } = await import('../src/client.ts')
+  const { buildCompactUnifiedDiff, isVisualFile } = await import('../src/visual_loop.ts')
+
+  assert.equal(isVisualFile('app/dashboard.html'), true)
+  assert.equal(isVisualFile('scripts/server.py'), false)
+  const d = buildCompactUnifiedDiff('a\nb\nc\n', 'a\nB\nc\n', 'demo.html')
+  assert.match(d, /-b\n\+B/)
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jepa-vis-test-'))
+  const htmlFile = path.join(tmpDir, 'index.html')
+  const newFile = path.join(tmpDir, 'new_card.html')
+  const origHtml = '<html><head><style>.card{color:#fff;}</style></head><body><div class="card">OK</div></body></html>'
+  fs.writeFileSync(htmlFile, origHtml, 'utf8')
+
+  let imagineMode: 'degrade' | 'ambiguous' = 'degrade'
+  let calibrateMode: 'continue' | 'rollback' = 'continue'
+  const hits: string[] = []
+
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
+      hits.push(req.url ?? '')
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/predict') {
+        res.end(JSON.stringify({
+          action: {},
+          prediction: {},
+          decision: { decision: 'allow', energy: 0.1, components: {}, reason: 'ok', suggested_probe: null, selected_action_id: 'a1', candidates: [] },
+        }))
+        return
+      }
+      if (req.url === '/imagine-visual') {
+        assert.ok(typeof body.defect_prompt === 'string' && body.defect_prompt.length > 0)
+        res.end(JSON.stringify(
+          imagineMode === 'degrade'
+            ? {
+                ok: true, mode: 'zero_browser_true_jepa_imagination', model_version: 'v2.5_rollout_mpc',
+                predicted_energy: 0.05, energy_delta: 0.08, predicted_goal_cosine: 0.25, predicted_defect_cosine: 0.30,
+                latent_delta_norm: 3.1, patch_delta_peak: 16.4, patch_delta_mean: 4.2, hunks_used: 12,
+                needs_browser_verify: false, verdict: 'IMAGINED_DEGRADATION', latency_ms: 42.1,
+              }
+            : {
+                ok: true, mode: 'zero_browser_true_jepa_imagination', model_version: 'v2.5_rollout_mpc',
+                predicted_energy: -0.02, energy_delta: 0.004, predicted_goal_cosine: 0.31, predicted_defect_cosine: 0.29,
+                latent_delta_norm: 1.2, patch_delta_peak: 5.0, patch_delta_mean: 1.1, hunks_used: 1,
+                needs_browser_verify: true, verdict: 'IMAGINED_OK', latency_ms: 35.0,
+              },
+        ))
+        return
+      }
+      if (req.url === '/plan-visual') {
+        res.end(JSON.stringify({
+          ok: true, mode: 'zero_browser_spatial_latent_mpc', model_version: 'v2.5_rollout_mpc',
+          horizon: 2, beam_width: 4, lambda_peak: body.lambda_peak ?? 0, n_candidates: 2,
+          best_plan: {
+            actions: ['polish_card', 'polish_top'], action_indices: [0, 1], total_cost: -0.14,
+            final_energy: -0.06, step_energies: [-0.08, -0.06], step_peaks: [4.2, 3.1],
+            step_goal_cos: [0.34, 0.35], step_defect_cos: [0.26, 0.29],
+          },
+          plans: [], latency_ms: 21.3,
+        }))
+        return
+      }
+      if (req.url === '/guard-visual') {
+        res.end(JSON.stringify({
+          ok: true, verdict: 'POOR_VISUAL', visual_score: 0.22, visual_risk: 0.78,
+          prompt_alignment: 0.2, prompt_cosine: 0.12, visual_aesthetics: 0.2, visual_integrity: 0.15,
+          visual_critiques: ['missing styles detected'], latency_ms: 910.0,
+        }))
+        return
+      }
+      if (req.url === '/calibrate') {
+        res.end(JSON.stringify({
+          surprise: calibrateMode === 'rollback'
+            ? { action_id: 'a1', surprise_score: 0.9, surprise_type: 'BROKEN', recommended_action: 'rollback', discrepancies: ['syntax error'], lesson_learned: 'reverted' }
+            : { action_id: 'a1', surprise_score: 0.05, surprise_type: 'NONE', recommended_action: 'continue', discrepancies: [], lesson_learned: null },
+          memory_entry: null,
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+  })
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  const serverUrl = `http://127.0.0.1:${addr.port}`
+
+  try {
+    // 1. Direct client.planVisual check
+    const client = new JepaWorldModelClient({ baseUrl: serverUrl })
+    const planned = await client.planVisual({
+      currentImagePath: 'base.png',
+      candidateDiffs: [{ name: 'polish_card', diff: '+.card{}' }, { name: 'polish_top', diff: '+.top{}' }],
+      horizon: 2,
+      beamWidth: 4,
+      lambdaPeak: 0.002,
+    })
+    assert.equal(planned.model_version, 'v2.5_rollout_mpc')
+    assert.deepEqual(planned.best_plan?.actions, ['polish_card', 'polish_top'])
+
+    // 2. Plugin full Tier 0 -> Tier 1 -> Tier 2 -> Tier 3 atomic rollback
+    const ctx = new MockCordisContext()
+    apply(ctx, {
+      serverUrl,
+      snapshotDir: path.join(tmpDir, 'snaps'),
+      renderBasePng: async (_fp, outPng) => {
+        fs.mkdirSync(path.dirname(outPng), { recursive: true })
+        fs.writeFileSync(outPng, Buffer.from('fake-png'))
+        return true
+      },
+    })
+    const { agent } = makeAgent()
+
+    // Tier 1 blocks degrading edit BEFORE write
+    imagineMode = 'degrade'
+    const blockedPre = await ctx.runPreExecute({
+      callId: 'v-1',
+      name: 'write_file',
+      arguments: { path: htmlFile, content: '<html><body>unstyled</body></html>' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(blockedPre.kind, 'deny')
+    if (blockedPre.kind === 'deny') {
+      assert.equal(blockedPre.info?.code, 'JEPA_VISUAL_DEGRADATION')
+    }
+
+    // Tier 1 flags ambiguous -> Tier 2 /guard-visual fails -> Tier 3 physically restores origHtml!
+    imagineMode = 'ambiguous'
+    const okPre = await ctx.runPreExecute({
+      callId: 'v-2',
+      name: 'write_file',
+      arguments: { path: htmlFile, content: '<html><body>broken-after-write</body></html>' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(okPre.kind, 'allow')
+    fs.writeFileSync(htmlFile, '<html><body>broken-after-write</body></html>', 'utf8')
+    const tier2Post = await ctx.runPostExecute(
+      { callId: 'v-2', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>broken-after-write</body></html>' }, agent, signal: new AbortController().signal },
+      { isError: false, content: [{ type: 'text', text: 'wrote file' }] },
+    )
+    assert.equal(tier2Post.kind, 'block')
+    assert.equal(fs.readFileSync(htmlFile, 'utf8'), origHtml)
+
+    // Physical rollback removes newly created file on surprise=rollback
+    calibrateMode = 'rollback'
+    await ctx.runPreExecute({
+      callId: 'v-3',
+      name: 'write_file',
+      arguments: { path: newFile, content: '<html>new</html>' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    fs.writeFileSync(newFile, '<html>new</html>', 'utf8')
+    const rbNew = await ctx.runPostExecute(
+      { callId: 'v-3', name: 'write_file', arguments: { path: newFile, content: '<html>new</html>' }, agent, signal: new AbortController().signal },
+      { isError: true, content: [{ type: 'text', text: 'err' }] },
+    )
+    assert.equal(rbNew.kind, 'block')
+    assert.equal(fs.existsSync(newFile), false)
+
+    assert.ok(hits.includes('/plan-visual'))
+    assert.ok(hits.includes('/imagine-visual'))
+    assert.ok(hits.includes('/guard-visual'))
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

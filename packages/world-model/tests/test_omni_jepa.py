@@ -174,6 +174,71 @@ class TestOmniJEPA(unittest.TestCase):
         self.assertEqual(len(plans[0]["actions"]), 2)
         self.assertLessEqual(plans[0]["total_cost"], plans[1]["total_cost"])
 
+    def test_phase1_style_topology_gating_and_hunk_tags(self) -> None:
+        from jepa_world_model.spatial_true_jepa import (
+            compute_style_bytes_removed_ratio,
+            extract_zero_truncation_diff_topology,
+            split_diff_into_multi_hunks,
+        )
+
+        # Bulk <style> deletion containing multiple overflow:hidden/height rules MUST NOT fire topo[23]
+        css_lines = "\n".join(
+            [f"-.card-{i} {{ overflow: hidden; height: {40 + i}px; color: #22d3ee; background: #0f172a; padding: 12px; border-radius: 8px; }}" for i in range(45)]
+        )
+        strip_diff = f"--- a/app.html\n+++ b/app.html\n@@ -1,50 +1,2 @@\n-<style>\n{css_lines}\n-</style>\n"
+        topo_strip = extract_zero_truncation_diff_topology(strip_diff)
+        self.assertEqual(float(topo_strip[22]), 1.0)
+        self.assertEqual(float(topo_strip[23]), 0.0)
+        self.assertGreater(compute_style_bytes_removed_ratio(strip_diff), 0.95)
+
+        hunks = split_diff_into_multi_hunks(strip_diff, max_hunks=12, chunk_chars=700)
+        self.assertGreater(len(hunks), 2)
+        self.assertTrue(any("[-<style> deleted]" in h for h in hunks[1:]))
+
+        # Genuine clip/hide repair (no <style> deletion) MUST still fire topo[23]
+        repair_diff = (
+            "--- a/app.html\n+++ b/app.html\n@@ -5,6 +5,3 @@\n"
+            "-html { overflow: hidden; height: 100px; }\n"
+            "-body { overflow: hidden; max-height: 120px; }\n"
+            "-.box { opacity: 0; }\n"
+        )
+        topo_rep = extract_zero_truncation_diff_topology(repair_diff)
+        self.assertEqual(float(topo_rep[22]), 0.0)
+        self.assertGreater(float(topo_rep[23]), 0.5)
+
+    def test_phase1_server_full_file_write_diff(self) -> None:
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        scripts_dir = str(Path(__file__).resolve().parents[3] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import _extract_diff_from_raw_action
+
+        with tempfile.TemporaryDirectory() as td:
+            fp = Path(td) / "index.html"
+            fp.write_text("<html><style>body{color:red}</style></html>\n", encoding="utf-8")
+            diff_existing = _extract_diff_from_raw_action(
+                {
+                    "target_files": ["index.html"],
+                    "raw_arguments": {"path": "index.html", "content": "<html><body>bare</body></html>\n"},
+                },
+                repo_root=td,
+            )
+            self.assertIn("-<html><style>body{color:red}</style></html>", diff_existing)
+            self.assertIn("+<html><body>bare</body></html>", diff_existing)
+
+            diff_new = _extract_diff_from_raw_action(
+                {
+                    "target_files": ["brand_new.html"],
+                    "raw_arguments": {"path": "brand_new.html", "content": "<html>new</html>\n"},
+                },
+                repo_root=td,
+            )
+            self.assertIn("--- /dev/null", diff_new)
+            self.assertIn("+<html>new</html>", diff_new)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -50,18 +50,23 @@ from jepa_world_model.torch_terminal_jepa import TerminalProjectStateJEPA  # noq
 from train_code_world_model import FrozenCodeEncoder  # noqa: E402
 
 
-def _extract_diff_from_raw_action(raw_action: dict[str, Any]) -> str:
-    """Extract unified diff text from `dsh-jepa-plugin` write/apply_patch/edit_file tool args."""
+def _extract_diff_from_raw_action(raw_action: dict[str, Any], repo_root: str | Path | None = None) -> str:
+    """Extract unified diff text from `dsh-jepa-plugin` write/apply_patch/edit_file/write_file tool args.
+
+    Also computes a real unified diff against disk for full-file write tools (`content`/`CodeContent`/`file_text`).
+    """
     args = raw_action.get("raw_arguments") if isinstance(raw_action.get("raw_arguments"), dict) else {}
     for key in ("diff", "patch", "input"):
         val = args.get(key)
         if isinstance(val, str) and ("@@" in val or "\n+" in val or "\n-" in val):
             return val
+    files = raw_action.get("target_files") or []
+    fname = str(files[0]) if files else str(
+        args.get("path") or args.get("Path") or args.get("TargetFile") or args.get("file_path") or "patch.py"
+    )
     old_s = args.get("old_str") or args.get("Target") or args.get("TargetContent") or ""
     new_s = args.get("new_str") or args.get("Replacement") or args.get("ReplacementContent") or ""
     if isinstance(old_s, str) and isinstance(new_s, str) and (old_s or new_s) and old_s != new_s:
-        files = raw_action.get("target_files") or []
-        fname = str(files[0]) if files else str(args.get("path") or args.get("Path") or "patch.py")
         return "".join(
             difflib.unified_diff(
                 old_s.splitlines(keepends=True),
@@ -69,6 +74,34 @@ def _extract_diff_from_raw_action(raw_action: dict[str, Any]) -> str:
                 fromfile=f"a/{fname}",
                 tofile=f"b/{fname}",
                 n=1,
+            )
+        )
+    # Full-file write tool fallback: compute diff against existing file on disk (or /dev/null for new file)
+    full_content = args.get("content")
+    if not isinstance(full_content, str):
+        full_content = args.get("CodeContent") if isinstance(args.get("CodeContent"), str) else args.get("file_text")
+    if isinstance(full_content, str):
+        prev_content = ""
+        existed = False
+        candidate_path = Path(fname)
+        if not candidate_path.is_absolute() and repo_root is not None:
+            candidate_path = Path(repo_root) / candidate_path
+        if candidate_path.is_file():
+            try:
+                if candidate_path.stat().st_size <= 2 * 1024 * 1024:
+                    prev_content = candidate_path.read_text(encoding="utf-8", errors="replace")
+                    existed = True
+            except OSError:
+                prev_content = ""
+        if prev_content == full_content:
+            return ""
+        return "".join(
+            difflib.unified_diff(
+                prev_content.splitlines(keepends=True),
+                full_content.splitlines(keepends=True),
+                fromfile=f"a/{fname}" if existed else "/dev/null",
+                tofile=f"b/{fname}",
+                n=2,
             )
         )
     return ""
@@ -254,6 +287,7 @@ class RTX4060GuardBundle:
             "model_version": ver,
             "horizon": int(horizon),
             "beam_width": int(beam_width),
+            "lambda_peak": float(lambda_peak),
             "n_candidates": len(cand_acts),
             "best_plan": plans[0] if plans else None,
             "plans": plans,
@@ -275,8 +309,9 @@ class RTX4060GuardBundle:
         diff_text: str,
         goal_prompt: str = "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table",
         defect_prompt: str = "broken blank empty dashboard box, clipped cut off page, or raw unstyled plain white HTML wireframe",
+        lambda_peak: float = 0.0,
     ) -> dict[str, Any]:
-        """Zero-browser pure latent visual imagination (prefers Spatial-Hunk True-JEPA V2, falls back to V1)."""
+        """Zero-browser pure latent visual imagination (prefers Spatial-Hunk True-JEPA V2.5 -> V2 -> V1)."""
         from PIL import Image
 
         t0 = time.time()
@@ -286,7 +321,7 @@ class RTX4060GuardBundle:
             pos_v = vg.encode_texts([goal_prompt])[0]
             neg_v = vg.encode_texts([defect_prompt])[0]
 
-            if self._spatial_true_jepa_v2_ckpt.exists():
+            if self._spatial_true_jepa_v25_ckpt.exists() or self._spatial_true_jepa_v2_ckpt.exists():
                 from jepa_world_model.spatial_true_jepa import (
                     encode_clip_spatial_and_global,
                     extract_zero_truncation_diff_topology,
@@ -294,6 +329,7 @@ class RTX4060GuardBundle:
                 )
 
                 v2 = self._ensure_spatial_true_jepa_v2()
+                ver = "v2.5_rollout_mpc" if self._spatial_true_jepa_v25_ckpt.exists() else "v2_spatial_hunk"
                 with Image.open(current_image_path) as im:
                     p0, s0 = encode_clip_spatial_and_global(
                         vg.clip,
@@ -320,24 +356,26 @@ class RTX4060GuardBundle:
                 )
                 s_hat = im_out["s_hat_global"].cpu().numpy()[0]
                 grid = im_out["patch_delta_7x7"].cpu().numpy()[0]
+                peak_val = float(grid.max())
+                mean_val = float(grid.mean())
                 pos_sim = float(np.dot(s_hat, pos_v))
                 neg_sim = float(np.dot(s_hat, neg_v))
                 cur_pos = float(np.dot(s0[0], pos_v))
                 cur_neg = float(np.dot(s0[0], neg_v))
-                energy_after = neg_sim - pos_sim
+                energy_after = (neg_sim - pos_sim) + float(lambda_peak) * peak_val
                 energy_before = cur_neg - cur_pos
                 energy_delta = energy_after - energy_before
                 self.imaginations += 1
                 return {
                     "mode": "zero_browser_true_jepa_imagination",
-                    "model_version": "v2_spatial_hunk",
+                    "model_version": ver,
                     "predicted_energy": round(energy_after, 4),
                     "energy_delta": round(energy_delta, 4),
                     "predicted_goal_cosine": round(pos_sim, 4),
                     "predicted_defect_cosine": round(neg_sim, 4),
                     "latent_delta_norm": round(float(im_out["delta_norm"][0].item()), 4),
-                    "patch_delta_peak": round(float(grid.max()), 4),
-                    "patch_delta_mean": round(float(grid.mean()), 4),
+                    "patch_delta_peak": round(peak_val, 4),
+                    "patch_delta_mean": round(mean_val, 4),
                     "hunks_used": len(hs),
                     "needs_browser_verify": abs(energy_delta) < 0.012,
                     "verdict": "IMAGINED_DEGRADATION" if energy_delta > 0.015 else "IMAGINED_OK",
@@ -505,9 +543,11 @@ def create_rtx4060_server(
                             "gpu_name": torch.cuda.get_device_name(0) if guard.device.type == "cuda" else "CPU",
                             "patch_guard_ready": guard.patch_guard is not None,
                             "e2e_v3_enabled": bool(guard.patch_guard and guard.patch_guard.e2e_v3_model is not None),
+                            "shared_unixcoder_layers": int(getattr(guard.patch_guard, "shared_unixcoder_layers", 0)) if guard.patch_guard else 0,
                             "omni_v4_5head_enabled": bool(guard.patch_guard and guard.patch_guard.omni_v4_model is not None),
                             "visual_ui_loaded": guard.visual_guard is not None,
                             "spatial_true_jepa_v2_loaded": guard.spatial_true_jepa_v2 is not None,
+                            "spatial_model_version": "v2.5_rollout_mpc" if guard._spatial_true_jepa_v25_ckpt.exists() else ("v2_spatial_hunk" if guard._spatial_true_jepa_v2_ckpt.exists() else "v1_global"),
                             "terminal_guard_ready": guard.p2_model is not None,
                             "patch_scores": guard.patch_scores,
                             "visual_scores": guard.visual_scores,
@@ -568,6 +608,8 @@ def create_rtx4060_server(
                         current_image_path=str(body.get("current_image_path") or ""),
                         diff_text=str(body.get("diff") or ""),
                         goal_prompt=str(body.get("goal_prompt") or "modern polished SaaS dashboard UI with colorful charts, KPI cards, and data table"),
+                        defect_prompt=str(body.get("defect_prompt") or "broken blank empty dashboard box, clipped cut off page, or raw unstyled plain white HTML wireframe"),
+                        lambda_peak=float(body.get("lambda_peak") or 0.0),
                     )
                     self._send_json(200, {"ok": True, **res_im})
                     return
@@ -680,7 +722,7 @@ def create_rtx4060_server(
 
                     # 1. RTX 4060 Dual-Expert Patch Guard on write/edit/apply_patch actions
                     if action.kind == "write":
-                        diff_txt = _extract_diff_from_raw_action(raw_action)
+                        diff_txt = _extract_diff_from_raw_action(raw_action, repo_root=repo_root)
                         if diff_txt:
                             pg = guard.score_patch_diff(diff_txt, name=action.tool_name)
                             if pg is not None:

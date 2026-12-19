@@ -156,10 +156,29 @@ class CodeJEPAPatchGuard:
 
         self.e2e_v3_model: EndToEndHunkJEPA | None = None
         self.e2e_v3_tokenizer: Any = None
+        self.shared_unixcoder_layers: int = 0
         if e2e_v3_ckpt_path is not None and Path(e2e_v3_ckpt_path).exists():
             vm, _ = EndToEndHunkJEPA.load_checkpoint(e2e_v3_ckpt_path, map_location=self.device)
             self.e2e_v3_model = vm.to(self.device).eval()
             self.e2e_v3_tokenizer = load_unixcoder_tokenizer(encoder_name)
+            # Share frozen embeddings & bottom Transformer layers with `self.encoder.model` to eliminate
+            # redundant UniXcoder VRAM on RTX 4060 8 GB without altering V3's unfrozen top layers.
+            if self.device.type == "cuda":
+                try:
+                    self.e2e_v3_model.encoder.to(dtype=torch.float16)
+                    base_enc = self.encoder.model
+                    v3_enc = self.e2e_v3_model.encoder
+                    n_total = len(v3_enc.encoder.layer)
+                    n_unfrozen = max(0, min(int(self.e2e_v3_model.cfg.unfreeze_layers), n_total))
+                    n_shared = n_total - n_unfrozen
+                    if n_shared > 0 and len(base_enc.encoder.layer) == n_total:
+                        v3_enc.embeddings = base_enc.embeddings
+                        for i in range(n_shared):
+                            v3_enc.encoder.layer[i] = base_enc.encoder.layer[i]
+                        self.shared_unixcoder_layers = n_shared
+                        torch.cuda.empty_cache()
+                except Exception:
+                    self.shared_unixcoder_layers = 0
 
         self.hunk_model: HunkCodeJEPA | None = None
         if self.e2e_v3_model is None and hunk_ckpt_path is not None and Path(hunk_ckpt_path).exists():
@@ -179,7 +198,8 @@ class CodeJEPAPatchGuard:
         if not hunks:
             return 0.5
         toks = self.e2e_v3_tokenizer(hunks, padding=True, truncation=True, max_length=192, return_tensors="pt").to(self.device)
-        with torch.amp.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=(self.device.type == "cuda")):
+        amp_dtype = torch.float16 if self.shared_unixcoder_layers > 0 else torch.bfloat16
+        with torch.amp.autocast(device_type=self.device.type, dtype=amp_dtype, enabled=(self.device.type == "cuda")):
             out = self.e2e_v3_model.encode_hunk(toks["input_ids"], toks["attention_mask"])
         probs = torch.sigmoid(out["logit"].float()).cpu().numpy()
         return float(0.45 * np.mean(probs) + 0.55 * np.max(probs))

@@ -183,6 +183,52 @@ export interface GuardVisualResult {
   readonly rank?: number
 }
 
+export interface ImagineVisualResult {
+  readonly ok?: boolean
+  readonly mode: string
+  readonly model_version: string
+  readonly predicted_energy: number
+  readonly energy_delta: number
+  readonly predicted_goal_cosine: number
+  readonly predicted_defect_cosine: number
+  readonly latent_delta_norm: number
+  readonly patch_delta_peak?: number
+  readonly patch_delta_mean?: number
+  readonly hunks_used?: number
+  readonly needs_browser_verify: boolean
+  readonly verdict: 'IMAGINED_DEGRADATION' | 'IMAGINED_OK'
+  readonly latency_ms: number
+}
+
+export interface VisualPlanCandidate {
+  readonly name: string
+  readonly diff: string
+}
+
+export interface VisualPlanItem {
+  readonly actions: string[]
+  readonly action_indices: number[]
+  readonly total_cost: number
+  readonly final_energy: number
+  readonly step_energies: number[]
+  readonly step_peaks: number[]
+  readonly step_goal_cos: number[]
+  readonly step_defect_cos: number[]
+}
+
+export interface PlanVisualResponse {
+  readonly ok?: boolean
+  readonly mode: string
+  readonly model_version: string
+  readonly horizon: number
+  readonly beam_width: number
+  readonly lambda_peak?: number
+  readonly n_candidates: number
+  readonly best_plan: VisualPlanItem | null
+  readonly plans: VisualPlanItem[]
+  readonly latency_ms: number
+}
+
 export interface GuardDiffRankResponse {
   readonly ok: boolean
   readonly ranked: GuardDiffResult[]
@@ -229,4 +275,13 @@ export interface JepaPluginConfig {
   readonly failMode?: FailMode
   readonly injectOnStart?: boolean
   readonly maxStopSteersPerTurn?: number
+  readonly enableVisualGuard?: boolean
+  readonly visualExtensions?: readonly string[]
+  readonly defaultGoalPrompt?: string
+  readonly defaultDefectPrompt?: string
+  readonly defaultLambdaPeak?: number
+  readonly enablePhysicalRollback?: boolean
+  readonly snapshotDir?: string
+  readonly verifyOnTurnStop?: boolean
+  readonly renderBasePng?: (filePath: string, outPngPath: string) => Promise<boolean>
 }

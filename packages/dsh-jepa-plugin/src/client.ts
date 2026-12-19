@@ -7,9 +7,12 @@ import type {
   GuardDiffRankResponse,
   GuardDiffResult,
   GuardVisualResult,
+  ImagineVisualResult,
+  PlanVisualResponse,
   PredictResponse,
   ShadowCandidateInput,
   ShadowEvalResponse,
+  VisualPlanCandidate,
 } from './types.ts'
 
 export interface JepaClientOptions {
@@ -157,6 +160,48 @@ export class JepaWorldModelClient {
       prompt: params.prompt ?? '',
       width: params.width ?? 800,
       height: params.height ?? 600,
+    })
+  }
+
+  async imagineVisual(params: {
+    readonly currentImagePath: string
+    readonly diff: string
+    readonly goalPrompt?: string
+    readonly defectPrompt?: string
+    readonly lambdaPeak?: number
+  }): Promise<ImagineVisualResult> {
+    return this.post<ImagineVisualResult>('/imagine-visual', {
+      current_image_path: params.currentImagePath,
+      diff: params.diff,
+      ...(params.goalPrompt ? { goal_prompt: params.goalPrompt } : {}),
+      ...(params.defectPrompt ? { defect_prompt: params.defectPrompt } : {}),
+      ...(params.lambdaPeak !== undefined ? { lambda_peak: params.lambdaPeak } : {}),
+    })
+  }
+
+  async planVisual(params: {
+    readonly currentImagePath: string
+    readonly candidateDiffs: ReadonlyArray<VisualPlanCandidate>
+    readonly horizon?: number
+    readonly beamWidth?: number
+    readonly gamma?: number
+    readonly lambdaPeak?: number
+    readonly allowRepeat?: boolean
+    readonly topK?: number
+    readonly goalPrompt?: string
+    readonly defectPrompt?: string
+  }): Promise<PlanVisualResponse> {
+    return this.post<PlanVisualResponse>('/plan-visual', {
+      current_image_path: params.currentImagePath,
+      candidate_diffs: params.candidateDiffs,
+      horizon: params.horizon ?? 2,
+      beam_width: params.beamWidth ?? 4,
+      gamma: params.gamma ?? 0.9,
+      ...(params.lambdaPeak !== undefined ? { lambda_peak: params.lambdaPeak } : {}),
+      allow_repeat: params.allowRepeat ?? false,
+      top_k: params.topK ?? 5,
+      ...(params.goalPrompt ? { goal_prompt: params.goalPrompt } : {}),
+      ...(params.defectPrompt ? { defect_prompt: params.defectPrompt } : {}),
     })
   }
 

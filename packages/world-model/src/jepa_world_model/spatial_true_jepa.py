@@ -118,6 +118,10 @@ def extract_zero_truncation_diff_topology(diff_text: str) -> np.ndarray:
     tot_dom = max(1, dom_add + dom_rem)
     heavy_deletion = 1.0 if (removed_chars > 500 and removed_chars > 3 * max(1, added_chars)) else 0.0
     style_strip_shock = 1.0 if ((style_open_rem > style_open_add or stylesheet_rem > stylesheet_add) and css_rem > css_add + 3) else 0.0
+    # Mutual-exclusion gate: bulk <style>/<link> removal naturally deletes legitimate overflow/height rules;
+    # never misclassify it as a CSS clip/hide repair signal (topo[23]).
+    is_style_removal = (style_strip_shock > 0.0) or (style_open_rem > style_open_add) or (stylesheet_rem > stylesheet_add)
+    css_clip_hide_repair = 0.0 if is_style_removal else float(min(1.0, max(0, clip_rem - clip_add + hide_rem - hide_add) / 3.0))
 
     vec = np.asarray(
         [
@@ -144,11 +148,53 @@ def extract_zero_truncation_diff_topology(diff_text: str) -> np.ndarray:
             float((dom_add - dom_rem) / tot_dom),                     # 20: net DOM/SVG tag ratio [-1, 1]
             heavy_deletion,                                           # 21: heavy deletion shock
             style_strip_shock,                                        # 22: stylesheet/<style> strip shock
-            float(min(1.0, max(0, clip_rem - clip_add + hide_rem - hide_add) / 3.0)),  # 23: CSS clip/hide repair
+            css_clip_hide_repair,                                     # 23: CSS clip/hide repair (gated vs style removal)
         ],
         dtype=np.float32,
     )
     return vec
+
+
+def compute_style_bytes_removed_ratio(diff_text: str) -> float:
+    """Compute fraction of removed diff bytes that belong to <style> / CSS rules (pure structural metric)."""
+    rem_total = 0
+    rem_style = 0
+    in_del_style = False
+    for raw in (diff_text or "").splitlines():
+        if raw.startswith("@@") or raw.startswith("+++") or raw.startswith("---") or raw.startswith("diff --git") or raw.startswith("index "):
+            continue
+        if raw.startswith("-"):
+            line = raw[1:]
+            low = line.lower()
+            n_bytes = len(line.encode("utf-8", errors="ignore")) + 1
+            rem_total += n_bytes
+            if "<style" in low:
+                in_del_style = True
+            if in_del_style or _CSS_PROP_RE.search(low) or ("stylesheet" in low and "<link" in low):
+                rem_style += n_bytes
+            if "</style" in low:
+                in_del_style = False
+    if rem_total == 0:
+        return 0.0
+    return float(min(1.0, rem_style / rem_total))
+
+
+def _update_style_block_depth(text: str, del_depth: int, add_depth: int) -> tuple[int, int]:
+    """Track net open <style> tag depth separately for deleted (-) and added (+) diff lines."""
+    for raw in text.splitlines():
+        if raw.startswith("---") or raw.startswith("+++"):
+            continue
+        if raw.startswith("-"):
+            low = raw[1:].lower()
+            del_depth += low.count("<style") - low.count("</style")
+            if del_depth < 0:
+                del_depth = 0
+        elif raw.startswith("+"):
+            low = raw[1:].lower()
+            add_depth += low.count("<style") - low.count("</style")
+            if add_depth < 0:
+                add_depth = 0
+    return del_depth, add_depth
 
 
 def split_diff_into_multi_hunks(diff_text: str, max_hunks: int = 12, chunk_chars: int = 700) -> list[str]:
@@ -173,15 +219,37 @@ def split_diff_into_multi_hunks(diff_text: str, max_hunks: int = 12, chunk_chars
         if len(seg) <= chunk_chars:
             slices.append(seg)
         else:
-            # Preserve the @@ header context on sliced chunks of very large inline hunks
+            # Preserve the @@ header (and active <style> block tag!) on sliced chunks of large inline hunks
             nl = seg.find("\n")
             hdr = seg[: nl + 1] if nl != -1 else ""
             body = seg[nl + 1 :] if nl != -1 else seg
-            step = max(200, chunk_chars - len(hdr))
-            for pos in range(0, len(body), step):
-                part = (hdr + body[pos : pos + step]).strip()
+            del_depth = 0
+            add_depth = 0
+            pos = 0
+            while pos < len(body):
+                tag_prefix = ""
+                if del_depth > 0 and add_depth == 0:
+                    tag_prefix = "[-<style> deleted]\n"
+                elif add_depth > 0 and del_depth == 0:
+                    tag_prefix = "[+<style> added]\n"
+                step = max(200, chunk_chars - len(hdr) - len(tag_prefix))
+                end = min(len(body), pos + step)
+                if end < len(body):
+                    nl_cut = body.rfind("\n", pos + 200, end)
+                    if nl_cut != -1:
+                        end = nl_cut + 1
+                chunk = body[pos:end]
+                chunk_low = chunk.lower()
+                eff_prefix = ""
+                if tag_prefix == "[-<style> deleted]\n" and "-<style" not in chunk_low and "</style" not in chunk_low:
+                    eff_prefix = tag_prefix
+                elif tag_prefix == "[+<style> added]\n" and "+<style" not in chunk_low and "</style" not in chunk_low:
+                    eff_prefix = tag_prefix
+                part = (hdr + eff_prefix + chunk).strip()
                 if part:
                     slices.append(part)
+                del_depth, add_depth = _update_style_block_depth(chunk, del_depth, add_depth)
+                pos = end
 
     if len(slices) <= max_hunks:
         return slices

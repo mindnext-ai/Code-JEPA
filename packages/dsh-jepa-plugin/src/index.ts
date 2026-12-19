@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { JepaWorldModelClient } from './client.ts'
 import { toolExecutionToAction } from './policy.ts'
 import type {
@@ -12,6 +13,16 @@ import type {
   ToolExecutionResultLike,
   UserMessage,
 } from './types.ts'
+import {
+  AtomicSnapshotStore,
+  BasePngCache,
+  DEFAULT_DEFECT_PROMPT,
+  DEFAULT_GOAL_PROMPT,
+  DEFAULT_VISUAL_EXTENSIONS,
+  extractActionDiffForVisual,
+  isVisualFile,
+  resolveAbsoluteFilePath,
+} from './visual_loop.ts'
 
 export const name = 'jepa-world-model'
 export const inject = ['agents', 'workingDirectory'] as const
@@ -47,11 +58,22 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   })
   const injectOnStart = config.injectOnStart ?? true
   const maxStopSteers = config.maxStopSteersPerTurn ?? 1
+  const enableVisualGuard = config.enableVisualGuard ?? true
+  const visualExtensions = config.visualExtensions ?? DEFAULT_VISUAL_EXTENSIONS
+  const goalPrompt = config.defaultGoalPrompt ?? DEFAULT_GOAL_PROMPT
+  const defectPrompt = config.defaultDefectPrompt ?? DEFAULT_DEFECT_PROMPT
+  const lambdaPeak = config.defaultLambdaPeak ?? 0.0
+  const enablePhysicalRollback = config.enablePhysicalRollback ?? true
+  const verifyOnTurnStop = config.verifyOnTurnStop ?? true
 
   ctx.logger?.info?.(`jepa-world-model: mounted (serverUrl=${client.baseUrl})`)
 
   const lastSurprises = new Map<string, SurpriseReport>()
   const stopSteerCounts = new Map<string, number>()
+  const snapshotStore = new AtomicSnapshotStore(config.snapshotDir)
+  const basePngCache = new BasePngCache({ renderer: config.renderBasePng })
+  const pendingVisualVerify = new Map<string, Map<string, string>>() // sessionId -> (absFilePath -> reason)
+  const lastTurnVisualFile = new Map<string, string>() // sessionId -> most recently edited visual file
 
   ctx.on('agent/created', async ({ agent }: { agent: AgentLike }) => {
     const sessionId = resolveSessionId(agent)
@@ -82,9 +104,26 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
       return next()
     }
 
+    // Capture atomic pre-write snapshots for real physical rollback on write actions
+    if (enablePhysicalRollback && action.kind === 'write' && action.target_files.length > 0) {
+      for (let i = 0; i < action.target_files.length; i++) {
+        const absFile = resolveAbsoluteFilePath(action.target_files[i], repoRoot)
+        try {
+          snapshotStore.capture(`${exec.callId}::${i}`, absFile)
+        } catch {
+          // ignore snapshot capture failures on virtual/mock paths
+        }
+      }
+    }
+
     try {
       const { decision } = await client.predict({ sessionId, repoRoot, action })
       if (decision.decision === 'deny' || decision.decision === 'probe') {
+        if (enablePhysicalRollback && action.kind === 'write') {
+          for (let i = 0; i < action.target_files.length; i++) {
+            snapshotStore.discard(`${exec.callId}::${i}`)
+          }
+        }
         return {
           kind: 'deny',
           reason: decision.reason,
@@ -97,6 +136,53 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
           reason: decision.reason,
         }
       }
+
+      // Tier 0 + Tier 1 zero-browser visual imagination gate on UI file edits
+      if (enableVisualGuard && action.kind === 'write' && action.target_files.length > 0) {
+        const uiTarget = action.target_files.find(f => isVisualFile(f, visualExtensions))
+        if (uiTarget) {
+          const absUiFile = resolveAbsoluteFilePath(uiTarget, repoRoot)
+          if (existsSync(absUiFile)) {
+            const diffText = extractActionDiffForVisual(action.raw_arguments, absUiFile, repoRoot)
+            const basePng = await basePngCache.ensureBasePng(absUiFile)
+            if (basePng && diffText.trim().length > 0) {
+              try {
+                const im = await client.imagineVisual({
+                  currentImagePath: basePng,
+                  diff: diffText,
+                  goalPrompt,
+                  defectPrompt,
+                  lambdaPeak,
+                })
+                if (im.verdict === 'IMAGINED_DEGRADATION') {
+                  for (let i = 0; i < action.target_files.length; i++) {
+                    snapshotStore.discard(`${exec.callId}::${i}`)
+                  }
+                  const peakInfo = im.patch_delta_peak !== undefined ? `, peak=${im.patch_delta_peak.toFixed(2)}` : ''
+                  return {
+                    kind: 'deny',
+                    reason:
+                      `[RTX4060 Spatial-JEPA ${im.model_version} BLOCK energy_delta=${im.energy_delta >= 0 ? '+' : ''}${im.energy_delta.toFixed(4)}` +
+                      `${peakInfo}, ${im.latency_ms}ms] Predicted visual degradation before write (0 browser renders).`,
+                    info: { name: 'JepaVisualGateError', code: 'JEPA_VISUAL_DEGRADATION' },
+                  }
+                }
+                if (im.needs_browser_verify) {
+                  let q = pendingVisualVerify.get(sessionId)
+                  if (!q) {
+                    q = new Map<string, string>()
+                    pendingVisualVerify.set(sessionId, q)
+                  }
+                  q.set(absUiFile, `ambiguous energy_delta=${im.energy_delta.toFixed(4)}`)
+                }
+              } catch (visErr: unknown) {
+                ctx.logger?.warn(`jepa-world-model: imagine-visual skipped: ${String(visErr)}`)
+              }
+            }
+          }
+        }
+      }
+
       return next()
     } catch (error: unknown) {
       ctx.logger?.warn(`jepa-world-model: pre-execute failed (${client.failMode}): ${String(error)}`)
@@ -153,8 +239,59 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         return next()
       }
 
+      const discardSnapshots = () => {
+        if (!enablePhysicalRollback || action.kind !== 'write') return
+        for (let i = 0; i < action.target_files.length; i++) {
+          snapshotStore.discard(`${exec.callId}::${i}`)
+        }
+      }
+
+      const rollbackSnapshots = (): string[] => {
+        if (!enablePhysicalRollback || action.kind !== 'write') return []
+        const restoredFiles: string[] = []
+        for (let i = 0; i < action.target_files.length; i++) {
+          const out = snapshotStore.rollback(`${exec.callId}::${i}`)
+          if (out.restored) {
+            restoredFiles.push(out.filePath)
+          }
+        }
+        return restoredFiles
+      }
+
+      if (enableVisualGuard && action.kind === 'write' && action.target_files.length > 0 && !result.isError) {
+        const uiTarget = action.target_files.find(f => isVisualFile(f, visualExtensions))
+        if (uiTarget) {
+          const absUiFile = resolveAbsoluteFilePath(uiTarget, repoRoot)
+          lastTurnVisualFile.set(sessionId, absUiFile)
+          const queuedReason = pendingVisualVerify.get(sessionId)?.get(absUiFile)
+          if (queuedReason && existsSync(absUiFile)) {
+            pendingVisualVerify.get(sessionId)?.delete(absUiFile)
+            try {
+              const markup = readFileSync(absUiFile, 'utf8')
+              const gv = await client.guardVisual({ markup, prompt: goalPrompt })
+              if (gv.verdict === 'POOR_VISUAL') {
+                const restored = rollbackSnapshots()
+                const crit = gv.visual_critiques.length > 0 ? gv.visual_critiques.join('; ') : 'poor rendered visual integrity'
+                const rbTag = restored.length > 0 ? ` | ROLLED_BACK=${restored.length} file(s)` : ''
+                const msg = `[JEPA Visual Tier-2 VERIFY FAIL score=${gv.visual_score.toFixed(3)}${rbTag}] ${crit} (triggered by ${queuedReason})`
+                return {
+                  kind: 'block',
+                  feedback: [{ type: 'text', text: msg }],
+                  info: { name: 'JepaVisualVerifyError', code: 'JEPA_VISUAL_ROLLBACK' },
+                  additionalContexts: [createTextMessage(msg)],
+                }
+              }
+            } catch (visErr: unknown) {
+              ctx.logger?.warn(`jepa-world-model: tier-2 guard-visual failed: ${String(visErr)}`)
+            }
+          }
+        }
+      }
+
       if (surprise.recommended_action === 'rollback') {
-        const msg = `[JEPA Surprise=${surprise.surprise_score.toFixed(2)} | ROLLBACK] ${surprise.lesson_learned ?? surprise.discrepancies.join('; ')}`
+        const restored = rollbackSnapshots()
+        const rbNote = restored.length > 0 ? ` [PHYSICAL ROLLBACK restored ${restored.length} file(s)]` : ''
+        const msg = `[JEPA Surprise=${surprise.surprise_score.toFixed(2)} | ROLLBACK${rbNote}] ${surprise.lesson_learned ?? surprise.discrepancies.join('; ')}`
         return {
           kind: 'block',
           feedback: [{ type: 'text', text: msg }],
@@ -163,6 +300,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         }
       }
 
+      discardSnapshots()
       const downstream = await next()
       if (surprise.recommended_action === 'replan') {
         const msg = createTextMessage(
@@ -181,6 +319,29 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   ctx.on('agent/turn-stopping', async ({ agent }: { agent: AgentLike }): Promise<void> => {
     const sessionId = resolveSessionId(agent)
     const last = lastSurprises.get(sessionId)
+
+    // Tier-2 end-of-turn visual sanity check if a UI file was touched and not yet verified
+    if (enableVisualGuard && verifyOnTurnStop) {
+      const uiFile = lastTurnVisualFile.get(sessionId)
+      if (uiFile && existsSync(uiFile) && pendingVisualVerify.get(sessionId)?.has(uiFile)) {
+        pendingVisualVerify.get(sessionId)?.delete(uiFile)
+        try {
+          const markup = readFileSync(uiFile, 'utf8')
+          const gv = await client.guardVisual({ markup, prompt: goalPrompt })
+          if (gv.verdict === 'POOR_VISUAL') {
+            agent.steer(
+              createTextMessage(
+                `JEPA Tier-2 end-of-turn visual check flagged ${uiFile} (score=${gv.visual_score.toFixed(3)}: ${gv.visual_critiques.join('; ')}). Fix before finishing.`,
+              ),
+            )
+            return
+          }
+        } catch (visErr: unknown) {
+          ctx.logger?.warn(`jepa-world-model: turn-stopping guard-visual skipped: ${String(visErr)}`)
+        }
+      }
+    }
+
     if (!last || last.recommended_action !== 'rollback') {
       return
     }
@@ -199,4 +360,5 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
 
 export { JepaWorldModelClient } from './client.ts'
 export { classifyTool, extractCommand, extractTargetFiles, toolExecutionToAction } from './policy.ts'
+export { AtomicSnapshotStore, BasePngCache, buildCompactUnifiedDiff, extractActionDiffForVisual, isVisualFile } from './visual_loop.ts'
 export type * from './types.ts'

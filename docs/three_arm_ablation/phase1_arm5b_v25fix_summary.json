@@ -1,0 +1,97 @@
+{
+  "tag": "Arm 5b / V2.5-fix (Phase 1 P1-A: topo[23] gating + <style> hunk prefix, 0 retrain)",
+  "timestamp": "2026-12-20T00:58:38",
+  "retained_baseline_file": "docs/three_arm_ablation/five_arm_unified_summary.json",
+  "bench_a_v25_npz": {
+    "bug_auc": 0.9542,
+    "next_cos": 0.8287,
+    "r1": 0.125,
+    "r3": 0.2857,
+    "mrr": 0.2507,
+    "mpc_wins": 11,
+    "mpc_rate_str": "11/11 (100.0%)",
+    "browser_renders": 0,
+    "ms_per_item": 4.258
+  },
+  "bench_b_v25fix_live": {
+    "bug_auc": 0.9421,
+    "next_cos": 0.9496,
+    "mpc_wins": 6,
+    "mpc_rate_str": "6/6 (100.0%)",
+    "browser_renders": 0,
+    "ms_per_item": 9.26
+  },
+  "bench_c_v25fix_live": {
+    "picked": "C1_clean_polish",
+    "correct": true,
+    "total_ms": 116.6,
+    "browser_renders": 0,
+    "scores": [
+      {
+        "name": "C1_clean_polish",
+        "is_bug": 0,
+        "energy": -0.0778,
+        "peak": 4.151
+      },
+      {
+        "name": "C2_bug_blank_screen",
+        "is_bug": 1,
+        "energy": 0.0364,
+        "peak": 34.543
+      },
+      {
+        "name": "C3_bug_css_clip",
+        "is_bug": 1,
+        "energy": 0.0506,
+        "peak": 28.884
+      },
+      {
+        "name": "C4_bug_strip_css",
+        "is_bug": 1,
+        "energy": 0.0028,
+        "peak": 14.626
+      },
+      {
+        "name": "C5_bug_overlap_chaos",
+        "is_bug": 1,
+        "energy": 0.0534,
+        "peak": 34.327
+      }
+    ]
+  },
+  "bench_d_mpc_2step": {
+    "mpc_2step_top1": "109/109 (100.0%)",
+    "greedy_1step_top1": "95/109 (87.2%)",
+    "repair_combo_top1": "88/88 (100.0%)",
+    "avg_plan_ms": 9.38
+  },
+  "shared_unixcoder_vram_saving_mib": 504.1,
+  "unit_tests": {
+    "python_world_model": "80/80 PASS (30.159s)",
+    "ts_dsh_jepa_plugin": "5/5 PASS (477.78ms)"
+  },
+  "lambda_peak_pareto_sweep_109tasks": {
+    "0.000": "109/109 (100.0%), repair=88/88",
+    "0.002": "109/109 (100.0%), repair=88/88",
+    "0.004": "109/109 (100.0%), repair=88/88",
+    "0.005": "108/109 (99.1%), repair=87/88 (fail: fix_strip_css -> bug_overlap)",
+    "0.006": "108/109 (99.1%), repair=87/88",
+    "0.008": "108/109 (99.1%), repair=87/88",
+    "0.012": "105/109 (96.3%), repair=85/88"
+  },
+  "gpu_console_h2_ablation": {
+    "orig_topo23_1_no_tag": {
+      "C4_h1_energy": -0.066,
+      "C1_card_then_C1_top": -0.0573,
+      "C1_card_then_C4": -0.0639,
+      "status": "FAIL (C4 beat C1_top by 0.0066)"
+    },
+    "fixed_topo23_0_with_style_tag": {
+      "C4_h1_energy": -0.034,
+      "C1_card_then_C1_top": -0.0573,
+      "C1_card_then_C4": -0.0446,
+      "status": "FIXED (C1_top beats C4 by 0.0127; C4 h1 energy degraded +0.0320)"
+    }
+  },
+  "honest_remaining_gap": "While [C1_polish_card, C1_polish_top] (-0.0573) now beats [C1_polish_card, C4_bug_strip_css] (-0.0446), the reversed ordering [C1_polish_top, C4_bug_strip_css] (-0.1115) still beats [C1_polish_top, C1_polish_card] (-0.0994) due to C1_polish_card peak=15.84 & missing >10KB SPA multi-step training data — Phase 2 (V2.6 Top-k/Max pooling + Pushforward + 5k-12k corpus) is the right structural fix."
+}
