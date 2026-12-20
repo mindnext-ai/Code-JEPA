@@ -11,7 +11,20 @@
 
 > **Ordering convention**: Newest results always go at the **top** of this section; older benchmarks follow below in reverse chronological order. Section 2 (Phases 0–5) remains untouched as the historical chronicle.
 
-### 1.1 (Latest) Code-JEPA V2.7c 3-Stream Real Training & M4-C Subtle-Regression Patch Benchmark (M3c + M4-C)
+### 1.1 (Latest) M4-D Sealed External Multi-File Repo Benchmark & Guard Wiring (`V2.7c` Clean Core + Orthogonal L1 Gate)
+
+Wired the winning **clean neural core (`UniXcoder + topo_24`, zero `contract_12` pollution) + orthogonal outer L1 deterministic gate** into [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) (`POST /guard-diff-v27c` + `/health` telemetry), and validated complementarity across **4 brand-new zero-overlap external GitHub repos** (`alpinejs/alpine`, `simonw/sqlite-utils`, `more-itertools/more-itertools`, `tiangolo/typer`; SHAs pinned in [sealed_manifest.json](docs/v27/sealed_manifest.json)):
+
+| Blind Benchmark | Scale / Zero-Overlap | `static_rule` | `l1_gate_only` | `v27b_clean` | **`v27c_clean`** | **`v27c + Ortho L1`** | Logs |
+|---|---|---:|---:|---:|---:|---:|---|
+| **M4-D1 · Sealed External Repos** | `67` real commit pairs (`52` multi-file, `0%` overlap w/ all 30 existing repos) | `0.6045` (AUC `0.6055`) | `0.5522` | `0.8955` (AUC `0.8989`) | **`0.9403` (`63/67`, `+33.6pp` vs rule, AUC `0.8969`)** | **`0.9254` (`62/67`, AUC `0.8901`)** | [m4d_sealed_external_report.json](docs/v27/m4d_sealed_external_report.json) |
+| **M4-C2 · 24 Subtle Regressions** | Syntactically valid, zero truncation, `0%` M1/train overlap | `0.6250` | `0.7083` | `0.7083` | `0.7500` (`destructive=0.00`) | **`0.7917` (`destructive→0.83`, `sig_break→1.00`)** | [m4d_sealed_external_report.json](docs/v27/m4d_sealed_external_report.json) |
+| **M1 · `CF-120` Counterfactuals** | `120` locked blind pairs (`0%` train leak) | `0.7708` | `0.8333` | `0.5542` | `0.6833` | **`0.9333` (`CF-1/2/3/6=1.00`, `CF-4=0.85`, `CF-5=0.75`)** | [m4d_sealed_external_report.json](docs/v27/m4d_sealed_external_report.json) |
+
+- **Per-repo sealed `v27c_clean` PairAcc**: `alpinejs/alpine` **`1.0000`** (`17/17`, AUC `0.9896`) · `simonw/sqlite-utils` **`0.9600`** (`24/25`, AUC `0.9328`) · `more-itertools` **`0.8696`** (`20/23`, AUC `0.8355`) · `tiangolo/typer` **`1.0000`** (`2/2`, AUC `1.0000`).
+- **Honest complementarity takeaway**: `l1_gate_only` scores high on structured synthetic `CF-120` (`0.8333`) but collapses to **`0.5522`** on real messy external commits (`M4-D1`), where clean neural `v27c_clean` reaches **`0.9403` (`+38.8pp`)**. Combining them orthogonally closes the `destructive_op` blind spot while preserving real-world generalization (only 1 legitimate `sqlite-utils` commit triggered an L1 flag).
+
+### 1.2 Code-JEPA V2.7c 3-Stream Real Training & M4-C Subtle-Regression Patch Benchmark (M3c + M4-C)
 
 Directly addressing M3b's untrained-input root cause, **M3c (`CodeJEPAV27c`, `10.20M`, `592.2 MiB` VRAM, `0%` M1 leakage)** trains `code_event_head` + `visual_event_head` + `terminal_event_head` jointly using `37,141` real GitHub/Infra commits (`29,380` train / **`7,761` unseen 4-repo OOD: `werkzeug/serde/gin/zod`**) and evaluates on zero-truncation **M4-C**:
 
@@ -21,7 +34,7 @@ Directly addressing M3b's untrained-input root cause, **M3c (`CodeJEPAV27c`, `10
 | **M4-C2 · 24 Subtle Pairs** | Syntactically valid, zero truncation, `0%` M1/train overlap (12 Python + 12 HTML) | `persistence 0.5000` · `static_rule 0.6250` · `v27b 0.7083` · **`v27c_zero_ct` `0.7500` (`+12.5pp` vs rule; `1.00` on `event_dropped`/`silent_except`/`silent_fallback`/`style_strip`)** · `v27c_real_ct 0.5833` | **Clear design rule**: ultra-sparse heuristic `contract_12` cols (`event_dropped=0.04%`, `destructive_op=0.19%` nonzero in real backend commits) overfit rare commit-direction noise inside `act_enc` (`-0.1667`). Keep neural core clean (`UniXcoder+topo_24`) and enforce rare hard constraints orthogonally at L1. Honest blind spot: `destructive_op=0.00` | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 | **M4-C1 · Live 8 Patches** | `DeepSeek-V4.1-Flash` (4 Python + 4 HTML/CDP, `11,721` tokens) | **`finish_reason=stop`: `16/16 (100%)`** · `A=8/8` · `A2_rule=8/8` · `D_v27c=8/8` · `oracle@2=8/8` | Zero-truncation check confirmed; single-function edits saturate Flash, so real separation appears on `M4-C2` & multi-file repo tasks | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 
-### 1.2 Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
+### 1.3 Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
 
 Following pre-registered protocol [preregistration.yaml](docs/v27/preregistration.yaml) (`commit 831642c`, seeds `[42, 137, 2026]` & falsification criteria locked before running experiments) and [sealed_manifest.json](docs/v27/sealed_manifest.json), we completed the V2.7 suite under strict zero-leakage and falsification-first discipline:
 
@@ -41,7 +54,7 @@ Following pre-registered protocol [preregistration.yaml](docs/v27/preregistratio
 
 ![V2.7 M4 Equal-Budget Ablation Card](docs/v27/m4_agent_ablation_card.png)
 
-### 1.3 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
+### 1.4 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
 
 Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` + Pushforward + Raw/Centered hybrid `SIGReg` + `20×27.9 KB` zero-overlap long-SPA corpus)**:
 
@@ -60,7 +73,7 @@ Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` +
 - **Apples-to-apples `r_eff` (same 160 states)**: `V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`** (train avg `10.80` vs V2.5 `10.05`).
 - **Honest ablation & remaining gaps**: Initial `V2.6` (`2×` long-SPA upsample + centered-only `SIGReg`) reached SaaS `0.9595` and SaaS `k=3` R@3 `95.83%`, but dipped GH-168 to `0.9495 (10/11)`. Balanced `V2.6b` restored `18/18` (`11/11` GH) and achieved **FULL PASS** on live 29 KB console `H=2` at native `lambda_peak=0.0` (`C1_polish_card -> C1_polish_top: -0.2142`, `C1_polish_top -> C1_polish_card: -0.2060` vs `C4` `-0.1589 / -0.1526`, margin `> +0.053`), though GH-168 single-step (`0.9552`) still trails `V2` (`0.9630`) by `0.0078`.
 
-### 1.4 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
+### 1.5 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
 
 Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `H=2` sequences + `72` unseen SaaS `H=3` sequences + `109` `H=2` planning tasks):
 
@@ -76,7 +89,7 @@ Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `
 
 - Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 
-### 1.5 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
+### 1.6 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
 
 To rigorously measure **Vanilla vs JEPA-Like vs 100% Self-Supervised True-JEPA V1 vs Spatial-Hunk True-JEPA V2**, we ran a single controlled comparison on RTX 4060 across **3 strictly unseen OOD benchmarks** (`18` 5-way candidate decisions + `228` real transitions, `0%` overlap with training):
 
@@ -146,7 +159,7 @@ At the very beginning of the project, we briefly pursued a **wrong direction**: 
 ---
 
 ## 3. Repository Structure & Reproduction
-- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`, `puct_mcts.py`, `omni_h_jepa.py`, `v27_observer.py`, `uncertainty.py`, `v27_world_model.py`) & **`91/91` passing unit tests**.
+- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`, `puct_mcts.py`, `omni_h_jepa.py`, `v27_observer.py`, `uncertainty.py`, `v27_world_model.py`) & **`92/92` passing unit tests**.
 - `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin with Tier 0–3 visual loop & atomic rollback (`5/5` tests passing).
 - `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, `eval_5arm_unified_benchmark.py`, `build_spatial_v26_corpus.py`, `train_spatial_v26.py`, `train_omni_h_jepa_proto.py`, `v27_cdp_probe.mjs`, `eval_v27_*.py`, `train_v27_m3*.py`, and `rtx4060_jepa_guard_server.py`.
 - `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `docs/v27/*.json` / `*.jsonl` logs, and **all 23 trained JEPA checkpoints** (`20` `data/*.pt` + `3` `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).

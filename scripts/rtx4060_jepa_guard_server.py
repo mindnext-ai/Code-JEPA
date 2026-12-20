@@ -138,10 +138,12 @@ class RTX4060GuardBundle:
         self._spatial_true_jepa_v2_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v2.pt"
         self._spatial_true_jepa_v25_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v25.pt"
         self._spatial_true_jepa_v26_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v26b.pt"
+        self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._spatial_model_version = "v1_global"
         self.visual_guard: Any = None
         self.true_visual_jepa: Any = None
         self.spatial_true_jepa_v2: Any = None
+        self.v27c_model: Any = None
         self._fallback_code_encoder: FrozenCodeEncoder | None = None
 
         print(f"[RTX4060-OmniGuard] Initializing on {self.device} ...", flush=True)
@@ -212,6 +214,69 @@ class RTX4060GuardBundle:
             self.spatial_true_jepa_v2 = tm.to(self.device).eval()
             self._spatial_model_version = ver
         return self.spatial_true_jepa_v2
+
+    def _ensure_v27c(self) -> Any:
+        if self.v27c_model is None:
+            from jepa_world_model.v27_world_model import CodeJEPAV27
+
+            if not self._v27c_ckpt.exists():
+                raise FileNotFoundError(f"Code-JEPA V2.7c checkpoint missing: {self._v27c_ckpt}")
+            m, _ = CodeJEPAV27.load_checkpoint(self._v27c_ckpt, map_location=self.device)
+            self.v27c_model = m.to(self.device).eval()
+        return self.v27c_model
+
+    @torch.no_grad()
+    def score_patch_v27c(self, diff_text: str, name: str = "patch") -> dict[str, Any] | None:
+        """Score a diff with clean `CodeJEPAV27c` (`UniXcoder + topo_24`, zeroed `contract_12`)
+        plus the orthogonal L1 hard-contract safety gate (kept outside the neural encoder)."""
+        from jepa_world_model.spatial_true_jepa import extract_zero_truncation_diff_topology
+        from jepa_world_model.v27_world_model import (
+            CONTRACT_ACTION_DIM,
+            evaluate_orthogonal_l1_contract_gate,
+        )
+
+        txt = (diff_text or "").strip()
+        if not txt:
+            return None
+        t0 = time.time()
+        l1 = evaluate_orthogonal_l1_contract_gate(txt)
+        with self._lock:
+            code_enc = self._ensure_code_encoder()
+            model = self._ensure_v27c()
+            emb = code_enc.encode_texts([txt[:1600]], batch_size=1).astype(np.float32)
+            topo = extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32)
+            zero_ct = torch.zeros((1, CONTRACT_ACTION_DIM), dtype=torch.float32, device=self.device)
+            emb_t = torch.tensor(emb, device=self.device)
+            out = model.predict(
+                code=emb_t,
+                act_text=emb_t,
+                topo=torch.tensor(topo, device=self.device),
+                contract=zero_ct,
+                event_modality="code" if model.cfg.use_code_event_head else "shared",
+            )
+            neural_risk = float(out["event_risk"].item())
+            epi_std = float(out["epi_std"].item())
+            self.patch_scores += 1
+
+        combined_risk = min(1.0, max(neural_risk, float(l1["l1_penalty"])))
+        if l1["hard_block"] or combined_risk >= self.patch_block_threshold:
+            decision = "deny"
+        elif combined_risk >= self.patch_ask_threshold or bool(l1["flags"]):
+            decision = "ask"
+        else:
+            decision = "allow"
+        return {
+            "name": name,
+            "model_version": "v2.7c_clean_core_plus_l1_gate",
+            "neural_risk": round(neural_risk, 4),
+            "l1_penalty": l1["l1_penalty"],
+            "l1_flags": l1["flags"],
+            "hard_block": l1["hard_block"],
+            "combined_risk": round(combined_risk, 4),
+            "epi_std": round(epi_std, 4),
+            "decision": decision,
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
 
     @torch.no_grad()
     def plan_visual_actions(
@@ -560,6 +625,9 @@ def create_rtx4060_server(
                             "visual_ui_loaded": guard.visual_guard is not None,
                             "spatial_true_jepa_v2_loaded": guard.spatial_true_jepa_v2 is not None,
                             "spatial_model_version": guard._select_spatial_ckpt()[1],
+                            "v27c_available": guard._v27c_ckpt.exists(),
+                            "v27c_loaded": guard.v27c_model is not None,
+                            "v27c_version": "v2.7c_clean_core_plus_l1_gate",
                             "terminal_guard_ready": guard.p2_model is not None,
                             "patch_scores": guard.patch_scores,
                             "visual_scores": guard.visual_scores,
@@ -613,6 +681,33 @@ def create_rtx4060_server(
                     res["blocked"] = bool(res["regression_risk"] >= thr)
                     res["threshold"] = thr
                     self._send_json(200, {"ok": True, **res})
+                    return
+
+                if parsed.path == "/guard-diff-v27c":
+                    if "patches" in body and isinstance(body["patches"], list):
+                        ranked_v27c = []
+                        for i, item in enumerate(body["patches"], 1):
+                            if not isinstance(item, dict):
+                                continue
+                            sc = guard.score_patch_v27c(
+                                str(item.get("diff") or ""),
+                                name=str(item.get("name") or f"patch_{i}"),
+                            )
+                            if sc is not None:
+                                ranked_v27c.append(sc)
+                        ranked_v27c.sort(key=lambda x: float(x["combined_risk"]))
+                        for idx, item in enumerate(ranked_v27c, 1):
+                            item["rank"] = idx
+                        self._send_json(200, {"ok": True, "ranked": ranked_v27c})
+                        return
+                    res_c = guard.score_patch_v27c(
+                        str(body.get("diff") or ""),
+                        name=str(body.get("name") or "staged_diff"),
+                    )
+                    if res_c is None:
+                        self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_diff"})
+                        return
+                    self._send_json(200, {"ok": True, **res_c})
                     return
 
                 if parsed.path == "/imagine-visual":

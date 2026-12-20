@@ -61,13 +61,41 @@
   "sealed_ood_external_slots": {
     "class_a_frontend_dom_interaction": {
       "target_count": 10,
-      "status": "pending_collection_after_m1_diagnostic",
-      "repos": []
+      "collected_count": 1,
+      "status": "partially_populated_zero_overlap",
+      "repos": [
+        {
+          "repo": "alpinejs/alpine",
+          "local_dir": "data/sealed_external/alpinejs__alpine",
+          "head_sha": "5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040",
+          "shallow_commits": 40
+        }
+      ]
     },
     "class_b_nonvisual_backend_cli": {
       "target_count": 10,
-      "status": "pending_collection_after_m1_diagnostic",
-      "repos": []
+      "collected_count": 3,
+      "status": "partially_populated_zero_overlap",
+      "repos": [
+        {
+          "repo": "simonw/sqlite-utils",
+          "local_dir": "data/sealed_external/simonw__sqlite-utils",
+          "head_sha": "ede1f8ff4d8b0c3de3559bebe92ee57c2d2bc564",
+          "shallow_commits": 55
+        },
+        {
+          "repo": "tiangolo/typer",
+          "local_dir": "data/sealed_external/tiangolo__typer",
+          "head_sha": "22c3b597b15ea3d154108adaff709ac3de299fcb",
+          "shallow_commits": 40
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "local_dir": "data/sealed_external/more-itertools__more-itertools",
+          "head_sha": "38a26e64cb4527d8130cc1c64bb182cd3841946e",
+          "shallow_commits": 249
+        }
+      ]
     },
     "class_c_temporal_ood_reserved": {
       "target_count": 5,

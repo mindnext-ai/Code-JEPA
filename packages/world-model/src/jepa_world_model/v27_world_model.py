@@ -150,6 +150,50 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
     )
 
 
+def evaluate_orthogonal_l1_contract_gate(diff_text: str) -> dict[str, Any]:
+    """Orthogonal L1 deterministic hard-contract gate kept OUTSIDE the neural encoder.
+
+    M3c / M4-C empirically showed that ultra-sparse structural flags (`event_dropped=0.04%`,
+    `destructive_op=0.19%` nonzero in real backend commits) degrade the neural head when fed
+    into `act_enc` (`-0.1667` on 24 subtle regression pairs). Running them orthogonally outside
+    the clean `UniXcoder + topo_24` core preserves neural generalization while catching rare
+    catastrophic regressions deterministically.
+    """
+    ct = extract_cross_contract_action_features(diff_text)
+    flags: list[str] = []
+    penalty = 0.0
+    hard_block = False
+    if ct[8] > 0.5:
+        flags.append("destructive_op")
+        penalty += 0.85
+        hard_block = True
+    if ct[7] > 0.5:
+        flags.append("style_strip")
+        penalty += 0.80
+        hard_block = True
+    if ct[2] > 0.5:
+        flags.append("silent_except")
+        penalty += 0.55
+    if ct[3] > 0.5:
+        flags.append("signature_break")
+        penalty += 0.50
+    if ct[0] > 0.5:
+        flags.append("event_dropped")
+        penalty += 0.50
+    if ct[6] > 0.0:
+        flags.append("css_clip")
+        penalty += 0.45
+    if ct[9] > 0.5:
+        flags.append("silent_fallback")
+        penalty += 0.25
+    return {
+        "flags": flags,
+        "l1_penalty": round(min(1.0, penalty), 4),
+        "hard_block": hard_block,
+        "contract_12": [round(float(x), 4) for x in ct],
+    }
+
+
 @dataclass
 class CodeJEPAV27Config:
     code_dim: int = 768

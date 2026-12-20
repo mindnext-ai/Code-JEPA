@@ -173,6 +173,20 @@ class TestV27M3WorldModel(unittest.TestCase):
         self.assertIsNone(next(m.visual_event_head.parameters()).grad)
         self.assertIsNone(next(m.terminal_event_head.parameters()).grad)
 
+    def test_orthogonal_l1_contract_gate(self) -> None:
+        from jepa_world_model.v27_world_model import evaluate_orthogonal_l1_contract_gate
+
+        d_dest = "--- a/m.py\n+++ b/m.py\n@@ -1,2 +1,2 @@\n-del items[k]\n+items.clear()\n"
+        g_dest = evaluate_orthogonal_l1_contract_gate(d_dest)
+        self.assertTrue(g_dest["hard_block"])
+        self.assertIn("destructive_op", g_dest["flags"])
+
+        d_clean = "--- a/m.py\n+++ b/m.py\n@@ -1,1 +1,3 @@\n+if x < 0:\n+    raise ValueError('bad')\n return x\n"
+        g_clean = evaluate_orthogonal_l1_contract_gate(d_clean)
+        self.assertFalse(g_clean["hard_block"])
+        self.assertEqual(g_clean["flags"], [])
+        self.assertEqual(g_clean["l1_penalty"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
