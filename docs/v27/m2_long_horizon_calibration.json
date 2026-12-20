@@ -1,0 +1,169 @@
+{
+  "preregistration_ref": "docs/v27/preregistration.yaml (commit 831642c)",
+  "elapsed_sec": 8.9,
+  "n_id_h8_walks": 220,
+  "n_ood_h8_walks": 220,
+  "closed_loop_horizons_ood": {
+    "v2": {
+      "per_horizon": {
+        "H1": {
+          "cos": 0.7945,
+          "err_1_minus_cos": 0.2055,
+          "error_growth_ratio": 1.0,
+          "bug_auc": 0.876,
+          "r3": 0.1682,
+          "mrr": 0.1549,
+          "mean_peak": 24.23
+        },
+        "H2": {
+          "cos": 0.7622,
+          "err_1_minus_cos": 0.2378,
+          "error_growth_ratio": 1.157,
+          "bug_auc": 0.525,
+          "r3": 0.0727,
+          "mrr": 0.0804,
+          "mean_peak": 20.27
+        },
+        "H4": {
+          "cos": 0.6951,
+          "err_1_minus_cos": 0.3049,
+          "error_growth_ratio": 1.484,
+          "bug_auc": 0.5739,
+          "r3": 0.0318,
+          "mrr": 0.0424,
+          "mean_peak": 17.58
+        },
+        "H8": {
+          "cos": 0.5878,
+          "err_1_minus_cos": 0.4122,
+          "error_growth_ratio": 2.005,
+          "bug_auc": 0.5225,
+          "r3": 0.0409,
+          "mrr": 0.0496,
+          "mean_peak": 11.62
+        }
+      }
+    },
+    "v25": {
+      "per_horizon": {
+        "H1": {
+          "cos": 0.7904,
+          "err_1_minus_cos": 0.2096,
+          "error_growth_ratio": 1.0,
+          "bug_auc": 0.8712,
+          "r3": 0.1636,
+          "mrr": 0.1502,
+          "mean_peak": 24.64
+        },
+        "H2": {
+          "cos": 0.7927,
+          "err_1_minus_cos": 0.2073,
+          "error_growth_ratio": 0.989,
+          "bug_auc": 0.7597,
+          "r3": 0.1,
+          "mrr": 0.0954,
+          "mean_peak": 23.61
+        },
+        "H4": {
+          "cos": 0.7714,
+          "err_1_minus_cos": 0.2286,
+          "error_growth_ratio": 1.091,
+          "bug_auc": 0.7286,
+          "r3": 0.0727,
+          "mrr": 0.088,
+          "mean_peak": 23.75
+        },
+        "H8": {
+          "cos": 0.6893,
+          "err_1_minus_cos": 0.3107,
+          "error_growth_ratio": 1.482,
+          "bug_auc": 0.6369,
+          "r3": 0.0545,
+          "mrr": 0.0574,
+          "mean_peak": 19.49
+        }
+      }
+    },
+    "v26b": {
+      "per_horizon": {
+        "H1": {
+          "cos": 0.7931,
+          "err_1_minus_cos": 0.2069,
+          "error_growth_ratio": 1.0,
+          "bug_auc": 0.8887,
+          "r3": 0.1682,
+          "mrr": 0.1631,
+          "mean_peak": 33.49
+        },
+        "H2": {
+          "cos": 0.7955,
+          "err_1_minus_cos": 0.2045,
+          "error_growth_ratio": 0.988,
+          "bug_auc": 0.776,
+          "r3": 0.0909,
+          "mrr": 0.0982,
+          "mean_peak": 32.3
+        },
+        "H4": {
+          "cos": 0.7689,
+          "err_1_minus_cos": 0.2311,
+          "error_growth_ratio": 1.117,
+          "bug_auc": 0.7586,
+          "r3": 0.0773,
+          "mrr": 0.0844,
+          "mean_peak": 31.5
+        },
+        "H8": {
+          "cos": 0.6683,
+          "err_1_minus_cos": 0.3317,
+          "error_growth_ratio": 1.604,
+          "bug_auc": 0.645,
+          "r3": 0.0273,
+          "mrr": 0.0383,
+          "mean_peak": 23.08
+        }
+      }
+    }
+  },
+  "uncertainty_and_calibration": {
+    "n_cal_edges": 220,
+    "n_ood_edges": 363,
+    "ece_raw_ood": 0.2344,
+    "ece_calibrated_ood": 0.1508,
+    "ood_uncertainty_auroc_epi": 0.5822,
+    "ood_uncertainty_auroc_pred_err": 0.5142,
+    "ood_uncertainty_auroc_combined": 0.5535,
+    "aurc_calibrated": 0.4304,
+    "aurc_random_baseline": 0.7107,
+    "horizon_uncertainty_growth_ood": {
+      "mean_cum_epi_u": {
+        "H1": 0.1434,
+        "H2": 0.2639,
+        "H4": 0.4883,
+        "H8": 0.9301
+      },
+      "mean_l2_err": {
+        "H1": 0.585,
+        "H2": 0.5624,
+        "H4": 0.5951,
+        "H8": 0.6145
+      },
+      "spearman_u_vs_err_across_H": 0.2237
+    },
+    "active_verification_policies": {
+      "fixed_threshold": {
+        "verify_rate": 0.5813,
+        "unverified_error_rate": 0.1708
+      },
+      "calibrated_threshold": {
+        "verify_rate": 0.5592,
+        "unverified_error_rate": 0.1846
+      },
+      "risk_budget": {
+        "verify_rate": 0.6171,
+        "unverified_error_rate": 0.1515
+      }
+    }
+  },
+  "preregistered_m2_gate_pass": false
+}
