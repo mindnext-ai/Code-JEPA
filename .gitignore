@@ -24,3 +24,5 @@ data/*
 !data/*.meta.json
 !data/terminal_bench_*.json
 !data/*.jsonl
+data/v28_train_diffs.jsonl
+data/v28_sealed_diffs.jsonl

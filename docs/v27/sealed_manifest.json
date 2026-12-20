@@ -61,39 +61,81 @@
   "sealed_ood_external_slots": {
     "class_a_frontend_dom_interaction": {
       "target_count": 10,
-      "collected_count": 1,
-      "status": "partially_populated_zero_overlap",
+      "collected_count": 4,
+      "status": "populated_zero_overlap",
       "repos": [
         {
           "repo": "alpinejs/alpine",
           "local_dir": "data/sealed_external/alpinejs__alpine",
           "head_sha": "5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040",
-          "shallow_commits": 40
+          "harvested_pairs": 17
+        },
+        {
+          "repo": "floating-ui/floating-ui",
+          "local_dir": "data/sealed_external/floating-ui__floating-ui",
+          "head_sha": "799dfa3c01a50f6e777ea5bf543e5d9865f4cc9c",
+          "harvested_pairs": 24
+        },
+        {
+          "repo": "markedjs/marked",
+          "local_dir": "data/sealed_external/markedjs__marked",
+          "head_sha": "2b6b2f7ff9939394ec797957dce906bc580f54ce",
+          "harvested_pairs": 26
+        },
+        {
+          "repo": "radix-ui/primitives",
+          "local_dir": "data/sealed_external/radix-ui__primitives",
+          "head_sha": "72b4895e768dd6d54ba7e737413b0e48baad43a3",
+          "harvested_pairs": 23
         }
       ]
     },
     "class_b_nonvisual_backend_cli": {
       "target_count": 10,
-      "collected_count": 3,
-      "status": "partially_populated_zero_overlap",
+      "collected_count": 7,
+      "status": "populated_zero_overlap",
       "repos": [
         {
-          "repo": "simonw/sqlite-utils",
-          "local_dir": "data/sealed_external/simonw__sqlite-utils",
-          "head_sha": "ede1f8ff4d8b0c3de3559bebe92ee57c2d2bc564",
-          "shallow_commits": 55
+          "repo": "fabian-hiller/valibot",
+          "local_dir": "data/sealed_external/fabian-hiller__valibot",
+          "head_sha": "373d6a5d04e912683a8dca506300407904d11750",
+          "harvested_pairs": 24
         },
         {
-          "repo": "tiangolo/typer",
-          "local_dir": "data/sealed_external/tiangolo__typer",
-          "head_sha": "22c3b597b15ea3d154108adaff709ac3de299fcb",
-          "shallow_commits": 40
+          "repo": "litestar-org/litestar",
+          "local_dir": "data/sealed_external/litestar-org__litestar",
+          "head_sha": "a6aebc666db3c4b48be0c93daedb0b421e1003e9",
+          "harvested_pairs": 25
         },
         {
           "repo": "more-itertools/more-itertools",
           "local_dir": "data/sealed_external/more-itertools__more-itertools",
           "head_sha": "38a26e64cb4527d8130cc1c64bb182cd3841946e",
-          "shallow_commits": 249
+          "harvested_pairs": 24
+        },
+        {
+          "repo": "simonw/sqlite-utils",
+          "local_dir": "data/sealed_external/simonw__sqlite-utils",
+          "head_sha": "ede1f8ff4d8b0c3de3559bebe92ee57c2d2bc564",
+          "harvested_pairs": 28
+        },
+        {
+          "repo": "tiangolo/typer",
+          "local_dir": "data/sealed_external/tiangolo__typer",
+          "head_sha": "22c3b597b15ea3d154108adaff709ac3de299fcb",
+          "harvested_pairs": 8
+        },
+        {
+          "repo": "tokio-rs/axum",
+          "local_dir": "data/sealed_external/tokio-rs__axum",
+          "head_sha": "b04b2988591c79793d964ebdac2b50e88eccc648",
+          "harvested_pairs": 23
+        },
+        {
+          "repo": "usememos/memos",
+          "local_dir": "data/sealed_external/usememos__memos",
+          "head_sha": "3f0390d2f876fa0fb08e70809b42e5151d422dfd",
+          "harvested_pairs": 28
         }
       ]
     },
