@@ -1,0 +1,103 @@
+{
+  "preregistration_ref": "docs/v27/preregistration.yaml (commit 831642c)",
+  "elapsed_sec": 130.7,
+  "peak_vram_mb": 592.3,
+  "checkpoint": "data\\code_jepa_v27.pt",
+  "ablations": {
+    "full_v27": {
+      "trainable_params_m": 9.01,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7227,
+      "bench_a_r_eff": 16.36,
+      "bench_a_ood_auroc_knn_maha": 0.8912,
+      "bench_a_ood_auroc_epi": 0.5401,
+      "bench_b_terminal_ood_auc": 0.7917,
+      "bench_b_terminal_ood_cos": 0.9687,
+      "bench_c_m1_cf120_zeroshot_acc": 0.5042,
+      "bench_c_m1_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.7,
+        "CF-2_nonvisual_backend_logic": 0.6,
+        "CF-3_local_ok_global_break": 0.45,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    },
+    "no_delta_loss": {
+      "trainable_params_m": 9.01,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7293,
+      "bench_a_r_eff": 12.64,
+      "bench_a_ood_auroc_knn_maha": 0.9023,
+      "bench_a_ood_auroc_epi": 0.5388,
+      "bench_b_terminal_ood_auc": 0.7904,
+      "bench_b_terminal_ood_cos": 0.9684,
+      "bench_c_m1_cf120_zeroshot_acc": 0.5375,
+      "bench_c_m1_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.7,
+        "CF-2_nonvisual_backend_logic": 0.75,
+        "CF-3_local_ok_global_break": 0.5,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    },
+    "no_sigreg": {
+      "trainable_params_m": 9.01,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.9986,
+      "bench_a_r_eff": 2.06,
+      "bench_a_ood_auroc_knn_maha": 0.4438,
+      "bench_a_ood_auroc_epi": 0.5017,
+      "bench_b_terminal_ood_auc": 0.7927,
+      "bench_b_terminal_ood_cos": 0.9998,
+      "bench_c_m1_cf120_zeroshot_acc": 0.5208,
+      "bench_c_m1_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.45,
+        "CF-2_nonvisual_backend_logic": 0.75,
+        "CF-3_local_ok_global_break": 0.7,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.725,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    },
+    "visual_only": {
+      "trainable_params_m": 9.01,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7264,
+      "bench_a_r_eff": 16.0,
+      "bench_a_ood_auroc_knn_maha": 0.8921,
+      "bench_a_ood_auroc_epi": 0.5382,
+      "bench_c_m1_cf120_zeroshot_acc": 0.4708,
+      "bench_c_m1_per_cat": {
+        "CF-1_visual_same_semantic_diff": 1.0,
+        "CF-2_nonvisual_backend_logic": 0.2,
+        "CF-3_local_ok_global_break": 0.35,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    },
+    "terminal_only": {
+      "trainable_params_m": 9.01,
+      "bench_b_terminal_ood_auc": 0.7859,
+      "bench_b_terminal_ood_cos": 0.9716,
+      "bench_c_m1_cf120_zeroshot_acc": 0.7792,
+      "bench_c_m1_per_cat": {
+        "CF-1_visual_same_semantic_diff": 1.0,
+        "CF-2_nonvisual_backend_logic": 1.0,
+        "CF-3_local_ok_global_break": 0.9,
+        "CF-4_surface_goal_risk_diff": 0.0,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 1.0
+      }
+    }
+  },
+  "preregistered_m3_checks": {
+    "visual_multimodal_delta_vs_unimodal": 0.0,
+    "terminal_multimodal_delta_vs_unimodal": 0.0058,
+    "knn_ood_auroc_beats_m2_05535": true,
+    "knn_ood_auroc_clears_060_gate": true,
+    "terminal_auc_beats_phase3_bare_bge_05094": true
+  }
+}

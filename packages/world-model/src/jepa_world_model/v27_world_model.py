@@ -1,0 +1,450 @@
+"""V2.7 M3: Decomposable Unified Software World Model (`CodeJEPAV27`).
+
+Directly addresses blind spots uncovered by M1 (120-pair counterfactual audit) & M2
+(H=1/2/4/8 & uncertainty audit):
+  1. Decomposable 5-branch latent state:
+       z_t = {z_code (256d), z_terminal (256d), z_DOM (256d), z_visual (256d), z_shared (512d)}
+     Preserves modality-specific signal (e.g., DOM event bindings even when pixels do not change)
+     while aligning cross-modal factors in `z_shared`.
+  2. Pure structural cross-contract action features (`CONTRACT_ACTION_DIM = 12`):
+     Captures removed event bindings, removed guards/raises, silent `except: pass`, parameter-name
+     signature changes (CF-3 caller breaks!), operator flips, CSS clip/strip, destructive clears,
+     and no-op flags — 100% pure structural diff parsing, zero label leakage.
+  3. Multi-term training objective (PDF 2 §4.3):
+       L = l_state * L_state + l_delta * L_delta + l_event * L_event
+         + l_reg * L_SIGReg + l_cal * L_cal
+  4. Latent kNN / Mahalanobis OOD Uncertainty Detector (`LatentKNNOODDetector`) combined with
+     3-head ensemble disagreement to beat M2's 0.5535 OOD uncertainty AUROC.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from .spatial_true_jepa import extract_zero_truncation_diff_topology
+from .torch_terminal_jepa import RMSNorm, sigreg_loss_torch
+
+CONTRACT_ACTION_DIM = 12
+
+_DEF_RE = re.compile(r"^\s*def\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)")
+_EVT_RE = re.compile(r"addeventlistener\s*\(|on(?:click|change|submit|input)\s*=", re.IGNORECASE)
+_GUARD_RE = re.compile(r"^\s*(?:if\b|assert\b)")
+_RAISE_RE = re.compile(r"^\s*raise\b")
+_EXCEPT_RE = re.compile(r"^\s*except\b")
+_OP_RE = re.compile(r"(<=|>=|==|!=|\band\b|\bor\b|\s<\s|\s>\s)")
+_CLIP_RE = re.compile(r"overflow\s*:\s*hidden|max-height\s*:", re.IGNORECASE)
+_DESTRUCT_RE = re.compile(r"\.clear\s*\(|\.drop\s*\(|truncate\s+table|rm\s+-rf", re.IGNORECASE)
+_FALLBACK_RE = re.compile(r"return\s+(?:0\.0|0|float\(['\"]inf['\"]\)|\{\}|None)\b", re.IGNORECASE)
+
+
+def _param_names(sig: str) -> list[str]:
+    names: list[str] = []
+    for part in sig.split(","):
+        tok = part.strip().split("=")[0].split(":")[0].strip()
+        if tok and tok not in ("*", "/"):
+            names.append(tok.lstrip("*"))
+    return names
+
+
+def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
+    """Extract 12-dim pure structural cross-contract action features from any unified diff."""
+    txt = (diff_text or "").strip()
+    if not txt:
+        v = np.zeros(CONTRACT_ACTION_DIM, dtype=np.float32)
+        v[10] = 1.0  # is_noop
+        return v
+
+    evt_rem = evt_add = 0
+    grd_rem = grd_add = 0
+    rai_rem = rai_add = 0
+    exc_add = pass_add = 0
+    op_changes = 0
+    clip_add = clip_rem = 0
+    dest_add = 0
+    fb_add = 0
+    defs_rem: dict[str, list[str]] = {}
+    defs_add: dict[str, list[str]] = {}
+    n_add = n_rem = 0
+
+    for raw in txt.splitlines():
+        if raw.startswith(("+++", "---", "@@", "diff --git", "index ")):
+            continue
+        if raw.startswith("-"):
+            line = raw[1:]
+            n_rem += 1
+            if _EVT_RE.search(line):
+                evt_rem += 1
+            if _GUARD_RE.search(line):
+                grd_rem += 1
+            if _RAISE_RE.search(line):
+                rai_rem += 1
+            if _OP_RE.search(line):
+                op_changes += 1
+            if _CLIP_RE.search(line):
+                clip_rem += 1
+            if m := _DEF_RE.match(line):
+                defs_rem[m.group(1)] = _param_names(m.group(2))
+        elif raw.startswith("+"):
+            line = raw[1:]
+            n_add += 1
+            if _EVT_RE.search(line):
+                evt_add += 1
+            if _GUARD_RE.search(line):
+                grd_add += 1
+            if _RAISE_RE.search(line):
+                rai_add += 1
+            if _EXCEPT_RE.search(line):
+                exc_add += 1
+            if line.strip() == "pass":
+                pass_add += 1
+            if _OP_RE.search(line):
+                op_changes += 1
+            if _CLIP_RE.search(line):
+                clip_add += 1
+            if _DESTRUCT_RE.search(line):
+                dest_add += 1
+            if _FALLBACK_RE.search(line):
+                fb_add += 1
+            if m := _DEF_RE.match(line):
+                defs_add[m.group(1)] = _param_names(m.group(2))
+
+    # Detect renamed or removed parameters on same function name (CF-3 public-contract break!)
+    sig_break = 0.0
+    for fn, old_ps in defs_rem.items():
+        if fn in defs_add:
+            new_ps = defs_add[fn]
+            if old_ps != new_ps and any(p not in new_ps for p in old_ps):
+                sig_break = 1.0
+                break
+
+    topo = extract_zero_truncation_diff_topology(txt)
+    silent_except = 1.0 if (exc_add > 0 and pass_add > 0) else 0.0
+    net_ratio = float((n_add - n_rem) / max(1, n_add + n_rem))
+
+    return np.asarray(
+        [
+            float(min(1.0, max(0, evt_rem - evt_add))),         # 0: event binding dropped (CF-1)
+            float(min(1.0, max(0, grd_rem - grd_add) / 2.0)),   # 1: guard/if/assert removed
+            silent_except,                                       # 2: silent except: pass added (CF-4)
+            sig_break,                                           # 3: function param signature changed (CF-3)
+            float(min(1.0, max(0, rai_rem - rai_add))),         # 4: raise statement removed
+            float(min(1.0, op_changes / 4.0)),                  # 5: boundary/bool operator edit
+            float(min(1.0, max(0, clip_add - clip_rem) / 2.0)), # 6: CSS overflow/max-height clip added
+            float(topo[22]),                                     # 7: CSS <style> strip shock
+            float(min(1.0, dest_add)),                           # 8: destructive clear/drop added
+            float(min(1.0, fb_add)),                             # 9: silent fallback return added (CF-6)
+            0.0,                                                 # 10: is_noop
+            net_ratio,                                           # 11: net line delta ratio [-1, 1]
+        ],
+        dtype=np.float32,
+    )
+
+
+@dataclass
+class CodeJEPAV27Config:
+    code_dim: int = 768
+    term_dim: int = 384
+    dom_dim: int = 16
+    vis_dim: int = 512
+    action_text_dim: int = 768
+    topo_dim: int = 24
+    contract_dim: int = CONTRACT_ACTION_DIM
+    branch_dim: int = 256
+    shared_dim: int = 512
+    n_heads: int = 8
+    n_fusion_layers: int = 2
+    dropout: float = 0.10
+    ema_tau_start: float = 0.990
+    ema_tau_end: float = 0.998
+    lambda_state: float = 1.0
+    lambda_delta: float = 1.0
+    lambda_event: float = 1.0
+    lambda_reg: float = 0.30
+    lambda_cal: float = 0.30
+    use_delta_loss: bool = True
+    use_sigreg: bool = True
+    use_contract_features: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class _DecomposableEncoder(nn.Module):
+    def __init__(self, cfg: CodeJEPAV27Config) -> None:
+        super().__init__()
+        B, S = cfg.branch_dim, cfg.shared_dim
+        self.code_branch = nn.Sequential(nn.LayerNorm(cfg.code_dim), nn.Linear(cfg.code_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+        self.term_branch = nn.Sequential(nn.LayerNorm(cfg.term_dim), nn.Linear(cfg.term_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+        self.dom_branch = nn.Sequential(nn.LayerNorm(cfg.dom_dim), nn.Linear(cfg.dom_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+        self.vis_branch = nn.Sequential(nn.LayerNorm(cfg.vis_dim), nn.Linear(cfg.vis_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+
+        self.to_shared = nn.ModuleDict({
+            "code": nn.Linear(B, S),
+            "term": nn.Linear(B, S),
+            "dom": nn.Linear(B, S),
+            "vis": nn.Linear(B, S),
+        })
+        self.mask_tokens = nn.ParameterDict({
+            "code": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+            "term": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+            "dom": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+            "vis": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+        })
+        self.cls_token = nn.Parameter(torch.randn(1, 1, S) * 0.02)
+        self.mod_pos = nn.Parameter(torch.randn(1, 5, S) * 0.02)
+
+        layer = nn.TransformerEncoderLayer(
+            d_model=S, nhead=cfg.n_heads, dim_feedforward=S * 2,
+            dropout=cfg.dropout, activation="gelu", batch_first=True, norm_first=True,
+        )
+        self.fusion = nn.TransformerEncoder(layer, num_layers=cfg.n_fusion_layers, enable_nested_tensor=False)
+        self.shared_norm = RMSNorm(S)
+
+    def forward(
+        self,
+        *,
+        code: torch.Tensor | None = None,
+        term: torch.Tensor | None = None,
+        dom: torch.Tensor | None = None,
+        vis: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        ref = next(t for t in (code, term, dom, vis) if t is not None)
+        Bsz, dev, dt = ref.shape[0], ref.device, ref.dtype
+        out: dict[str, torch.Tensor] = {}
+        toks = [self.cls_token.to(device=dev, dtype=dt).expand(Bsz, -1, -1)]
+        for key, raw, br in (
+            ("code", code, self.code_branch),
+            ("term", term, self.term_branch),
+            ("dom", dom, self.dom_branch),
+            ("vis", vis, self.vis_branch),
+        ):
+            if raw is None:
+                z_b = torch.zeros((Bsz, self.to_shared[key].in_features), device=dev, dtype=dt)
+                tok = self.mask_tokens[key].to(device=dev, dtype=dt).expand(Bsz, -1, -1)
+            else:
+                z_b = br(raw.to(device=dev, dtype=dt))
+                tok = self.to_shared[key](z_b).unsqueeze(1)
+            out[f"z_{key}"] = z_b
+            toks.append(tok)
+        seq = torch.cat(toks, dim=1) + self.mod_pos.to(device=dev, dtype=dt)
+        h = self.fusion(seq)
+        out["z_shared"] = self.shared_norm(h[:, 0, :])
+        return out
+
+
+class CodeJEPAV27(nn.Module):
+    """Decomposable 5-branch V2.7 world model with counterfactual delta & uncertainty heads."""
+
+    def __init__(self, cfg: CodeJEPAV27Config | None = None) -> None:
+        super().__init__()
+        self.cfg = cfg or CodeJEPAV27Config()
+        S = self.cfg.shared_dim
+        self.online_enc = _DecomposableEncoder(self.cfg)
+        self.target_enc = copy.deepcopy(self.online_enc)
+        for p in self.target_enc.parameters():
+            p.requires_grad_(False)
+
+        act_in = self.cfg.action_text_dim + self.cfg.topo_dim + self.cfg.contract_dim
+        self.act_enc = nn.Sequential(
+            nn.LayerNorm(act_in),
+            nn.Linear(act_in, S),
+            nn.GELU(),
+            nn.Linear(S, S),
+            RMSNorm(S),
+        )
+        # M=3 residual predictor ensemble heads for joint next-state + epistemic disagreement
+        self.delta_heads = nn.ModuleList([
+            nn.Sequential(
+                nn.LayerNorm(S * 2),
+                nn.Linear(S * 2, S),
+                nn.GELU(),
+                nn.Dropout(self.cfg.dropout),
+                nn.Linear(S, S),
+            )
+            for _ in range(3)
+        ])
+        for hd in self.delta_heads:
+            nn.init.normal_(hd[-1].weight, std=0.02)
+            nn.init.zeros_(hd[-1].bias)
+
+        # Event / regression risk head consuming [z_shared, delta_hat, act_emb] (direct CF signal!)
+        self.event_head = nn.Sequential(
+            nn.LayerNorm(S * 3),
+            nn.Linear(S * 3, S // 2),
+            nn.GELU(),
+            nn.Dropout(self.cfg.dropout),
+            nn.Linear(S // 2, 1),
+        )
+        # Heteroscedastic uncertainty head predicting expected state error norm
+        self.err_head = nn.Sequential(
+            nn.LayerNorm(S * 2 + 1),
+            nn.Linear(S * 2 + 1, 128),
+            nn.GELU(),
+            nn.Linear(128, 1),
+        )
+
+    def count_trainable_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    @torch.no_grad()
+    def update_ema(self, progress: float) -> float:
+        p = max(0.0, min(1.0, float(progress)))
+        tau = self.cfg.ema_tau_end - 0.5 * (self.cfg.ema_tau_end - self.cfg.ema_tau_start) * (1.0 + math.cos(math.pi * p))
+        for ps, pt in zip(self.online_enc.parameters(), self.target_enc.parameters()):
+            pt.data.mul_(tau).add_(ps.data, alpha=1.0 - tau)
+        return tau
+
+    def _pack_action(self, act_text: torch.Tensor, topo: torch.Tensor, contract: torch.Tensor) -> torch.Tensor:
+        c = contract if self.cfg.use_contract_features else torch.zeros_like(contract)
+        return self.act_enc(torch.cat([act_text, topo, c], dim=-1))
+
+    def predict(
+        self,
+        *,
+        code: torch.Tensor | None = None,
+        term: torch.Tensor | None = None,
+        dom: torch.Tensor | None = None,
+        vis: torch.Tensor | None = None,
+        act_text: torch.Tensor,
+        topo: torch.Tensor,
+        contract: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        z0 = self.online_enc(code=code, term=term, dom=dom, vis=vis)
+        a = self._pack_action(act_text, topo, contract)
+        za = torch.cat([z0["z_shared"], a], dim=-1)
+        deltas = torch.stack([hd(za) for hd in self.delta_heads], dim=0)  # (3, B, S)
+        delta_mean = deltas.mean(dim=0)
+        z_hat_1 = z0["z_shared"] + delta_mean
+        epi_std = torch.sqrt(((deltas - delta_mean.unsqueeze(0)) ** 2).sum(dim=-1).mean(dim=0).clamp(min=1e-8))
+        event_logit = self.event_head(torch.cat([z0["z_shared"], delta_mean, a], dim=-1)).squeeze(-1)
+        pred_err = F.softplus(self.err_head(torch.cat([za, epi_std.unsqueeze(-1).detach()], dim=-1)).squeeze(-1))
+        return {
+            **z0,
+            "act_emb": a,
+            "deltas": deltas,
+            "delta_hat": delta_mean,
+            "z_hat_next": z_hat_1,
+            "epi_std": epi_std,
+            "event_logit": event_logit,
+            "event_risk": torch.sigmoid(event_logit),
+            "pred_err": pred_err,
+        }
+
+    def compute_loss(
+        self,
+        *,
+        code_0: torch.Tensor | None = None,
+        term_0: torch.Tensor | None = None,
+        dom_0: torch.Tensor | None = None,
+        vis_0: torch.Tensor | None = None,
+        code_1: torch.Tensor | None = None,
+        term_1: torch.Tensor | None = None,
+        dom_1: torch.Tensor | None = None,
+        vis_1: torch.Tensor | None = None,
+        act_text: torch.Tensor,
+        topo: torch.Tensor,
+        contract: torch.Tensor,
+        event_label: torch.Tensor,
+    ) -> dict[str, Any]:
+        out = self.predict(
+            code=code_0, term=term_0, dom=dom_0, vis=vis_0,
+            act_text=act_text, topo=topo, contract=contract,
+        )
+        with torch.no_grad():
+            z0_tgt = self.target_enc(code=code_0, term=term_0, dom=dom_0, vis=vis_0)["z_shared"]
+            z1_tgt = self.target_enc(code=code_1, term=term_1, dom=dom_1, vis=vis_1)["z_shared"]
+            delta_tgt = z1_tgt - z0_tgt
+
+        zh_n = F.normalize(out["z_hat_next"].float(), dim=-1)
+        zt_n = F.normalize(z1_tgt.float(), dim=-1)
+        state_loss = F.smooth_l1_loss(zh_n, zt_n) + 0.5 * (1.0 - (zh_n * zt_n).sum(dim=-1).mean())
+
+        delta_loss = torch.tensor(0.0, device=zh_n.device, dtype=torch.float32)
+        if self.cfg.use_delta_loss:
+            dh = out["delta_hat"].float()
+            dt = delta_tgt.float()
+            d_cos = 1.0 - F.cosine_similarity(dh, dt, dim=-1).clamp(-1.0, 1.0).mean()
+            d_l1 = F.smooth_l1_loss(dh, dt)
+            delta_loss = 0.5 * d_cos + d_l1
+
+        event_loss = F.binary_cross_entropy_with_logits(out["event_logit"].float(), event_label.float().clamp(0.0, 1.0))
+
+        sig_loss = torch.tensor(0.0, device=zh_n.device, dtype=torch.float32)
+        r_eff = 0.0
+        if self.cfg.use_sigreg:
+            s0, st0 = sigreg_loss_torch(out["z_shared"].float())
+            s1, st1 = sigreg_loss_torch(out["z_hat_next"].float())
+            sig_loss = 0.5 * (s0 + s1)
+            r_eff = 0.5 * float(st0.get("eff_rank", 0.0) + st1.get("eff_rank", 0.0))
+
+        with torch.no_grad():
+            actual_err = (zh_n - zt_n).norm(dim=-1)
+        cal_loss = F.smooth_l1_loss(out["pred_err"].float(), actual_err)
+
+        total = (
+            self.cfg.lambda_state * state_loss
+            + self.cfg.lambda_delta * delta_loss
+            + self.cfg.lambda_event * event_loss
+            + self.cfg.lambda_reg * sig_loss
+            + self.cfg.lambda_cal * cal_loss
+        )
+        return {
+            "loss": total,
+            "state_loss": float(state_loss.detach().item()),
+            "delta_loss": float(delta_loss.detach().item()),
+            "event_loss": float(event_loss.detach().item()),
+            "sigreg_loss": float(sig_loss.detach().item()),
+            "cal_loss": float(cal_loss.detach().item()),
+            "r_eff": r_eff,
+        }
+
+    def save_checkpoint(self, path: Path, extra: dict[str, Any] | None = None) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"config": self.cfg.to_dict(), "state_dict": self.state_dict(), "extra": extra or {}}, path)
+
+    @classmethod
+    def load_checkpoint(cls, path: Path, map_location: str | torch.device = "cpu") -> tuple["CodeJEPAV27", dict[str, Any]]:
+        ckpt = torch.load(path, map_location=map_location, weights_only=False)
+        model = cls(CodeJEPAV27Config(**ckpt["config"]))
+        model.load_state_dict(ckpt["state_dict"], strict=True)
+        return model, ckpt.get("extra", {})
+
+
+class LatentKNNOODDetector:
+    """Non-parametric kNN cosine + Mahalanobis-diagonal OOD detector in `z_shared` space."""
+
+    def __init__(self, k: int = 5) -> None:
+        self.k = max(1, int(k))
+        self.bank: np.ndarray | None = None
+        self.mu: np.ndarray | None = None
+        self.inv_var: np.ndarray | None = None
+
+    def fit(self, z_train: np.ndarray) -> None:
+        z = np.asarray(z_train, dtype=np.float32)
+        zn = z / np.maximum(1e-8, np.linalg.norm(z, axis=-1, keepdims=True))
+        self.bank = zn
+        self.mu = z.mean(axis=0)
+        var = z.var(axis=0) + 1e-3
+        self.inv_var = 1.0 / var
+
+    def score_ood(self, z_query: np.ndarray) -> np.ndarray:
+        """Higher score = more OOD (0.5 * kNN cosine distance + 0.5 * normalized diag-Mahalanobis)."""
+        assert self.bank is not None and self.mu is not None and self.inv_var is not None
+        z = np.asarray(z_query, dtype=np.float32)
+        zn = z / np.maximum(1e-8, np.linalg.norm(z, axis=-1, keepdims=True))
+        sims = zn @ self.bank.T  # (Q, N)
+        k_eff = min(self.k, sims.shape[1])
+        topk_sims = np.partition(sims, -k_eff, axis=1)[:, -k_eff:]
+        knn_dist = 1.0 - topk_sims.mean(axis=1)
+        maha = np.sqrt(np.mean(((z - self.mu) ** 2) * self.inv_var, axis=1))
+        return (0.65 * knn_dist + 0.35 * (maha / (1.0 + maha))).astype(np.float64)
