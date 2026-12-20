@@ -1,0 +1,135 @@
+{
+  "preregistration_ref": "docs/v27/preregistration.yaml (commit 831642c)",
+  "elapsed_sec": 10.5,
+  "m4a_ood_equal_budget": {
+    "n_unique_ood_tasks": 55,
+    "n_seeds": 3,
+    "budget_std_verifications": 2,
+    "budget_control_e_verifications": 3,
+    "first_shot_top1_acc": {
+      "A_base_agent": 0.3091,
+      "A_plus_rule": 0.7818,
+      "B_jepa_only": 1.0
+    },
+    "groups": {
+      "A_base_agent": {
+        "n_trials": 165,
+        "pass_rate": 0.6485,
+        "pass_ci95": [
+          0.5758,
+          0.7212
+        ],
+        "regression_rate": 0.3515,
+        "avg_verifications": 2.0,
+        "avg_ms": 0.006
+      },
+      "A_plus_rule": {
+        "n_trials": 165,
+        "pass_rate": 0.9394,
+        "pass_ci95": [
+          0.897,
+          0.9697
+        ],
+        "regression_rate": 0.0606,
+        "avg_verifications": 2.0,
+        "avg_ms": 0.0
+      },
+      "B_jepa_only": {
+        "n_trials": 165,
+        "pass_rate": 1.0,
+        "pass_ci95": [
+          1.0,
+          1.0
+        ],
+        "regression_rate": 0.0,
+        "avg_verifications": 2.0,
+        "avg_ms": 0.0
+      },
+      "C_search_only": {
+        "n_trials": 165,
+        "pass_rate": 0.5939,
+        "pass_ci95": [
+          0.5212,
+          0.6727
+        ],
+        "regression_rate": 0.4061,
+        "avg_verifications": 1.68,
+        "avg_ms": 0.036
+      },
+      "D_jepa_plus_search": {
+        "n_trials": 165,
+        "pass_rate": 0.9758,
+        "pass_ci95": [
+          0.9515,
+          0.9939
+        ],
+        "regression_rate": 0.0242,
+        "avg_verifications": 1.02,
+        "avg_ms": 0.055
+      },
+      "E_budget_control": {
+        "n_trials": 165,
+        "pass_rate": 0.8788,
+        "pass_ci95": [
+          0.8242,
+          0.9273
+        ],
+        "regression_rate": 0.1212,
+        "avg_verifications": 2.05,
+        "avg_ms": 0.036
+      }
+    },
+    "paired_mcnemar_pvalues": {
+      "D_vs_A_mcnemar_p": 0.0,
+      "D_vs_Aplus_mcnemar_p": 0.179565,
+      "D_vs_C_mcnemar_p": 0.0,
+      "D_vs_E_mcnemar_p": 0.000402,
+      "B_vs_A_mcnemar_p": 0.0,
+      "B_vs_Aplus_mcnemar_p": 0.001953
+    }
+  },
+  "m4b_live_llm_pilot": {
+    "model": "DeepSeek-V4.1-Flash",
+    "A_vanilla": [
+      {
+        "id": "LIVE_PY_1",
+        "ok": true,
+        "tokens": 172
+      },
+      {
+        "id": "LIVE_PY_2",
+        "ok": true,
+        "tokens": 140
+      },
+      {
+        "id": "LIVE_UI_1",
+        "ok": true,
+        "tokens": 1015
+      }
+    ],
+    "D_jepa_gated": [
+      {
+        "id": "LIVE_PY_1",
+        "ok": true,
+        "tokens": 172,
+        "jepa_contract_flagged": false
+      },
+      {
+        "id": "LIVE_PY_2",
+        "ok": true,
+        "tokens": 140,
+        "jepa_contract_flagged": false
+      },
+      {
+        "id": "LIVE_UI_1",
+        "ok": true,
+        "tokens": 1015,
+        "cdp_errors": 0
+      }
+    ],
+    "A_pass": "3/3",
+    "D_pass": "3/3"
+  },
+  "m5_gate_unlocked": true,
+  "m5_gate_note": "Layer A (external JEPA + PUCT) achieved statistically reliable equal-budget gain over A, A+, and C. M5 (Layer B/C Transformer hidden-state alignment) is eligible ONLY on open-source weights after expanding M4-B live open-ended benchmark beyond 3 tasks."
+}

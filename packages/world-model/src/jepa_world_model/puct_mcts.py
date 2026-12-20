@@ -240,21 +240,23 @@ class PersistentPUCTSearcher:
         best_node = root
 
         action_lookup: dict[int, ProposedAction] = {}
-        while self.verifications_used < budget_verifications:
+        iters = 0
+        max_iters = max(24, budget_verifications * 8)
+        while self.verifications_used < budget_verifications and iters < max_iters:
+            iters += 1
             if early_stop_on_pass and best_node.passed:
                 break
             leaf = self._select_leaf(root.node_id)
             if leaf.is_terminal or leaf.depth >= self.max_depth:
                 # Re-visit exhausted terminal node slightly penalized so search backtracks cleanly
                 self._backprop(leaf.node_id, min(leaf.q_value, 0.05))
-                if all(
-                    (self.nodes[cid].is_terminal or self.nodes[cid].depth >= self.max_depth)
-                    for cid in leaf.children
-                ) and leaf.node_id == root.node_id and leaf.expanded:
+                if leaf.node_id == root.node_id and leaf.expanded:
                     break
                 continue
 
-            if not leaf.expanded:
+            if not leaf.verified:
+                target = leaf
+            elif not leaf.expanded:
                 raw_actions = propose_fn(leaf)[: self.max_expansions_per_node]
                 leaf.expanded = True
                 if not raw_actions:
@@ -293,6 +295,9 @@ class PersistentPUCTSearcher:
             else:
                 unverified = [self.nodes[cid] for cid in leaf.children if not self.nodes[cid].verified and not self.nodes[cid].is_terminal]
                 if not unverified:
+                    if leaf.node_id == root.node_id:
+                        break
+                    leaf.is_terminal = True
                     self._backprop(leaf.node_id, leaf.best_subtree_value)
                     continue
                 target = max(unverified, key=lambda n: self._puct_score(leaf, n))
