@@ -1,0 +1,78 @@
+{
+  "manifest_version": "2.7.0",
+  "baseline_tag": "v2.6b-baseline",
+  "baseline_commit": "b841b05",
+  "created_at": "2026-12-20T14:28:00+08:00",
+  "sealed_policy": "Projects listed under sealed_ood and temporal_ood_reserved MUST NOT enter any V2.7 training corpus, prompt tuning, or threshold calibration.",
+  "excluded_existing_train_or_eval_ui_repos": [
+    "bradtraversy__50projects50days",
+    "gabrielecirulli__2048",
+    "startbootstrap__agency",
+    "startbootstrap__clean-blog",
+    "startbootstrap__freelancer",
+    "startbootstrap__sb-admin-2"
+  ],
+  "excluded_existing_git_cache_repos": [
+    "aio-libs__aiohttp",
+    "BurntSushi__ripgrep",
+    "colinhacks__zod",
+    "encode__httpx",
+    "encode__starlette",
+    "encode__uvicorn",
+    "expressjs__express",
+    "fastapi__fastapi",
+    "fmtlib__fmt",
+    "gin-gonic__gin",
+    "honojs__hono",
+    "nlohmann__json",
+    "pallets__click",
+    "pallets__flask",
+    "pallets__jinja",
+    "pallets__werkzeug",
+    "psf__requests",
+    "pydantic__pydantic",
+    "pytest-dev__pytest",
+    "redis__redis",
+    "serde-rs__serde",
+    "spf13__cobra",
+    "Textualize__rich",
+    "vitest-dev__vitest"
+  ],
+  "excluded_existing_benchmarks": [
+    "docs/three_arm_ablation/arm1_vanilla.html",
+    "saas_ood_apps_18_to_23",
+    "longspa_v26_apps_00_to_19",
+    "terminal_bench_v41_heldout12"
+  ],
+  "sprint_v27_1_local_counterfactual_suites": {
+    "description": "Zero-leakage synthetic + deterministic executable counterfactual fixture worlds built independently for M1 diagnostic before collecting external sealed repos.",
+    "zero_overlap_verified": true,
+    "categories": [
+      "CF-1_visual_same_semantic_diff",
+      "CF-2_nonvisual_backend_logic",
+      "CF-3_local_ok_global_break",
+      "CF-4_surface_goal_risk_diff",
+      "CF-5_unseen_action_combo",
+      "CF-6_non_ideal_trajectory"
+    ],
+    "pairs_per_category": 20,
+    "total_pairs": 120
+  },
+  "sealed_ood_external_slots": {
+    "class_a_frontend_dom_interaction": {
+      "target_count": 10,
+      "status": "pending_collection_after_m1_diagnostic",
+      "repos": []
+    },
+    "class_b_nonvisual_backend_cli": {
+      "target_count": 10,
+      "status": "pending_collection_after_m1_diagnostic",
+      "repos": []
+    },
+    "class_c_temporal_ood_reserved": {
+      "target_count": 5,
+      "status": "reserved_post_freeze",
+      "repos": []
+    }
+  }
+}

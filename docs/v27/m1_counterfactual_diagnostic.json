@@ -1,0 +1,152 @@
+{
+  "preregistration_ref": "docs/v27/preregistration.yaml (commit 831642c)",
+  "baseline_tag": "v2.6b-baseline (b841b05)",
+  "elapsed_sec": 65.9,
+  "n_total_pairs": 120,
+  "n_python_executable_verified": 80,
+  "n_real_cdp_ui_pairs": 14,
+  "trajectory_jsonl": "data\\v27_trajectories\\m1_counterfactual_120pairs.jsonl",
+  "models": {
+    "persistence": {
+      "n_pairs": 120,
+      "overall_pair_acc": 0.5,
+      "overall_ci95": [
+        0.5,
+        0.5
+      ],
+      "cf1_cf2_nonvisual_acc": 0.5,
+      "cf1_cf2_ci95": [
+        0.5,
+        0.5
+      ],
+      "per_category_acc": {
+        "CF-1_visual_same_semantic_diff": 0.5,
+        "CF-2_nonvisual_backend_logic": 0.5,
+        "CF-3_local_ok_global_break": 0.5,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.5,
+        "CF-6_non_ideal_trajectory": 0.5
+      }
+    },
+    "static_rule": {
+      "n_pairs": 120,
+      "overall_pair_acc": 0.7708,
+      "overall_ci95": [
+        0.725,
+        0.8167
+      ],
+      "cf1_cf2_nonvisual_acc": 0.8125,
+      "cf1_cf2_ci95": [
+        0.7375,
+        0.8875
+      ],
+      "per_category_acc": {
+        "CF-1_visual_same_semantic_diff": 1.0,
+        "CF-2_nonvisual_backend_logic": 0.625,
+        "CF-3_local_ok_global_break": 0.5,
+        "CF-4_surface_goal_risk_diff": 1.0,
+        "CF-5_unseen_action_combo": 0.5,
+        "CF-6_non_ideal_trajectory": 1.0
+      }
+    },
+    "code_jepa_v1": {
+      "n_pairs": 120,
+      "overall_pair_acc": 0.6083,
+      "overall_ci95": [
+        0.5292,
+        0.6875
+      ],
+      "cf1_cf2_nonvisual_acc": 0.375,
+      "cf1_cf2_ci95": [
+        0.225,
+        0.525
+      ],
+      "per_category_acc": {
+        "CF-1_visual_same_semantic_diff": 0.0,
+        "CF-2_nonvisual_backend_logic": 0.75,
+        "CF-3_local_ok_global_break": 0.95,
+        "CF-4_surface_goal_risk_diff": 0.25,
+        "CF-5_unseen_action_combo": 0.75,
+        "CF-6_non_ideal_trajectory": 0.95
+      }
+    },
+    "code_jepa_v3_1tok": {
+      "n_pairs": 120,
+      "overall_pair_acc": 0.4667,
+      "overall_ci95": [
+        0.3917,
+        0.5417
+      ],
+      "cf1_cf2_nonvisual_acc": 0.4,
+      "cf1_cf2_ci95": [
+        0.2875,
+        0.5125
+      ],
+      "per_category_acc": {
+        "CF-1_visual_same_semantic_diff": 0.5,
+        "CF-2_nonvisual_backend_logic": 0.3,
+        "CF-3_local_ok_global_break": 0.0,
+        "CF-4_surface_goal_risk_diff": 0.75,
+        "CF-5_unseen_action_combo": 0.25,
+        "CF-6_non_ideal_trajectory": 1.0
+      }
+    },
+    "spatial_v26b_ui": {
+      "n_pairs": 14,
+      "overall_pair_acc": 0.5714,
+      "overall_ci95": [
+        0.2857,
+        0.8571
+      ],
+      "cf1_cf2_nonvisual_acc": 0.0,
+      "cf1_cf2_ci95": [
+        0.0,
+        0.0
+      ],
+      "per_category_acc": {
+        "CF-1_visual_same_semantic_diff": 0.0,
+        "CF-4_surface_goal_risk_diff": 1.0,
+        "CF-5_unseen_action_combo": 1.0
+      }
+    },
+    "omni_h_jepa_proto": {
+      "n_pairs": 120,
+      "overall_pair_acc": 0.5083,
+      "overall_ci95": [
+        0.4333,
+        0.5793
+      ],
+      "cf1_cf2_nonvisual_acc": 0.425,
+      "cf1_cf2_ci95": [
+        0.325,
+        0.5375
+      ],
+      "per_category_acc": {
+        "CF-1_visual_same_semantic_diff": 0.5,
+        "CF-2_nonvisual_backend_logic": 0.35,
+        "CF-3_local_ok_global_break": 0.0,
+        "CF-4_surface_goal_risk_diff": 0.75,
+        "CF-5_unseen_action_combo": 0.75,
+        "CF-6_non_ideal_trajectory": 0.7
+      }
+    }
+  },
+  "spatial_v26b_real_cdp_vector_metrics": {
+    "n_ui_pairs": 14,
+    "single_action_error_l2_mean": 0.4328,
+    "counterfactual_diff_l2_mean": 0.1154,
+    "counterfactual_diff_cosine_mean": 0.0075,
+    "counterfactual_diff_cosine_ci95": [
+      -0.0443,
+      0.0612
+    ],
+    "spearman_delta_norm_rho": 0.3294
+  },
+  "preregistered_falsification_check": {
+    "code_v3_beats_static_rule": false,
+    "code_v3_cf1_cf2_above_055": false,
+    "omni_cf1_cf2_above_055": false,
+    "spatial_v26b_diff_cos_positive": true,
+    "honest_diagnosis": "Computed post-run summary: static_rule=0.7708, code_v1=0.6083, code_v3_1tok=0.4667 (CF1+CF2=0.4000), omni_proto=0.5083 (CF1+CF2=0.4250), spatial_v26b_ui_diff_cos=0.0075 (rho=0.3294). Interpret strictly against preregistered falsification_criteria."
+  }
+}
