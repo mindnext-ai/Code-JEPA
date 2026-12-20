@@ -173,6 +173,28 @@
 
 ---
 
+### 阶段 6：Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
+
+基于预注册协议 [preregistration.yaml](docs/v27/preregistration.yaml)（`commit 831642c`，实验前锁定种子 `[42, 137, 2026]` 与证伪红线）和封存清单 [sealed_manifest.json](docs/v27/sealed_manifest.json)，我们以 **100% 零泄漏与证伪优先** 原则完成了 V2.7 全链路实验：
+
+| 里程碑 | 核心内容与实验规模 | 关键实测指标 | 预注册门禁 / 诚实结论 | 原始日志 |
+|---|---|---|---|---|
+| **M0** | 预注册协议与封存边界锁定 | 3 种子 / Bootstrap CI / McNemar / 证伪红线先于实验提交 | ✅ 已锁定基线 `v2.6b-baseline (b841b05)` | [preregistration.yaml](docs/v27/preregistration.yaml) · [sealed_manifest.json](docs/v27/sealed_manifest.json) |
+| **M1** | **120 对反事实诊断**（`80` 条可执行 Python + `14` 对真实 Edge CDP UI / `42` PNG，零 Playwright） | `persistence 0.5000` · `static_rule` **`0.7708`** · `code_v1 0.6083` · `code_v3_1tok 0.4667` (`CF-3=0.00`) · `spatial_v26b_ui 0.5714` (`CF-4/5=1.00`, `CF-1=0.00`, `diff_cos=0.0075`, `ρ=0.3294`) · `omni_proto 0.5083` | ⚠️ **3 条证伪红线触发**：现有单模型在“视觉不变、语义改变”（`CF-1`）与跨文件签名断裂（`CF-3`）上仍弱于静态规则 | [m1_counterfactual_diagnostic.json](docs/v27/m1_counterfactual_diagnostic.json) |
+| **M2** | **`H=1/2/4/8` 闭环漂移与不确定性校准**（`220` 条未见 OOD `H=8` 轨迹） | `V2` 误差 `0.2055→0.4122 (2.005×)` · `V2.5` `0.2096→0.3107 (1.482×)` · **`V2.6b` 全部 4 步长 Bug AUC 第一**（`H1=0.8887, H2=0.7760, H4=0.7586, H8=0.6450`）；温度校准 ECE `0.2344→0.1508 (-35.7%)`，AURC `0.7107→0.4304 (-39.4%)` | ⚠️ **未通过 0.60 门禁**（`combined OOD AUROC=0.5535`, `epi=0.5822 < 0.60`） | [m2_long_horizon_calibration.json](docs/v27/m2_long_horizon_calibration.json) |
+| **M3** | **可分解五分支 `CodeJEPAV27`**（`9.01M`, `592.3 MiB` VRAM, **`0%` M1 泄漏**）+ `kNN+Mahalanobis` OOD 检测 | `full_v27`: Visual OOD AUC `1.0000` · Terminal OOD AUC **`0.7917`**（vs 裸 BGE `0.5094`）· **`kNN+Maha OOD AUROC 0.8912`**（击穿 `0.60` 红线！）· `r_eff=16.36`；去 `L_delta` 秩跌至 `12.64`；去 `SIGReg` 秩坍缩至 **`2.06`**、**OOD AUROC 崩至 `0.4438`** | ⚠️ `terminal_only` 在 `CF-120` 零样本达 `0.7792` (`CF-6=1.00`)，但共享单 `event_head` 的 `full_v27` 跌至 `0.5042` (`CF-6=0.00`，负迁移) | [m3_decomposable_v27_ablation.json](docs/v27/m3_decomposable_v27_ablation.json) |
+| **M3b** | **解耦双模态事件头 `CodeJEPAV27b`**（`9.81M`, `603.4 MiB` VRAM, **`0%` M1 泄漏**） | 相对 `shared_head`: Visual AUC **`1.0000`** · Terminal AUC `0.7917→` **`0.7943`** · `kNN OOD` `0.8912→` **`0.8915`** · `r_eff` `16.36→` **`16.51`**；`CF-2` `0.60→` **`1.00`**、`CF-6` `0.00→0.50`（去 `contract` 升至 `0.85`） | 🔍 **关键根因定位**：`v27b_no_contract` 与 `v27b` 的 Visual/Terminal/kNN 指标**逐位完全相同**——因缓存训练集中 `contract_12=0` 且 `code/dom=None`，零样本测试强行喂入未训练输入列注入了随机权重噪声（`CF-120`: `0.5542→0.3042`, **`-0.2500`**） | [m3b_modality_heads_summary.json](docs/v27/m3b_modality_heads_summary.json) |
+| **M4-A** | **同预算严格盲测消融 A–E**（`55` 未见 OOD 任务 × `3` 种子 = **`165` 配对试次**，预算 `2` 次渲染，`E=3`） | **`A` 盲选 `64.8%`** · `A+` 规则 `93.9%` · **`B (V2.6b)` `100.0%`**（首试 Top-1 **`100.0%`** vs 规则 `78.2%` vs 盲选 `30.9%`；`B vs A+ p=0.00195`）· `C` 纯 PUCT `59.4%` · **`D (JEPA+PUCT)` `97.6%`**（平均仅 **`1.02` 次渲染，减半**；`D vs A/C p<1e-6`, `D vs E p=0.000402`, `D vs A+ p=0.1796`）· `E (1.5×)` `87.9%` | ✅ 同步修复 `PersistentPUCTSearcher.search()` 未验证子节点死循环 Bug；Layer A 在同预算下显著优于 A / C / E | [m4_agent_ablation_report.json](docs/v27/m4_agent_ablation_report.json) |
+| **M4-B** | **Live `DeepSeek-V4.1-Flash` 端到端基准**（初测 `3` 题试点 `A=3/3, D=3/3`；扩展 **`10` 题** = `5` 多约束 Python/SQLite + `5` 交互 HTML/Edge CDP，`20` 次 API 调用，`71,106` Tokens，`0` 超时） | `mean_pass@1 = 0.70` · **`A` 单次盲选 `7/10`**（Py `5/5`, HTML `2/5`）· `A2` 静态规则 Bo2 **`9/10`**（Py `5/5`, HTML `4/5`）· `D` (`V2.7b+结构+CDP` Bo2) **`9/10`**（Py `5/5`, HTML `4/5`，**命中 `100%` Oracle `9/10`**） | ⚠️ **诚实边界与 M5 暂缓**：HTML 失败全部源自 `finish_reason=length`（含 `UI_MODAL_FORM` 双双撞到 `4500` 上限）；`V2.7b` 在“从空到全量文件”生成上的 `jepa_risk` 近饱和（Py `0.0032–0.0048`, UI `0.0000–0.0005`），本次 `+20pp` 来自完整性/结构/CDP 门控而非神经语义区分。**M5（7B LoRA 内部融合）继续保持门禁锁定。** | [m4b_live10_report.json](docs/v27/m4b_live10_report.json) |
+
+![V2.7 M2 长程闭环误差与不确定性校准](docs/v27/m2_long_horizon_curve.png)
+
+![V2.7 M3 可分解五分支世界模型消融报告卡](docs/v27/m3_v27_report_card.png)
+
+![V2.7 M4 同预算盲测消融报告卡](docs/v27/m4_agent_ablation_card.png)
+
+---
+
 ## 三、核心代码、报告与复现方式
 
 ### 关键源码目录
@@ -190,15 +212,15 @@
 ### 运行单元测试与本地服务
 
 ```powershell
-# 1. Python 世界模型全量单元测试（当前 83 项全部通过；TS 插件 5/5 全部通过；共 20 个训练权重）
+# 1. Python 世界模型全量单元测试（当前 90 项全部通过；TS 插件 5/5 全部通过；共 22 个训练权重）
 $env:PYTHONPATH = ".\packages\world-model\src"
 .\.venv-torch\Scripts\python.exe -m unittest discover -s packages\world-model\tests -v
 
-# 2. TypeScript Cordis 插件测试（Node 24 原生执行，4/4 通过）
+# 2. TypeScript Cordis 插件测试（Node 24 原生执行，5/5 通过）
 node --test packages\dsh-jepa-plugin\tests\plugin.test.ts
 
 # 3. 启动 RTX 4060 本地统一世界模型 HTTP 守护服务（127.0.0.1:8765）
 .\.venv-torch\Scripts\python.exe scripts\rtx4060_jepa_guard_server.py
 ```
 
-> **说明**：仓库已包含全部 **17 份自研训练好的 JEPA 模型权重**（`data/*.pt` 与 `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。
+> **说明**：仓库已包含全部 **22 份自研训练好的 JEPA 模型权重**（**19 份** `data/*.pt` 与 **3 份** `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `docs/v27/*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。

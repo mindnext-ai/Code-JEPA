@@ -85,6 +85,66 @@ class TestV27M3WorldModel(unittest.TestCase):
             o2 = m2.eval().predict(code=c0, vis=v0, act_text=at, topo=tp, contract=ct)
             self.assertTrue(torch.allclose(o1["z_shared"], o2["z_shared"], atol=1e-6))
 
+    def test_modality_specific_event_heads_and_backward_compat(self) -> None:
+        from jepa_world_model.v27_world_model import CodeJEPAV27, CodeJEPAV27Config
+
+        cfg = CodeJEPAV27Config(
+            code_dim=24, term_dim=16, dom_dim=16, vis_dim=20,
+            action_text_dim=24, branch_dim=32, shared_dim=64,
+            n_heads=4, n_fusion_layers=2, use_modality_event_heads=True,
+        )
+        m = CodeJEPAV27(cfg)
+        self.assertIsNotNone(m.visual_event_head)
+        self.assertIsNotNone(m.terminal_event_head)
+
+        c0, c1 = torch.randn(4, 24), torch.randn(4, 24)
+        v0, v1 = torch.randn(4, 20), torch.randn(4, 20)
+        t0, t1 = torch.randn(4, 16), torch.randn(4, 16)
+        at, tp, ct = torch.randn(4, 24), torch.randn(4, 24), torch.randn(4, 12)
+        y = torch.tensor([0.0, 1.0, 0.0, 1.0])
+
+        # Visual loss updates visual_event_head and leaves terminal_event_head untouched
+        m.zero_grad(set_to_none=True)
+        res_v = m.compute_loss(
+            vis_0=v0, vis_1=v1, act_text=at, topo=tp, contract=ct, event_label=y, event_modality="visual"
+        )
+        res_v["loss"].backward()
+        self.assertIsNotNone(next(m.visual_event_head.parameters()).grad)
+        self.assertIsNone(next(m.terminal_event_head.parameters()).grad)
+
+        # Terminal loss updates terminal_event_head and leaves visual_event_head untouched
+        m.zero_grad(set_to_none=True)
+        res_t = m.compute_loss(
+            term_0=t0, term_1=t1, act_text=at, topo=tp, contract=ct, event_label=y, event_modality="terminal"
+        )
+        res_t["loss"].backward()
+        self.assertIsNotNone(next(m.terminal_event_head.parameters()).grad)
+        self.assertIsNone(next(m.visual_event_head.parameters()).grad)
+
+        m.eval()
+        ov = m.predict(code=c0, vis=v0, act_text=at, topo=tp, contract=ct, event_modality="visual")["event_logit"]
+        ot = m.predict(code=c0, vis=v0, act_text=at, topo=tp, contract=ct, event_modality="terminal")["event_logit"]
+        self.assertFalse(torch.allclose(ov, ot, atol=1e-6))
+
+        # Round-trip save/load for V2.7b
+        with tempfile.TemporaryDirectory() as td:
+            ck = Path(td) / "v27b.pt"
+            m.save_checkpoint(ck)
+            m2, _ = CodeJEPAV27.load_checkpoint(ck)
+            m2.eval()
+            ov2 = m2.predict(code=c0, vis=v0, act_text=at, topo=tp, contract=ct, event_modality="visual")["event_logit"]
+            ot2 = m2.predict(code=c0, vis=v0, act_text=at, topo=tp, contract=ct, event_modality="terminal")["event_logit"]
+            self.assertTrue(torch.allclose(ov, ov2, atol=1e-6))
+            self.assertTrue(torch.allclose(ot, ot2, atol=1e-6))
+
+        # Legacy V2.7 checkpoint (without use_modality_event_heads in config) still loads strictly
+        legacy = Path(__file__).resolve().parents[3] / "data" / "code_jepa_v27.pt"
+        if legacy.exists():
+            ml, _ = CodeJEPAV27.load_checkpoint(legacy, map_location="cpu")
+            self.assertFalse(ml.cfg.use_modality_event_heads)
+            self.assertIsNone(ml.visual_event_head)
+            self.assertIsNone(ml.terminal_event_head)
+
 
 if __name__ == "__main__":
     unittest.main()

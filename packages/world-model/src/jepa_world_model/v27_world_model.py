@@ -174,6 +174,8 @@ class CodeJEPAV27Config:
     use_delta_loss: bool = True
     use_sigreg: bool = True
     use_contract_features: bool = True
+    # V2.7b opt-in: modality-specific event heads eliminate Visual/Terminal negative transfer on CF-6!
+    use_modality_event_heads: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -278,13 +280,22 @@ class CodeJEPAV27(nn.Module):
             nn.init.zeros_(hd[-1].bias)
 
         # Event / regression risk head consuming [z_shared, delta_hat, act_emb] (direct CF signal!)
-        self.event_head = nn.Sequential(
-            nn.LayerNorm(S * 3),
-            nn.Linear(S * 3, S // 2),
-            nn.GELU(),
-            nn.Dropout(self.cfg.dropout),
-            nn.Linear(S // 2, 1),
-        )
+        def _make_event_head() -> nn.Module:
+            return nn.Sequential(
+                nn.LayerNorm(S * 3),
+                nn.Linear(S * 3, S // 2),
+                nn.GELU(),
+                nn.Dropout(self.cfg.dropout),
+                nn.Linear(S // 2, 1),
+            )
+
+        self.event_head = _make_event_head()
+        if self.cfg.use_modality_event_heads:
+            self.visual_event_head: nn.Module | None = _make_event_head()
+            self.terminal_event_head: nn.Module | None = _make_event_head()
+        else:
+            self.visual_event_head = None
+            self.terminal_event_head = None
         # Heteroscedastic uncertainty head predicting expected state error norm
         self.err_head = nn.Sequential(
             nn.LayerNorm(S * 2 + 1),
@@ -318,6 +329,7 @@ class CodeJEPAV27(nn.Module):
         act_text: torch.Tensor,
         topo: torch.Tensor,
         contract: torch.Tensor,
+        event_modality: str = "shared",  # "shared" | "visual" | "terminal"
     ) -> dict[str, torch.Tensor]:
         z0 = self.online_enc(code=code, term=term, dom=dom, vis=vis)
         a = self._pack_action(act_text, topo, contract)
@@ -326,7 +338,14 @@ class CodeJEPAV27(nn.Module):
         delta_mean = deltas.mean(dim=0)
         z_hat_1 = z0["z_shared"] + delta_mean
         epi_std = torch.sqrt(((deltas - delta_mean.unsqueeze(0)) ** 2).sum(dim=-1).mean(dim=0).clamp(min=1e-8))
-        event_logit = self.event_head(torch.cat([z0["z_shared"], delta_mean, a], dim=-1)).squeeze(-1)
+        ev_in = torch.cat([z0["z_shared"], delta_mean, a], dim=-1)
+        if event_modality == "visual" and self.visual_event_head is not None:
+            head = self.visual_event_head
+        elif event_modality == "terminal" and self.terminal_event_head is not None:
+            head = self.terminal_event_head
+        else:
+            head = self.event_head
+        event_logit = head(ev_in).squeeze(-1)
         pred_err = F.softplus(self.err_head(torch.cat([za, epi_std.unsqueeze(-1).detach()], dim=-1)).squeeze(-1))
         return {
             **z0,
@@ -355,10 +374,12 @@ class CodeJEPAV27(nn.Module):
         topo: torch.Tensor,
         contract: torch.Tensor,
         event_label: torch.Tensor,
+        event_modality: str = "shared",
     ) -> dict[str, Any]:
         out = self.predict(
             code=code_0, term=term_0, dom=dom_0, vis=vis_0,
             act_text=act_text, topo=topo, contract=contract,
+            event_modality=event_modality,
         )
         with torch.no_grad():
             z0_tgt = self.target_enc(code=code_0, term=term_0, dom=dom_0, vis=vis_0)["z_shared"]

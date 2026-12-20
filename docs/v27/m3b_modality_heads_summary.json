@@ -1,0 +1,119 @@
+{
+  "preregistration_ref": "docs/v27/preregistration.yaml (commit 831642c)",
+  "m3_ref_json": "docs/v27/m3_decomposable_v27_ablation.json",
+  "legacy_v27_strict_load_ok": true,
+  "elapsed_sec": 106.0,
+  "peak_vram_mb": 603.4,
+  "checkpoint": "data\\code_jepa_v27b.pt",
+  "variants": {
+    "shared_head_v27_ref": {
+      "seed": 42,
+      "use_modality_event_heads": false,
+      "use_contract_features": true,
+      "trainable_params_m": 9.01,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7227,
+      "bench_a_r_eff": 16.36,
+      "bench_a_ood_auroc_knn_maha": 0.8912,
+      "bench_a_ood_auroc_epi": 0.5401,
+      "bench_b_terminal_ood_auc": 0.7917,
+      "bench_b_terminal_ood_cos": 0.9687,
+      "bench_c_m1_cf120_terminal_head_acc": 0.5042,
+      "bench_c_m1_cf120_terminal_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.7,
+        "CF-2_nonvisual_backend_logic": 0.6,
+        "CF-3_local_ok_global_break": 0.45,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      },
+      "bench_c_m1_cf120_visual_head_acc": 0.5042,
+      "bench_c_m1_cf120_visual_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.7,
+        "CF-2_nonvisual_backend_logic": 0.6,
+        "CF-3_local_ok_global_break": 0.45,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    },
+    "modality_heads_v27b": {
+      "seed": 42,
+      "use_modality_event_heads": true,
+      "use_contract_features": true,
+      "trainable_params_m": 9.81,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7211,
+      "bench_a_r_eff": 16.51,
+      "bench_a_ood_auroc_knn_maha": 0.8915,
+      "bench_a_ood_auroc_epi": 0.5324,
+      "bench_b_terminal_ood_auc": 0.7943,
+      "bench_b_terminal_ood_cos": 0.9695,
+      "bench_c_m1_cf120_terminal_head_acc": 0.3042,
+      "bench_c_m1_cf120_terminal_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.0,
+        "CF-2_nonvisual_backend_logic": 1.0,
+        "CF-3_local_ok_global_break": 0.05,
+        "CF-4_surface_goal_risk_diff": 0.0,
+        "CF-5_unseen_action_combo": 0.275,
+        "CF-6_non_ideal_trajectory": 0.5
+      },
+      "bench_c_m1_cf120_visual_head_acc": 0.2625,
+      "bench_c_m1_cf120_visual_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.0,
+        "CF-2_nonvisual_backend_logic": 0.25,
+        "CF-3_local_ok_global_break": 0.05,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    },
+    "v27b_no_contract": {
+      "seed": 42,
+      "use_modality_event_heads": true,
+      "use_contract_features": false,
+      "trainable_params_m": 9.81,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7211,
+      "bench_a_r_eff": 16.51,
+      "bench_a_ood_auroc_knn_maha": 0.8915,
+      "bench_a_ood_auroc_epi": 0.5324,
+      "bench_b_terminal_ood_auc": 0.7943,
+      "bench_b_terminal_ood_cos": 0.9695,
+      "bench_c_m1_cf120_terminal_head_acc": 0.5542,
+      "bench_c_m1_cf120_terminal_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.7,
+        "CF-2_nonvisual_backend_logic": 1.0,
+        "CF-3_local_ok_global_break": 0.0,
+        "CF-4_surface_goal_risk_diff": 0.0,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.85
+      },
+      "bench_c_m1_cf120_visual_head_acc": 0.2875,
+      "bench_c_m1_cf120_visual_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.2,
+        "CF-2_nonvisual_backend_logic": 0.25,
+        "CF-3_local_ok_global_break": 0.0,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.775,
+        "CF-6_non_ideal_trajectory": 0.0
+      }
+    }
+  },
+  "deltas_v27b_vs_shared_v27": {
+    "visual_ood_auc_delta": 0.0,
+    "terminal_ood_auc_delta": 0.0026,
+    "knn_ood_auroc_delta": 0.0003,
+    "r_eff_delta": 0.15,
+    "cf120_terminal_head_delta": -0.2,
+    "cf6_terminal_head_delta": 0.5,
+    "contract_features_cf120_lift": -0.25
+  },
+  "honest_checks": {
+    "cf6_negative_transfer_resolved": false,
+    "terminal_auc_preserved_vs_shared": true,
+    "visual_auc_preserved_vs_shared": true,
+    "knn_ood_clears_060_gate": true,
+    "beats_m3_terminal_only_07792": false
+  }
+}
