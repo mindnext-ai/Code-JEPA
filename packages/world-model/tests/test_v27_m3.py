@@ -187,6 +187,29 @@ class TestV27M3WorldModel(unittest.TestCase):
         self.assertEqual(g_clean["flags"], [])
         self.assertEqual(g_clean["l1_penalty"], 0.0)
 
+    def test_dual_expert_diff_router(self) -> None:
+        from jepa_world_model.v27_world_model import classify_diff_route
+
+        d_short = "--- a/app.py\n+++ b/app.py\n@@ -1,1 +1,1 @@\n-return 1\n+return 2\n"
+        r1 = classify_diff_route(d_short)
+        self.assertEqual(r1["route"], "v27c_short_single")
+        self.assertEqual(r1["n_files"], 1)
+
+        d_multi = "diff --git a/api.py b/api.py\n-a\n+b\ndiff --git a/app.js b/app.js\n-c\n+d\n"
+        r2 = classify_diff_route(d_multi)
+        self.assertEqual(r2["route"], "v28b_multihunk_6")
+        self.assertEqual(r2["n_files"], 2)
+
+        d_hdr2 = "--- a/a.py\n+++ b/a.py\n-x\n+y\n--- a/b.py\n+++ b/b.py\n-m\n+n\n"
+        r3 = classify_diff_route(d_hdr2)
+        self.assertEqual(r3["route"], "v28b_multihunk_6")
+        self.assertEqual(r3["n_files"], 2)
+
+        d_long = "--- a/big.py\n+++ b/big.py\n" + ("+line = 1234567890\n" * 120)
+        r4 = classify_diff_route(d_long)
+        self.assertEqual(r4["route"], "v28b_multihunk_6")
+        self.assertGreater(r4["diff_len"], 1600)
+
 
 if __name__ == "__main__":
     unittest.main()

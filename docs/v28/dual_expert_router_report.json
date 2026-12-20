@@ -1,0 +1,79 @@
+{
+  "elapsed_sec": 11.7,
+  "routing_rule": "n_files > 1 OR len(diff) > 1600 -> v2.8b_multihunk_6; else -> v2.7c_short_single; always + orthogonal L1 gate",
+  "macro_3suite_summary": {
+    "v27c_only_macro_acc": 0.7764,
+    "v28b_only_macro_acc": 0.7294,
+    "routed_neural_macro_acc": 0.7821,
+    "routed_plus_l1_macro_acc": 0.8793,
+    "routed_plus_l1_macro_auc": 0.7694
+  },
+  "suites": [
+    {
+      "suite": "sealed_11repos",
+      "n_pairs": 250,
+      "routed_to_v28b_items": 436,
+      "routed_to_v27c_items": 64,
+      "v27c_only": {
+        "acc": 0.896,
+        "auc": 0.8783
+      },
+      "v28b_only": {
+        "acc": 0.88,
+        "auc": 0.9279
+      },
+      "routed_neural": {
+        "acc": 0.888,
+        "auc": 0.9335
+      },
+      "routed_plus_l1": {
+        "acc": 0.888,
+        "auc": 0.9265
+      }
+    },
+    {
+      "suite": "m4c2_subtle_24",
+      "n_pairs": 24,
+      "routed_to_v28b_items": 0,
+      "routed_to_v27c_items": 48,
+      "v27c_only": {
+        "acc": 0.75,
+        "auc": 0.5799
+      },
+      "v28b_only": {
+        "acc": 0.5,
+        "auc": 0.4688
+      },
+      "routed_neural": {
+        "acc": 0.75,
+        "auc": 0.5799
+      },
+      "routed_plus_l1": {
+        "acc": 0.7917,
+        "auc": 0.7005
+      }
+    },
+    {
+      "suite": "m1_cf120",
+      "n_pairs": 120,
+      "routed_to_v28b_items": 80,
+      "routed_to_v27c_items": 160,
+      "v27c_only": {
+        "acc": 0.6833,
+        "auc": 0.5432
+      },
+      "v28b_only": {
+        "acc": 0.8083,
+        "auc": 0.6832
+      },
+      "routed_neural": {
+        "acc": 0.7083,
+        "auc": 0.5433
+      },
+      "routed_plus_l1": {
+        "acc": 0.9583,
+        "auc": 0.6811
+      }
+    }
+  ]
+}
