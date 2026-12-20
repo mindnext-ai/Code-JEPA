@@ -1,14 +1,74 @@
 # Code-JEPA / Omni-JEPA / Spatial-Hunk True-JEPA 研究总库
 ### Research Archive: From Sub-Flagship Reviewer & V1–V8 Harness to 100% Self-Supervised Spatial-Hunk True-JEPA V2
 
-**[中文完整版 (以下正文)](#一全-4-版本统一零泄漏同台实测总览终点快照) | [English Full Version (README_EN.md)](README_EN.md)**
+**[中文完整版 (以下正文)](#一最新研究进展与统一零泄漏实测总览最新在前) | [English Full Version (README_EN.md)](README_EN.md)**
 
 > **硬件平台 / Hardware**：单张 **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB)** + Python 3.12 (`PyTorch 2.14.1+cu126`) + TypeScript (`Node 24`)  
 > **研究原则 / Principles**：零隐藏测试泄漏、零标签捷径、训练集与 OOD 测试集严格 `0%` 重叠（Zero leakage, zero shortcuts, strict `0%` train/test overlap）；**所有成功、失败、证伪假设与阶段性盲区均如实记录（All wins, failures, refuted hypotheses, and blind spots reported honestly）。**
 
 ---
 
-## 一、全 4 版本统一零泄漏同台实测总览 / 4-Version Zero-Leakage Benchmark
+## 一、最新研究进展与统一零泄漏实测总览（最新在前）
+
+> **排版约定**：最新研究成果始终放在本节**最开头**，后续新增内容一律插入最前面，较早版本依次向后排列；下方 **第二部分（阶段 0–5）** 保持完整历史档案不动。
+
+### 1.1（最新）Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
+
+基于预注册协议 [preregistration.yaml](docs/v27/preregistration.yaml)（`commit 831642c`，实验前锁定种子 `[42, 137, 2026]` 与证伪红线）和封存清单 [sealed_manifest.json](docs/v27/sealed_manifest.json)，我们以 **100% 零泄漏与证伪优先** 原则完成了 V2.7 全链路实验：
+
+| 里程碑 | 核心内容与实验规模 | 关键实测指标 | 预注册门禁 / 诚实结论 | 原始日志 |
+|---|---|---|---|---|
+| **M0** | 预注册协议与封存边界锁定 | 3 种子 / Bootstrap CI / McNemar / 证伪红线先于实验提交 | ✅ 已锁定基线 `v2.6b-baseline (b841b05)` | [preregistration.yaml](docs/v27/preregistration.yaml) · [sealed_manifest.json](docs/v27/sealed_manifest.json) |
+| **M1** | **120 对反事实诊断**（`80` 条可执行 Python + `14` 对真实 Edge CDP UI / `42` PNG，零 Playwright） | `persistence 0.5000` · `static_rule` **`0.7708`** · `code_v1 0.6083` · `code_v3_1tok 0.4667` (`CF-3=0.00`) · `spatial_v26b_ui 0.5714` (`CF-4/5=1.00`, `CF-1=0.00`, `diff_cos=0.0075`, `ρ=0.3294`) · `omni_proto 0.5083` | ⚠️ **3 条证伪红线触发**：现有单模型在“视觉不变、语义改变”（`CF-1`）与跨文件签名断裂（`CF-3`）上仍弱于静态规则 | [m1_counterfactual_diagnostic.json](docs/v27/m1_counterfactual_diagnostic.json) |
+| **M2** | **`H=1/2/4/8` 闭环漂移与不确定性校准**（`220` 条未见 OOD `H=8` 轨迹） | `V2` 误差 `0.2055→0.4122 (2.005×)` · `V2.5` `0.2096→0.3107 (1.482×)` · **`V2.6b` 全部 4 步长 Bug AUC 第一**（`H1=0.8887, H2=0.7760, H4=0.7586, H8=0.6450`）；温度校准 ECE `0.2344→0.1508 (-35.7%)`，AURC `0.7107→0.4304 (-39.4%)` | ⚠️ **未通过 0.60 门禁**（`combined OOD AUROC=0.5535`, `epi=0.5822 < 0.60`） | [m2_long_horizon_calibration.json](docs/v27/m2_long_horizon_calibration.json) |
+| **M3** | **可分解五分支 `CodeJEPAV27`**（`9.01M`, `592.3 MiB` VRAM, **`0%` M1 泄漏**）+ `kNN+Mahalanobis` OOD 检测 | `full_v27`: Visual OOD AUC `1.0000` · Terminal OOD AUC **`0.7917`**（vs 裸 BGE `0.5094`）· **`kNN+Maha OOD AUROC 0.8912`**（击穿 `0.60` 红线！）· `r_eff=16.36`；去 `L_delta` 秩跌至 `12.64`；去 `SIGReg` 秩坍缩至 **`2.06`**、**OOD AUROC 崩至 `0.4438`** | ⚠️ `terminal_only` 在 `CF-120` 零样本达 `0.7792` (`CF-6=1.00`)，但共享单 `event_head` 的 `full_v27` 跌至 `0.5042` (`CF-6=0.00`，负迁移) | [m3_decomposable_v27_ablation.json](docs/v27/m3_decomposable_v27_ablation.json) |
+| **M3b** | **解耦双模态事件头 `CodeJEPAV27b`**（`9.81M`, `603.4 MiB` VRAM, **`0%` M1 泄漏**） | 相对 `shared_head`: Visual AUC **`1.0000`** · Terminal AUC `0.7917→` **`0.7943`** · `kNN OOD` `0.8912→` **`0.8915`** · `r_eff` `16.36→` **`16.51`**；`CF-2` `0.60→` **`1.00`**、`CF-6` `0.00→0.50`（去 `contract` 升至 `0.85`） | 🔍 **关键根因定位**：`v27b_no_contract` 与 `v27b` 的 Visual/Terminal/kNN 指标**逐位完全相同**——因缓存训练集中 `contract_12=0` 且 `code/dom=None`，零样本测试强行喂入未训练输入列注入了随机权重噪声（`CF-120`: `0.5542→0.3042`, **`-0.2500`**） | [m3b_modality_heads_summary.json](docs/v27/m3b_modality_heads_summary.json) |
+| **M4-A** | **同预算严格盲测消融 A–E**（`55` 未见 OOD 任务 × `3` 种子 = **`165` 配对试次**，预算 `2` 次渲染，`E=3`） | **`A` 盲选 `64.8%`** · `A+` 规则 `93.9%` · **`B (V2.6b)` `100.0%`**（首试 Top-1 **`100.0%`** vs 规则 `78.2%` vs 盲选 `30.9%`；`B vs A+ p=0.00195`）· `C` 纯 PUCT `59.4%` · **`D (JEPA+PUCT)` `97.6%`**（平均仅 **`1.02` 次渲染，减半**；`D vs A/C p<1e-6`, `D vs E p=0.000402`, `D vs A+ p=0.1796`）· `E (1.5×)` `87.9%` | ✅ 同步修复 `PersistentPUCTSearcher.search()` 未验证子节点死循环 Bug；Layer A 在同预算下显著优于 A / C / E | [m4_agent_ablation_report.json](docs/v27/m4_agent_ablation_report.json) |
+| **M4-B** | **Live `DeepSeek-V4.1-Flash` 端到端基准**（初测 `3` 题试点 `A=3/3, D=3/3`；扩展 **`10` 题** = `5` 多约束 Python/SQLite + `5` 交互 HTML/Edge CDP，`20` 次 API 调用，`71,106` Tokens，`0` 超时） | `mean_pass@1 = 0.70` · **`A` 单次盲选 `7/10`**（Py `5/5`, HTML `2/5`）· `A2` 静态规则 Bo2 **`9/10`**（Py `5/5`, HTML `4/5`）· `D` (`V2.7b+结构+CDP` Bo2) **`9/10`**（Py `5/5`, HTML `4/5`，**命中 `100%` Oracle `9/10`**） | ⚠️ **诚实边界与 M5 暂缓**：HTML 失败全部源自 `finish_reason=length`（含 `UI_MODAL_FORM` 双双撞到 `4500` 上限）；`V2.7b` 在“从空到全量文件”生成上的 `jepa_risk` 近饱和（Py `0.0032–0.0048`, UI `0.0000–0.0005`），本次 `+20pp` 来自完整性/结构/CDP 门控而非神经语义区分。**M5（7B LoRA 内部融合）继续保持门禁锁定。** | [m4b_live10_report.json](docs/v27/m4b_live10_report.json) |
+
+![V2.7 M2 长程闭环误差与不确定性校准](docs/v27/m2_long_horizon_curve.png)
+
+![V2.7 M3 可分解五分支世界模型消融报告卡](docs/v27/m3_v27_report_card.png)
+
+![V2.7 M4 同预算盲测消融报告卡](docs/v27/m4_agent_ablation_card.png)
+
+### 1.2 全 6 版本统一零泄漏评测（Arm 6 `V2.6b` 与 Phase 1–3 进展）
+
+新增 **Arm 6（`Spatial-Hunk True-JEPA V2.6b`：`Top-k/Max` 池化 + `step_emb` + Pushforward + Raw/Centered 混合 `SIGReg` + `20×27.9 KB` 长 SPA 零重叠扩容语料）**：
+
+![全 6 版本统一零泄漏对比基准](docs/three_arm_ablation/six_arm_unified_report_card.png)
+
+| 版本 | 18 场未见 5-Way | GH-168 AUC | SaaS-60 AUC | 均值 OOD AUC | 29KB C1↔C4 间隔 | 29KB H=2 (`λ=0`) | GH `k=2` AUC | SaaS `k=3` R@3 | `H=2` MPC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · 原版盲基线** | `~3.6/18` (`20.0%`) | `0.2841` | `0.2177` | `0.2509` | — | — | — | — | — |
+| **Arm 2 · 类 JEPA** | `14/18` (`77.8%`) | `0.7919` | `0.9271` | `0.8595` | — | — | — | — | — |
+| **Arm 3 · 全 JEPA V1** | `17/18` (`94.4%`) | `0.8435` | `0.9353` | `0.8894` | FAIL (`-0.0052`) | FAIL | — | — | — |
+| **Arm 4 · 全 JEPA V2** | **`18/18` (`100.0%`)** | **`0.9630`** | `0.9387` | `0.9508` | `0.0339` | FAIL | `0.8541` | `73.61%` | `93/109` (贪心) |
+| **Arm 5 · 全 JEPA V2.5** | **`18/18` (`100.0%`)** | `0.9542` | `0.9387` | `0.9465` | `0.0499` | PARTIAL* | `0.9586` | **`91.67%`** | **`109/109`** |
+| **Arm 6 · 全 JEPA V2.6b** | **`18/18` (`100.0%`)** | `0.9552` | **`0.9537`** | **`0.9545`（新高）** | **`0.1112`（3.3×）** | **FULL PASS** | **`0.9594`（新高）** | **`91.67%`** (`AUC 1.0`) | **`125/125`** (`10.21 ms`) |
+
+- 原始数据：[six_arm_unified_summary.json](docs/three_arm_ablation/six_arm_unified_summary.json) · [phase1_arm5b_v25fix_summary.json](docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json) · [last_spatial_v26.json](data/last_spatial_v26.json) · [last_spatial_v26b.json](data/last_spatial_v26b.json)
+- **同口径有效秩 `r_eff`（统一 160 状态实测，消除训练批口径差异）**：`V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`**（`V2.6b` 训练批均值 `10.80` > `V2.5` `10.05`）。
+- **诚实记录的消融与短板**：首轮 `V2.6`（`2×` 长 SPA 过采样 + 纯去中心化 `SIGReg`）虽在 SaaS 单步达 `0.9595`、SaaS `k=3` R@3 达 `95.83%`，但 GH-168 轻跌至 `0.9495 (10/11)`；`V2.6b` 恢复 `1×` 自然比例与混合 `SIGReg` 后重返 `18/18`（GH `11/11`），并在 29 KB 控制台原生 `lambda_peak=0.0` 下实现 **FULL PASS**（`C1_polish_card -> C1_polish_top: -0.2142`、`C1_polish_top -> C1_polish_card: -0.2060`，全面领先 `C4` 组合 `-0.1589 / -0.1526` 超 **`+0.053`**），但 GH-168 单步仍微低于 `V2`（`0.9552` vs `0.9630`）。
+
+### 1.3 全 5 版本统一零泄漏评测（Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
+
+新增 **基准 D（严格未见多步闭环 Rollout：`443` 条 GitHub `H=2` + `72` 条 SaaS `H=3` + `109` 场 `H=2` 序列规划）**，将 5 个版本统一拉齐对比：
+
+![全 5 版本统一零泄漏对比基准](docs/three_arm_ablation/five_arm_unified_report_card.png)
+
+| 版本 | 18 场单步 5-Way | 均值 OOD AUC (A+B) | 29 KB 控制台耗时 | GH `k=2` 闭环 Cos / AUC | SaaS `k=3` 闭环 Cos / R@3 | `H=2` 规划 (109 场) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · 原版模型（Vanilla）** | `~3.6/18` (`20.0%`) | `0.2509` | `0.0 ms`（盲选） | — | — | 无（盲选） |
+| **Arm 2 · 类 JEPA（Edge+Critic）** | `14/18` (`77.8%`) | H `0.8595` / O `0.8850` | `8,821.5 ms`（`233` 次渲染） | 需重渲染 | 需重渲染 | 需多倍渲染 |
+| **Arm 3 · 全 JEPA V1（1×512+截断）** | `17/18` (`94.4%`) | `0.8894` | `60.0 ms`（`C4` 误判） | `0.7783` / —（45 条） | — | — |
+| **Arm 4 · 全 JEPA V2（7×7+12Hunk）** | **`18/18` (`100.0%`)** | **`0.9508`**（单步最强） | **`98.4 ms`**（快 **`89.6×`**） | `0.7803` / `0.8541` | `0.8830` / `73.61%` | `109/109`（1步贪心 `93/109`） |
+| **Arm 5 · 全 JEPA V2.5（Rollout+MPC）** | **`18/18` (`100.0%`)** | **`0.9465`**（GH R@1 `12.5%` / SaaS Cos `0.9585`） | **`113.2 ms`**（快 **`77.9×`**，0 渲染） | **`0.8012` / `0.9586`**（**`+0.1045`**） | **`0.9304` / `91.67%`**（**`+18.06%`**） | **`109/109` (`100.0%`)**（`9.32 ms/场`） |
+
+- 原始数据：[five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | 复现脚本：[eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
+- 客观分工：**V2** 保持单步 GitHub OOD AUC 最高（`0.9630`）；**V2.5** 以极小的单步 AUC 波动（`0.9542`，18/18 仍满贯）换来多步闭环预测质变与 `H=2` Beam-Search MPC 规划能力。
+
+### 1.4 全 4 版本统一零泄漏同台实测（Arm 1–4 / 早期单步基准）
 
 为彻底回答 **“原版模型 vs 类 JEPA vs 100% 纯自监督全 JEPA V1 vs 架构升级后的全 JEPA V2 到底有多大差距”**（*Vanilla vs JEPA-Like vs Full True-JEPA V1 vs Spatial-Hunk V2*），我们在 RTX 4060 上用**同一批训练集 0% 重叠 OOD 基准**进行了 4 版本同台对比（共 `18` 场 5-Way 候选决策 + `228` 条真实转换）：
 
@@ -26,42 +86,6 @@
 | **Arm 4 · 全 JEPA V2（7×7+12Hunk）** | 100% 纯自监督（`10.89M`，`7×7` 空间 + 零截断） | **`18/18`（`100.0%`）** | **`0.9508`** | **`0.8940`** | **`0 次`** | **`98.4 ms`**（选中 `C1`，快 **`89.6×`**） |
 
 - 原始数据：[four_arm_unified_summary.json](docs/three_arm_ablation/four_arm_unified_summary.json) | 复现脚本：[eval_4arm_unified_benchmark.py](scripts/eval_4arm_unified_benchmark.py)
-
-### 1.2 增量扩展：全 5 版本统一零泄漏评测（保留上方 4 版本记录，新增 Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
-
-在完全保留上述 4 版本单步评测结果的基础上，新增 **基准 D（严格未见多步闭环 Rollout：`443` 条 GitHub `H=2` + `72` 条 SaaS `H=3` + `109` 场 `H=2` 序列规划）**，将 5 个版本统一拉齐对比：
-
-![全 5 版本统一零泄漏对比基准](docs/three_arm_ablation/five_arm_unified_report_card.png)
-
-| 版本 | 18 场单步 5-Way | 均值 OOD AUC (A+B) | 29 KB 控制台耗时 | GH `k=2` 闭环 Cos / AUC | SaaS `k=3` 闭环 Cos / R@3 | `H=2` 规划 (109 场) |
-|---|---:|---:|---:|---:|---:|---:|
-| **Arm 1 · 原版模型（Vanilla）** | `~3.6/18` (`20.0%`) | `0.2509` | `0.0 ms`（盲选） | — | — | 无（盲选） |
-| **Arm 2 · 类 JEPA（Edge+Critic）** | `14/18` (`77.8%`) | H `0.8595` / O `0.8850` | `8,821.5 ms`（`233` 次渲染） | 需重渲染 | 需重渲染 | 需多倍渲染 |
-| **Arm 3 · 全 JEPA V1（1×512+截断）** | `17/18` (`94.4%`) | `0.8894` | `60.0 ms`（`C4` 误判） | `0.7783` / —（45 条） | — | — |
-| **Arm 4 · 全 JEPA V2（7×7+12Hunk）** | **`18/18` (`100.0%`)** | **`0.9508`**（单步最强） | **`98.4 ms`**（快 **`89.6×`**） | `0.7803` / `0.8541` | `0.8830` / `73.61%` | `109/109`（1步贪心 `93/109`） |
-| **Arm 5 · 全 JEPA V2.5（Rollout+MPC）** | **`18/18` (`100.0%`)** | **`0.9465`**（GH R@1 `12.5%` / SaaS Cos `0.9585`） | **`113.2 ms`**（快 **`77.9×`**，0 渲染） | **`0.8012` / `0.9586`**（**`+0.1045`**） | **`0.9304` / `91.67%`**（**`+18.06%`**） | **`109/109` (`100.0%`)**（`9.32 ms/场`） |
-
-- 原始数据：[five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | 复现脚本：[eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
-- 客观分工：**V2** 保持单步 GitHub OOD AUC 最高（`0.9630`）；**V2.5** 以极小的单步 AUC 波动（`0.9542`，18/18 仍满贯）换来多步闭环预测质变与 `H=2` Beam-Search MPC 规划能力。
-
-### 1.3 增量扩展：全 6 版本统一零泄漏评测（保留上方 4/5 版本记录，新增 Arm 6 `V2.6b` 与 Phase 1–3 进展）
-
-在完全保留 Arm 1–5 全部原始记录的基础上，新增 **Arm 6（`Spatial-Hunk True-JEPA V2.6b`：`Top-k/Max` 池化 + `step_emb` + Pushforward + Raw/Centered 混合 `SIGReg` + `20×27.9 KB` 长 SPA 零重叠扩容语料）**：
-
-![全 6 版本统一零泄漏对比基准](docs/three_arm_ablation/six_arm_unified_report_card.png)
-
-| 版本 | 18 场未见 5-Way | GH-168 AUC | SaaS-60 AUC | 均值 OOD AUC | 29KB C1↔C4 间隔 | 29KB H=2 (`λ=0`) | GH `k=2` AUC | SaaS `k=3` R@3 | `H=2` MPC |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Arm 1 · 原版盲基线** | `~3.6/18` (`20.0%`) | `0.2841` | `0.2177` | `0.2509` | — | — | — | — | — |
-| **Arm 2 · 类 JEPA** | `14/18` (`77.8%`) | `0.7919` | `0.9271` | `0.8595` | — | — | — | — | — |
-| **Arm 3 · 全 JEPA V1** | `17/18` (`94.4%`) | `0.8435` | `0.9353` | `0.8894` | FAIL (`-0.0052`) | FAIL | — | — | — |
-| **Arm 4 · 全 JEPA V2** | **`18/18` (`100.0%`)** | **`0.9630`** | `0.9387` | `0.9508` | `0.0339` | FAIL | `0.8541` | `73.61%` | `93/109` (贪心) |
-| **Arm 5 · 全 JEPA V2.5** | **`18/18` (`100.0%`)** | `0.9542` | `0.9387` | `0.9465` | `0.0499` | PARTIAL* | `0.9586` | **`91.67%`** | **`109/109`** |
-| **Arm 6 · 全 JEPA V2.6b** | **`18/18` (`100.0%`)** | `0.9552` | **`0.9537`** | **`0.9545`（新高）** | **`0.1112`（3.3×）** | **FULL PASS** | **`0.9594`（新高）** | **`91.67%`** (`AUC 1.0`) | **`125/125`** (`10.21 ms`) |
-
-- 原始数据：[six_arm_unified_summary.json](docs/three_arm_ablation/six_arm_unified_summary.json) · [phase1_arm5b_v25fix_summary.json](docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json) · [last_spatial_v26.json](data/last_spatial_v26.json) · [last_spatial_v26b.json](data/last_spatial_v26b.json)
-- **同口径有效秩 `r_eff`（统一 160 状态实测，消除训练批口径差异）**：`V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`**（`V2.6b` 训练批均值 `10.80` > `V2.5` `10.05`）。
-- **诚实记录的消融与短板**：首轮 `V2.6`（`2×` 长 SPA 过采样 + 纯去中心化 `SIGReg`）虽在 SaaS 单步达 `0.9595`、SaaS `k=3` R@3 达 `95.83%`，但 GH-168 轻跌至 `0.9495 (10/11)`；`V2.6b` 恢复 `1×` 自然比例与混合 `SIGReg` 后重返 `18/18`（GH `11/11`），并在 29 KB 控制台原生 `lambda_peak=0.0` 下实现 **FULL PASS**（`C1_polish_card -> C1_polish_top: -0.2142`、`C1_polish_top -> C1_polish_card: -0.2060`，全面领先 `C4` 组合 `-0.1589 / -0.1526` 超 **`+0.053`**），但 GH-168 单步仍微低于 `V2`（`0.9552` vs `0.9630`）。
 
 ---
 
@@ -170,28 +194,6 @@
   - [puct_mcts.py](packages/world-model/src/jepa_world_model/puct_mcts.py)：实现支持跨轮回溯、JEPA 先验 PUCT 与 `cross_world.admit_cross_probe()` 突变杀伤准入的持久化搜索树。在 20 题欺骗陷阱基准上：`depth1_greedy` `0/20 (0.0%)`，`uniform_mcts` 与 `jepa_puct_mcts` 均为 `20/20 (100.0%)`（平均验证 `3.50` vs `3.55` 次，`jepa_puct_mcts` 额外剪枝 `19` 个低分分支）。
   - [omni_h_jepa.py](packages/world-model/src/jepa_world_model/omni_h_jepa.py) & [train_omni_h_jepa_proto.py](scripts/train_omni_h_jepa_proto.py)（日志：[last_phase3_omni_puct.json](data/last_phase3_omni_puct.json)）：统一融合 `Code (768)` + `Terminal (384)` + `Visual (512)` 至 `d_model=512`（`9.93M` 参数、峰值显存仅 **`238.5 MiB`**、训练 `28.3s`、`r_eff=13.88`）。未见 OOD `(Code+Visual)` 快预测 cos **`0.9316`** / TD AUC **`0.9809`**；缺失 Code 模态（仅 Visual）cos **`0.8895`** / TD AUC **`0.9736`**；慢尺度 `H=2` 宏观 cos **`0.9431`**。
   - **诚实范围与短板**：受限于本地尚无同一步 Docker `(Code+Terminal+Visual)` 三联对齐轨迹，本原型采用交替多模态训练；裸 `BGE-384` 提交语义（未接入 `a_num` 结构特征与真实执行输出）在 Terminal 子任务上的 TD AUC 仅 **`0.5094`**，印证了大规模真实 Docker 执行轨迹与结构遥测的必要性。
-
----
-
-### 阶段 6：Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
-
-基于预注册协议 [preregistration.yaml](docs/v27/preregistration.yaml)（`commit 831642c`，实验前锁定种子 `[42, 137, 2026]` 与证伪红线）和封存清单 [sealed_manifest.json](docs/v27/sealed_manifest.json)，我们以 **100% 零泄漏与证伪优先** 原则完成了 V2.7 全链路实验：
-
-| 里程碑 | 核心内容与实验规模 | 关键实测指标 | 预注册门禁 / 诚实结论 | 原始日志 |
-|---|---|---|---|---|
-| **M0** | 预注册协议与封存边界锁定 | 3 种子 / Bootstrap CI / McNemar / 证伪红线先于实验提交 | ✅ 已锁定基线 `v2.6b-baseline (b841b05)` | [preregistration.yaml](docs/v27/preregistration.yaml) · [sealed_manifest.json](docs/v27/sealed_manifest.json) |
-| **M1** | **120 对反事实诊断**（`80` 条可执行 Python + `14` 对真实 Edge CDP UI / `42` PNG，零 Playwright） | `persistence 0.5000` · `static_rule` **`0.7708`** · `code_v1 0.6083` · `code_v3_1tok 0.4667` (`CF-3=0.00`) · `spatial_v26b_ui 0.5714` (`CF-4/5=1.00`, `CF-1=0.00`, `diff_cos=0.0075`, `ρ=0.3294`) · `omni_proto 0.5083` | ⚠️ **3 条证伪红线触发**：现有单模型在“视觉不变、语义改变”（`CF-1`）与跨文件签名断裂（`CF-3`）上仍弱于静态规则 | [m1_counterfactual_diagnostic.json](docs/v27/m1_counterfactual_diagnostic.json) |
-| **M2** | **`H=1/2/4/8` 闭环漂移与不确定性校准**（`220` 条未见 OOD `H=8` 轨迹） | `V2` 误差 `0.2055→0.4122 (2.005×)` · `V2.5` `0.2096→0.3107 (1.482×)` · **`V2.6b` 全部 4 步长 Bug AUC 第一**（`H1=0.8887, H2=0.7760, H4=0.7586, H8=0.6450`）；温度校准 ECE `0.2344→0.1508 (-35.7%)`，AURC `0.7107→0.4304 (-39.4%)` | ⚠️ **未通过 0.60 门禁**（`combined OOD AUROC=0.5535`, `epi=0.5822 < 0.60`） | [m2_long_horizon_calibration.json](docs/v27/m2_long_horizon_calibration.json) |
-| **M3** | **可分解五分支 `CodeJEPAV27`**（`9.01M`, `592.3 MiB` VRAM, **`0%` M1 泄漏**）+ `kNN+Mahalanobis` OOD 检测 | `full_v27`: Visual OOD AUC `1.0000` · Terminal OOD AUC **`0.7917`**（vs 裸 BGE `0.5094`）· **`kNN+Maha OOD AUROC 0.8912`**（击穿 `0.60` 红线！）· `r_eff=16.36`；去 `L_delta` 秩跌至 `12.64`；去 `SIGReg` 秩坍缩至 **`2.06`**、**OOD AUROC 崩至 `0.4438`** | ⚠️ `terminal_only` 在 `CF-120` 零样本达 `0.7792` (`CF-6=1.00`)，但共享单 `event_head` 的 `full_v27` 跌至 `0.5042` (`CF-6=0.00`，负迁移) | [m3_decomposable_v27_ablation.json](docs/v27/m3_decomposable_v27_ablation.json) |
-| **M3b** | **解耦双模态事件头 `CodeJEPAV27b`**（`9.81M`, `603.4 MiB` VRAM, **`0%` M1 泄漏**） | 相对 `shared_head`: Visual AUC **`1.0000`** · Terminal AUC `0.7917→` **`0.7943`** · `kNN OOD` `0.8912→` **`0.8915`** · `r_eff` `16.36→` **`16.51`**；`CF-2` `0.60→` **`1.00`**、`CF-6` `0.00→0.50`（去 `contract` 升至 `0.85`） | 🔍 **关键根因定位**：`v27b_no_contract` 与 `v27b` 的 Visual/Terminal/kNN 指标**逐位完全相同**——因缓存训练集中 `contract_12=0` 且 `code/dom=None`，零样本测试强行喂入未训练输入列注入了随机权重噪声（`CF-120`: `0.5542→0.3042`, **`-0.2500`**） | [m3b_modality_heads_summary.json](docs/v27/m3b_modality_heads_summary.json) |
-| **M4-A** | **同预算严格盲测消融 A–E**（`55` 未见 OOD 任务 × `3` 种子 = **`165` 配对试次**，预算 `2` 次渲染，`E=3`） | **`A` 盲选 `64.8%`** · `A+` 规则 `93.9%` · **`B (V2.6b)` `100.0%`**（首试 Top-1 **`100.0%`** vs 规则 `78.2%` vs 盲选 `30.9%`；`B vs A+ p=0.00195`）· `C` 纯 PUCT `59.4%` · **`D (JEPA+PUCT)` `97.6%`**（平均仅 **`1.02` 次渲染，减半**；`D vs A/C p<1e-6`, `D vs E p=0.000402`, `D vs A+ p=0.1796`）· `E (1.5×)` `87.9%` | ✅ 同步修复 `PersistentPUCTSearcher.search()` 未验证子节点死循环 Bug；Layer A 在同预算下显著优于 A / C / E | [m4_agent_ablation_report.json](docs/v27/m4_agent_ablation_report.json) |
-| **M4-B** | **Live `DeepSeek-V4.1-Flash` 端到端基准**（初测 `3` 题试点 `A=3/3, D=3/3`；扩展 **`10` 题** = `5` 多约束 Python/SQLite + `5` 交互 HTML/Edge CDP，`20` 次 API 调用，`71,106` Tokens，`0` 超时） | `mean_pass@1 = 0.70` · **`A` 单次盲选 `7/10`**（Py `5/5`, HTML `2/5`）· `A2` 静态规则 Bo2 **`9/10`**（Py `5/5`, HTML `4/5`）· `D` (`V2.7b+结构+CDP` Bo2) **`9/10`**（Py `5/5`, HTML `4/5`，**命中 `100%` Oracle `9/10`**） | ⚠️ **诚实边界与 M5 暂缓**：HTML 失败全部源自 `finish_reason=length`（含 `UI_MODAL_FORM` 双双撞到 `4500` 上限）；`V2.7b` 在“从空到全量文件”生成上的 `jepa_risk` 近饱和（Py `0.0032–0.0048`, UI `0.0000–0.0005`），本次 `+20pp` 来自完整性/结构/CDP 门控而非神经语义区分。**M5（7B LoRA 内部融合）继续保持门禁锁定。** | [m4b_live10_report.json](docs/v27/m4b_live10_report.json) |
-
-![V2.7 M2 长程闭环误差与不确定性校准](docs/v27/m2_long_horizon_curve.png)
-
-![V2.7 M3 可分解五分支世界模型消融报告卡](docs/v27/m3_v27_report_card.png)
-
-![V2.7 M4 同预算盲测消融报告卡](docs/v27/m4_agent_ablation_card.png)
 
 ---
 

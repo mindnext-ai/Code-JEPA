@@ -7,7 +7,66 @@
 
 ---
 
-## 1. Unified 4-Version Zero-Leakage Benchmark (Final Snapshot)
+## 1. Latest Progress & Unified Zero-Leakage Benchmarks (Newest First)
+
+> **Ordering convention**: Newest results always go at the **top** of this section; older benchmarks follow below in reverse chronological order. Section 2 (Phases 0–5) remains untouched as the historical chronicle.
+
+### 1.1 (Latest) Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
+
+Following pre-registered protocol [preregistration.yaml](docs/v27/preregistration.yaml) (`commit 831642c`, seeds `[42, 137, 2026]` & falsification criteria locked before running experiments) and [sealed_manifest.json](docs/v27/sealed_manifest.json), we completed the V2.7 suite under strict zero-leakage and falsification-first discipline:
+
+| Milestone | Scope & Setup | Key Measured Results | Honest Gate / Takeaway | Logs |
+|---|---|---|---|---|
+| **M0** | Pre-registration & sealed manifest | Seeds, bootstrap CI, McNemar, and falsification rules committed prior to runs | Locked baseline `v2.6b-baseline (b841b05)` | [preregistration.yaml](docs/v27/preregistration.yaml) · [sealed_manifest.json](docs/v27/sealed_manifest.json) |
+| **M1** | **120-pair counterfactual audit** (`80` executable Python + `14` real Edge CDP UI / `42` PNGs, zero Playwright) | `persistence 0.5000` · `static_rule` **`0.7708`** · `code_v1 0.6083` · `code_v3_1tok 0.4667` (`CF-3=0.00`) · `spatial_v26b_ui 0.5714` (`CF-4/5=1.00`, `CF-1=0.00`, `diff_cos=0.0075`, `ρ=0.3294`) · `omni_proto 0.5083` | **All 3 falsification flags triggered**: existing single models still lag static rules on visual-same/semantic-diff (`CF-1`) & signature breaks (`CF-3`) | [m1_counterfactual_diagnostic.json](docs/v27/m1_counterfactual_diagnostic.json) |
+| **M2** | **`H=1/2/4/8` rollout drift & uncertainty calibration** (`220` unseen OOD walks) | `V2` `0.2055→0.4122 (2.005×)` · `V2.5` `0.2096→0.3107 (1.482×)` · **`V2.6b` best Bug AUC at all 4 horizons** (`0.8887/0.7760/0.7586/0.6450`); temp-scaled ECE `0.2344→0.1508 (-35.7%)`, AURC `0.7107→0.4304 (-39.4%)` | **Failed `0.60` gate** (`combined OOD AUROC=0.5535`, `epi=0.5822 < 0.60`) | [m2_long_horizon_calibration.json](docs/v27/m2_long_horizon_calibration.json) |
+| **M3** | **Decomposable 5-branch `CodeJEPAV27`** (`9.01M`, `592.3 MiB` VRAM, **`0%` M1 leakage**) + `kNN+Mahalanobis` OOD | `full_v27`: Visual AUC `1.0000` · Terminal AUC **`0.7917`** (vs bare BGE `0.5094`) · **`kNN+Maha OOD AUROC 0.8912`** (cleared `0.60`!) · `r_eff=16.36`; w/o `L_delta`: `12.64`; w/o `SIGReg`: collapsed to **`2.06`** & **`0.4438` OOD AUROC** | `terminal_only` hit `0.7792` zero-shot on `CF-120` (`CF-6=1.00`), whereas shared-head `full_v27` suffered negative transfer (`0.5042`, `CF-6=0.00`) | [m3_decomposable_v27_ablation.json](docs/v27/m3_decomposable_v27_ablation.json) |
+| **M3b** | **Modality-specific event heads `CodeJEPAV27b`** (`9.81M`, `603.4 MiB` VRAM, **`0%` M1 leakage**) | vs shared head: Visual AUC **`1.0000`** · Terminal AUC `0.7917→` **`0.7943`** · `kNN OOD` `0.8912→` **`0.8915`** · `r_eff` `16.36→` **`16.51`**; `CF-2` `0.60→` **`1.00`**, `CF-6` `0.00→0.50` (`0.85` w/o `contract`) | **Root cause isolated**: `v27b_no_contract` matched `v27b` bit-for-bit on Visual/Terminal/kNN because cached corpora had `contract_12=0` and `code/dom=None`; feeding non-zero `contract_12` at zero-shot test time activated untrained random weights (`CF-120`: `0.5542→0.3042`, **`-0.2500`**) | [m3b_modality_heads_summary.json](docs/v27/m3b_modality_heads_summary.json) |
+| **M4-A** | **Equal-budget blind ablation A–E** (`55` unseen OOD tasks × `3` seeds = **`165` paired trials**, budget `2` renders, `E=3`) | **`A` blind `64.8%`** · `A+` rule `93.9%` · **`B (V2.6b)` `100.0%`** (1st-shot **`100.0%`** vs rule `78.2%` vs blind `30.9%`; `B vs A+ p=0.00195`) · `C` uniform PUCT `59.4%` · **`D (JEPA+PUCT)` `97.6%`** (**`1.02` avg renders — halved**; `D vs A/C p<1e-6`, `D vs E p=0.000402`, `D vs A+ p=0.1796`) · `E (1.5×)` `87.9%` | Fixed `PersistentPUCTSearcher.search()` unverified-sibling loop bug; Layer A beat A / C / E at equal or smaller render budget | [m4_agent_ablation_report.json](docs/v27/m4_agent_ablation_report.json) |
+| **M4-B** | **Live `DeepSeek-V4.1-Flash` benchmark** (`3`-task pilot `A=3/3, D=3/3`; expanded **`10` tasks** = `5` multi-constraint Python/SQLite + `5` interactive HTML/Edge CDP, `20` API calls, `71,106` tokens, `0` errors) | `mean_pass@1 = 0.70` · **`A` 1-shot `7/10`** (Py `5/5`, HTML `2/5`) · `A2` rule Bo2 **`9/10`** (Py `5/5`, HTML `4/5`) · `D` (`V2.7b+struct+CDP` Bo2) **`9/10`** (Py `5/5`, HTML `4/5`, **`100%` of Oracle `9/10`**) | **Honest boundary & M5 gated**: all HTML failures came from `finish_reason=length` (incl. `UI_MODAL_FORM` hitting `4500` twice); `V2.7b` neural risk saturated near zero on full-file generation (Py `0.0032–0.0048`, UI `0.0000–0.0005`), so the `+20pp` lift came from completeness/structural/CDP gating, not neural semantic ranking. **M5 (7B LoRA fusion) remains deferred.** | [m4b_live10_report.json](docs/v27/m4b_live10_report.json) |
+
+![V2.7 M2 Long-Horizon Curve](docs/v27/m2_long_horizon_curve.png)
+
+![V2.7 M3 Decomposable Ablation Card](docs/v27/m3_v27_report_card.png)
+
+![V2.7 M4 Equal-Budget Ablation Card](docs/v27/m4_agent_ablation_card.png)
+
+### 1.2 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
+
+Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` + Pushforward + Raw/Centered hybrid `SIGReg` + `20×27.9 KB` zero-overlap long-SPA corpus)**:
+
+![6-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/six_arm_unified_report_card.png)
+
+| Version | 18-Task 5-Way | GH-168 AUC | SaaS-60 AUC | Mean OOD AUC | 29KB C1↔C4 Margin | 29KB H=2 (`λ=0`) | GH `k=2` AUC | SaaS `k=3` R@3 | `H=2` MPC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · Vanilla** | `~3.6/18` (`20.0%`) | `0.2841` | `0.2177` | `0.2509` | — | — | — | — | — |
+| **Arm 2 · JEPA-Like** | `14/18` (`77.8%`) | `0.7919` | `0.9271` | `0.8595` | — | — | — | — | — |
+| **Arm 3 · True-JEPA V1** | `17/18` (`94.4%`) | `0.8435` | `0.9353` | `0.8894` | FAIL (`-0.0052`) | FAIL | — | — | — |
+| **Arm 4 · True-JEPA V2** | **`18/18` (`100.0%`)** | **`0.9630`** | `0.9387` | `0.9508` | `0.0339` | FAIL | `0.8541` | `73.61%` | `93/109` (Greedy) |
+| **Arm 5 · True-JEPA V2.5** | **`18/18` (`100.0%`)** | `0.9542` | `0.9387` | `0.9465` | `0.0499` | PARTIAL* | `0.9586` | **`91.67%`** | **`109/109`** |
+| **Arm 6 · True-JEPA V2.6b** | **`18/18` (`100.0%`)** | `0.9552` | **`0.9537`** | **`0.9545` (Best)** | **`0.1112` (3.3×)** | **FULL PASS** | **`0.9594` (Best)** | **`91.67%`** (`AUC 1.0`) | **`125/125`** (`10.21 ms`) |
+
+- Raw summaries: [six_arm_unified_summary.json](docs/three_arm_ablation/six_arm_unified_summary.json) · [phase1_arm5b_v25fix_summary.json](docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json) · [last_spatial_v26.json](data/last_spatial_v26.json) · [last_spatial_v26b.json](data/last_spatial_v26b.json)
+- **Apples-to-apples `r_eff` (same 160 states)**: `V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`** (train avg `10.80` vs V2.5 `10.05`).
+- **Honest ablation & remaining gaps**: Initial `V2.6` (`2×` long-SPA upsample + centered-only `SIGReg`) reached SaaS `0.9595` and SaaS `k=3` R@3 `95.83%`, but dipped GH-168 to `0.9495 (10/11)`. Balanced `V2.6b` restored `18/18` (`11/11` GH) and achieved **FULL PASS** on live 29 KB console `H=2` at native `lambda_peak=0.0` (`C1_polish_card -> C1_polish_top: -0.2142`, `C1_polish_top -> C1_polish_card: -0.2060` vs `C4` `-0.1589 / -0.1526`, margin `> +0.053`), though GH-168 single-step (`0.9552`) still trails `V2` (`0.9630`) by `0.0078`.
+
+### 1.3 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
+
+Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `H=2` sequences + `72` unseen SaaS `H=3` sequences + `109` `H=2` planning tasks):
+
+![5-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/five_arm_unified_report_card.png)
+
+| Version | 18-Task 5-Way | Mean OOD AUC (A+B) | 29 KB Console Latency | GH `k=2` Cos / AUC | SaaS `k=3` Cos / R@3 | `H=2` Planning (109 Tasks) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Arm 1 · Vanilla** | `~3.6/18` (`20.0%`) | `0.2509` | `0.0 ms` (blind) | — | — | None (blind) |
+| **Arm 2 · JEPA-Like** | `14/18` (`77.8%`) | H `0.8595` / O `0.8850` | `8,821.5 ms` (`233` renders) | Requires render | Requires render | Multi-render cost |
+| **Arm 3 · True-JEPA V1** | `17/18` (`94.4%`) | `0.8894` | `60.0 ms` (`C4` FAIL) | `0.7783` / — (45 seqs) | — | — |
+| **Arm 4 · True-JEPA V2** | **`18/18` (`100.0%`)** | **`0.9508`** (1-step best) | **`98.4 ms`** (**`89.6×`** faster) | `0.7803` / `0.8541` | `0.8830` / `73.61%` | `109/109` (Greedy `93/109`) |
+| **Arm 5 · True-JEPA V2.5** | **`18/18` (`100.0%`)** | **`0.9465`** (GH R@1 `12.5%` / SaaS Cos `0.9585`) | **`113.2 ms`** (**`77.9×`** faster, 0 renders) | **`0.8012` / `0.9586`** (**`+0.1045`**) | **`0.9304` / `91.67%`** (**`+18.06%`**) | **`109/109` (`100.0%`)** (`9.32 ms/plan`) |
+
+- Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
+
+### 1.4 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
 
 To rigorously measure **Vanilla vs JEPA-Like vs 100% Self-Supervised True-JEPA V1 vs Spatial-Hunk True-JEPA V2**, we ran a single controlled comparison on RTX 4060 across **3 strictly unseen OOD benchmarks** (`18` 5-way candidate decisions + `228` real transitions, `0%` overlap with training):
 
@@ -25,41 +84,6 @@ To rigorously measure **Vanilla vs JEPA-Like vs 100% Self-Supervised True-JEPA V
 | **Arm 4 · Full True-JEPA V2** | 100% self-supervised (`10.89M`, `7×7` spatial + zero-truncation `12-Hunk`) | **`18/18` (`100.0%`)** | **`0.9508`** | **`0.8940`** | **`0`** | **`98.4 ms`** (picked `C1`, **`89.6×` faster**) |
 
 - Raw summary: [four_arm_unified_summary.json](docs/three_arm_ablation/four_arm_unified_summary.json) | Repro script: [eval_4arm_unified_benchmark.py](scripts/eval_4arm_unified_benchmark.py)
-
-### 1.2 Additive Extension: Unified 5-Version Zero-Leakage Benchmark (4-Version Results Retained Above)
-
-Keeping all 4-version single-step results intact above, we add **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `H=2` sequences + `72` unseen SaaS `H=3` sequences + `109` `H=2` planning tasks):
-
-![5-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/five_arm_unified_report_card.png)
-
-| Version | 18-Task 5-Way | Mean OOD AUC (A+B) | 29 KB Console Latency | GH `k=2` Cos / AUC | SaaS `k=3` Cos / R@3 | `H=2` Planning (109 Tasks) |
-|---|---:|---:|---:|---:|---:|---:|
-| **Arm 1 · Vanilla** | `~3.6/18` (`20.0%`) | `0.2509` | `0.0 ms` (blind) | — | — | None (blind) |
-| **Arm 2 · JEPA-Like** | `14/18` (`77.8%`) | H `0.8595` / O `0.8850` | `8,821.5 ms` (`233` renders) | Requires render | Requires render | Multi-render cost |
-| **Arm 3 · True-JEPA V1** | `17/18` (`94.4%`) | `0.8894` | `60.0 ms` (`C4` FAIL) | `0.7783` / — (45 seqs) | — | — |
-| **Arm 4 · True-JEPA V2** | **`18/18` (`100.0%`)** | **`0.9508`** (1-step best) | **`98.4 ms`** (**`89.6×`** faster) | `0.7803` / `0.8541` | `0.8830` / `73.61%` | `109/109` (Greedy `93/109`) |
-| **Arm 5 · True-JEPA V2.5** | **`18/18` (`100.0%`)** | **`0.9465`** (GH R@1 `12.5%` / SaaS Cos `0.9585`) | **`113.2 ms`** (**`77.9×`** faster, 0 renders) | **`0.8012` / `0.9586`** (**`+0.1045`**) | **`0.9304` / `91.67%`** (**`+18.06%`**) | **`109/109` (`100.0%`)** (`9.32 ms/plan`) |
-
-- Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
-
-### 1.3 Additive Extension: Unified 6-Version Zero-Leakage Benchmark (4/5-Version Results Retained Above)
-
-Keeping all Arm 1–5 records intact above, we add **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` + Pushforward + Raw/Centered hybrid `SIGReg` + `20×27.9 KB` zero-overlap long-SPA corpus)**:
-
-![6-Arm Unified Zero-Leakage Benchmark](docs/three_arm_ablation/six_arm_unified_report_card.png)
-
-| Version | 18-Task 5-Way | GH-168 AUC | SaaS-60 AUC | Mean OOD AUC | 29KB C1↔C4 Margin | 29KB H=2 (`λ=0`) | GH `k=2` AUC | SaaS `k=3` R@3 | `H=2` MPC |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Arm 1 · Vanilla** | `~3.6/18` (`20.0%`) | `0.2841` | `0.2177` | `0.2509` | — | — | — | — | — |
-| **Arm 2 · JEPA-Like** | `14/18` (`77.8%`) | `0.7919` | `0.9271` | `0.8595` | — | — | — | — | — |
-| **Arm 3 · True-JEPA V1** | `17/18` (`94.4%`) | `0.8435` | `0.9353` | `0.8894` | FAIL (`-0.0052`) | FAIL | — | — | — |
-| **Arm 4 · True-JEPA V2** | **`18/18` (`100.0%`)** | **`0.9630`** | `0.9387` | `0.9508` | `0.0339` | FAIL | `0.8541` | `73.61%` | `93/109` (Greedy) |
-| **Arm 5 · True-JEPA V2.5** | **`18/18` (`100.0%`)** | `0.9542` | `0.9387` | `0.9465` | `0.0499` | PARTIAL* | `0.9586` | **`91.67%`** | **`109/109`** |
-| **Arm 6 · True-JEPA V2.6b** | **`18/18` (`100.0%`)** | `0.9552` | **`0.9537`** | **`0.9545` (Best)** | **`0.1112` (3.3×)** | **FULL PASS** | **`0.9594` (Best)** | **`91.67%`** (`AUC 1.0`) | **`125/125`** (`10.21 ms`) |
-
-- Raw summaries: [six_arm_unified_summary.json](docs/three_arm_ablation/six_arm_unified_summary.json) · [phase1_arm5b_v25fix_summary.json](docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json) · [last_spatial_v26.json](data/last_spatial_v26.json) · [last_spatial_v26b.json](data/last_spatial_v26b.json)
-- **Apples-to-apples `r_eff` (same 160 states)**: `V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`** (train avg `10.80` vs V2.5 `10.05`).
-- **Honest ablation & remaining gaps**: Initial `V2.6` (`2×` long-SPA upsample + centered-only `SIGReg`) reached SaaS `0.9595` and SaaS `k=3` R@3 `95.83%`, but dipped GH-168 to `0.9495 (10/11)`. Balanced `V2.6b` restored `18/18` (`11/11` GH) and achieved **FULL PASS** on live 29 KB console `H=2` at native `lambda_peak=0.0` (`C1_polish_card -> C1_polish_top: -0.2142`, `C1_polish_top -> C1_polish_card: -0.2060` vs `C4` `-0.1589 / -0.1526`, margin `> +0.053`), though GH-168 single-step (`0.9552`) still trails `V2` (`0.9630`) by `0.0078`.
 
 ---
 
@@ -108,26 +132,6 @@ At the very beginning of the project, we briefly pursued a **wrong direction**: 
 - **Phase 3 (`b96aafc`)**:
   - `packages/world-model/src/jepa_world_model/puct_mcts.py`: Persistent cross-round `PUCT-MCTS` with JEPA priors & `cross_world.admit_cross_probe()` mutation-kill gating. On 20 deceptive-trap tasks: `depth1_greedy` `0/20 (0.0%)`, `uniform_mcts` & `jepa_puct_mcts` both `20/20 (100.0%)` (`3.50` vs `3.55` avg verifications; `jepa_puct_mcts` additionally pruned `19` low-score branches).
   - `packages/world-model/src/jepa_world_model/omni_h_jepa.py` & `scripts/train_omni_h_jepa_proto.py` ([last_phase3_omni_puct.json](data/last_phase3_omni_puct.json)): Unified `Code (768)` + `Terminal (384)` + `Visual (512)` latent world model (`9.93M` params, **`238.5 MiB` peak VRAM**, `28.3s`, $r_{\text{eff}}=13.88$). OOD `(Code+Visual)` fast cos **`0.9316`** / TD AUC **`0.9809`**; missing-modality `Visual-only` cos **`0.8895`** / TD AUC **`0.9736`**; slow `H=2` macro cos **`0.9431`**. *Honest gap*: trained with alternating modalities (no cloud Docker tri-modal pairs yet); bare BGE-384 Terminal TD AUC without `a_num` structural telemetry is `0.5094`.
-
-### Phase 6: Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
-
-Following pre-registered protocol [preregistration.yaml](docs/v27/preregistration.yaml) (`commit 831642c`, seeds `[42, 137, 2026]` & falsification criteria locked before running experiments) and [sealed_manifest.json](docs/v27/sealed_manifest.json), we completed the V2.7 suite under strict zero-leakage and falsification-first discipline:
-
-| Milestone | Scope & Setup | Key Measured Results | Honest Gate / Takeaway | Logs |
-|---|---|---|---|---|
-| **M0** | Pre-registration & sealed manifest | Seeds, bootstrap CI, McNemar, and falsification rules committed prior to runs | Locked baseline `v2.6b-baseline (b841b05)` | [preregistration.yaml](docs/v27/preregistration.yaml) · [sealed_manifest.json](docs/v27/sealed_manifest.json) |
-| **M1** | **120-pair counterfactual audit** (`80` executable Python + `14` real Edge CDP UI / `42` PNGs, zero Playwright) | `persistence 0.5000` · `static_rule` **`0.7708`** · `code_v1 0.6083` · `code_v3_1tok 0.4667` (`CF-3=0.00`) · `spatial_v26b_ui 0.5714` (`CF-4/5=1.00`, `CF-1=0.00`, `diff_cos=0.0075`, `ρ=0.3294`) · `omni_proto 0.5083` | **All 3 falsification flags triggered**: existing single models still lag static rules on visual-same/semantic-diff (`CF-1`) & signature breaks (`CF-3`) | [m1_counterfactual_diagnostic.json](docs/v27/m1_counterfactual_diagnostic.json) |
-| **M2** | **`H=1/2/4/8` rollout drift & uncertainty calibration** (`220` unseen OOD walks) | `V2` `0.2055→0.4122 (2.005×)` · `V2.5` `0.2096→0.3107 (1.482×)` · **`V2.6b` best Bug AUC at all 4 horizons** (`0.8887/0.7760/0.7586/0.6450`); temp-scaled ECE `0.2344→0.1508 (-35.7%)`, AURC `0.7107→0.4304 (-39.4%)` | **Failed `0.60` gate** (`combined OOD AUROC=0.5535`, `epi=0.5822 < 0.60`) | [m2_long_horizon_calibration.json](docs/v27/m2_long_horizon_calibration.json) |
-| **M3** | **Decomposable 5-branch `CodeJEPAV27`** (`9.01M`, `592.3 MiB` VRAM, **`0%` M1 leakage**) + `kNN+Mahalanobis` OOD | `full_v27`: Visual AUC `1.0000` · Terminal AUC **`0.7917`** (vs bare BGE `0.5094`) · **`kNN+Maha OOD AUROC 0.8912`** (cleared `0.60`!) · `r_eff=16.36`; w/o `L_delta`: `12.64`; w/o `SIGReg`: collapsed to **`2.06`** & **`0.4438` OOD AUROC** | `terminal_only` hit `0.7792` zero-shot on `CF-120` (`CF-6=1.00`), whereas shared-head `full_v27` suffered negative transfer (`0.5042`, `CF-6=0.00`) | [m3_decomposable_v27_ablation.json](docs/v27/m3_decomposable_v27_ablation.json) |
-| **M3b** | **Modality-specific event heads `CodeJEPAV27b`** (`9.81M`, `603.4 MiB` VRAM, **`0%` M1 leakage**) | vs shared head: Visual AUC **`1.0000`** · Terminal AUC `0.7917→` **`0.7943`** · `kNN OOD` `0.8912→` **`0.8915`** · `r_eff` `16.36→` **`16.51`**; `CF-2` `0.60→` **`1.00`**, `CF-6` `0.00→0.50` (`0.85` w/o `contract`) | **Root cause isolated**: `v27b_no_contract` matched `v27b` bit-for-bit on Visual/Terminal/kNN because cached corpora had `contract_12=0` and `code/dom=None`; feeding non-zero `contract_12` at zero-shot test time activated untrained random weights (`CF-120`: `0.5542→0.3042`, **`-0.2500`**) | [m3b_modality_heads_summary.json](docs/v27/m3b_modality_heads_summary.json) |
-| **M4-A** | **Equal-budget blind ablation A–E** (`55` unseen OOD tasks × `3` seeds = **`165` paired trials**, budget `2` renders, `E=3`) | **`A` blind `64.8%`** · `A+` rule `93.9%` · **`B (V2.6b)` `100.0%`** (1st-shot **`100.0%`** vs rule `78.2%` vs blind `30.9%`; `B vs A+ p=0.00195`) · `C` uniform PUCT `59.4%` · **`D (JEPA+PUCT)` `97.6%`** (**`1.02` avg renders — halved**; `D vs A/C p<1e-6`, `D vs E p=0.000402`, `D vs A+ p=0.1796`) · `E (1.5×)` `87.9%` | Fixed `PersistentPUCTSearcher.search()` unverified-sibling loop bug; Layer A beat A / C / E at equal or smaller render budget | [m4_agent_ablation_report.json](docs/v27/m4_agent_ablation_report.json) |
-| **M4-B** | **Live `DeepSeek-V4.1-Flash` benchmark** (`3`-task pilot `A=3/3, D=3/3`; expanded **`10` tasks** = `5` multi-constraint Python/SQLite + `5` interactive HTML/Edge CDP, `20` API calls, `71,106` tokens, `0` errors) | `mean_pass@1 = 0.70` · **`A` 1-shot `7/10`** (Py `5/5`, HTML `2/5`) · `A2` rule Bo2 **`9/10`** (Py `5/5`, HTML `4/5`) · `D` (`V2.7b+struct+CDP` Bo2) **`9/10`** (Py `5/5`, HTML `4/5`, **`100%` of Oracle `9/10`**) | **Honest boundary & M5 gated**: all HTML failures came from `finish_reason=length` (incl. `UI_MODAL_FORM` hitting `4500` twice); `V2.7b` neural risk saturated near zero on full-file generation (Py `0.0032–0.0048`, UI `0.0000–0.0005`), so the `+20pp` lift came from completeness/structural/CDP gating, not neural semantic ranking. **M5 (7B LoRA fusion) remains deferred.** | [m4b_live10_report.json](docs/v27/m4b_live10_report.json) |
-
-![V2.7 M2 Long-Horizon Curve](docs/v27/m2_long_horizon_curve.png)
-
-![V2.7 M3 Decomposable Ablation Card](docs/v27/m3_v27_report_card.png)
-
-![V2.7 M4 Equal-Budget Ablation Card](docs/v27/m4_agent_ablation_card.png)
 
 ---
 
