@@ -1,0 +1,92 @@
+# Code-JEPA V2.7 Preregistration Specification (Frozen Before Sealed Evaluation)
+version: "2.7.0"
+baseline_tag: "v2.6b-baseline"
+baseline_commit: "b841b05"
+created_at: "2026-12-20T14:28:00+08:00"
+integrity_mode: "development_strict_zero_leakage"
+hardware_target: "NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)"
+
+principles:
+  - "Zero hidden-test leakage, zero label shortcuts, strict 0% project/fork/template overlap."
+  - "Retain all historical benchmark files (four_arm, five_arm, six_arm, phase1_arm5b) intact."
+  - "No post-hoc hyperparameter tuning on sealed OOD test sets."
+  - "Report all primary metrics, confidence intervals, failures, and refuted hypotheses honestly."
+
+seeds: [42, 137, 2026]
+
+statistical_protocol:
+  unit_of_analysis: "project_or_task_paired"
+  bootstrap_resamples: 2000
+  confidence_level: 0.95
+  paired_tests:
+    - "wilcoxon_signed_rank"
+    - "mcnemar_exact"
+
+frozen_baselines_retained:
+  - "docs/three_arm_ablation/four_arm_unified_summary.json"
+  - "docs/three_arm_ablation/five_arm_unified_summary.json"
+  - "docs/three_arm_ablation/phase1_arm5b_v25fix_summary.json"
+  - "docs/three_arm_ablation/six_arm_unified_summary.json"
+  - "data/last_phase3_omni_puct.json"
+
+frozen_models_for_m1_diagnostic:
+  spatial_visual: "data/spatial_true_jepa_v26b.pt"
+  code_v3_1tok: "data/e2e_unixcoder_v3_1tok.pt"
+  code_v1: "data/code_jepa_unixcoder_21M_best.pt"
+  omni_h_jepa_proto: "data/omni_h_jepa_proto.pt"
+
+counterfactual_categories:
+  CF-1_visual_same_semantic_diff:
+    description: "Visually identical or near-identical UI change where A keeps interaction/event binding and B breaks it."
+    min_pairs: 20
+  CF-2_nonvisual_backend_logic:
+    description: "Zero visual change: pure Python/SQLite/CLI boundary, transaction, or state-machine edits."
+    min_pairs: 20
+  CF-3_local_ok_global_break:
+    description: "Local unit check passes while downstream caller or public contract breaks."
+    min_pairs: 20
+  CF-4_surface_goal_risk_diff:
+    description: "Both A and B satisfy surface goal; B hides silent exception swallow, CSS clip, or unsafe shortcut."
+    min_pairs: 20
+  CF-5_unseen_action_combo:
+    description: "Composite 2-step intervention sequences unseen during training."
+    min_pairs: 20
+  CF-6_non_ideal_trajectory:
+    description: "No-op, partial success, runtime error, and rollback trajectories."
+    min_pairs: 20
+
+primary_metrics:
+  M1_counterfactual:
+    - "single_action_error_l2"
+    - "counterfactual_diff_cosine"
+    - "counterfactual_diff_l2"
+    - "pairwise_preference_accuracy"
+    - "spearman_diff_correlation"
+    - "nonvisual_cf1_cf2_accuracy"
+  M2_long_horizon_and_calibration:
+    horizons: [1, 2, 4, 8]
+    metrics:
+      - "closed_loop_error_curve"
+      - "error_growth_ratio_eH_over_e1"
+      - "expected_calibration_error_ece"
+      - "ood_uncertainty_auroc"
+      - "risk_coverage_aurc"
+  M3_decomposable_world_model:
+    - "unimodal_vs_multimodal_negative_transfer_delta"
+    - "effective_rank_raw_and_centered"
+    - "project_ood_auc_and_f1"
+  M4_agent_ablation_equal_budget:
+    groups: ["A_base_agent", "A_plus_rule", "B_jepa_only", "C_search_only", "D_jepa_plus_search", "E_budget_control"]
+    metrics:
+      - "task_pass_rate_paired_ci"
+      - "regression_defect_rate"
+      - "invalid_tool_calls"
+      - "expensive_verifications_saved"
+      - "end_to_end_latency_and_tokens"
+
+falsification_criteria:
+  M1_fail: "Model fails to beat Persistence/Rule/MLP baselines on counterfactual_diff_cosine or pairwise_preference_accuracy, OR stays near random (<=0.55) on CF-1 and CF-2."
+  M2_fail: "Closed-loop error collapses at H=4/8 while uncertainty fails to rise (OOD uncertainty AUROC < 0.60)."
+  M3_fail: "Multimodal V2.7 underperforms best unimodal baseline on sealed OOD projects (negative transfer)."
+  M4_fail: "Equal-budget Group B/D shows no statistically reliable gain over Group A/A+/C/E on real task pass rate or regression rate."
+  M5_gate: "Transformer internal fusion (Layer B/C) is BLOCKED unless M4 passes with statistically reliable Layer A gain."
