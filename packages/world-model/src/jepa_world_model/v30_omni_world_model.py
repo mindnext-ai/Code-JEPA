@@ -1,0 +1,771 @@
+"""V3.0: Unified Multimodal World Model (`OmniWorldJEPAV3`).
+
+Unifies the three proven architectural pillars of the V2.x series into a single
+decomposable, zero-truncation, multi-step (`H=1..4`) 4+1 modality world model
+sized for a single RTX 4060 Laptop GPU (8 GB VRAM):
+
+  1. Decomposable 4+1 State Encoder (`_DecomposableOmniEncoderV3`):
+       - `z_code`     (256d): UniXcoder-768 with zero-truncation Multi-Hunk attention pooling.
+       - `z_visual`   (256d) + `K=8` spatial tokens: CLIP ViT-B/32 7x7 spatial patches compressed
+                              via learned cross-attention queries (with seamless 512d global fallback).
+       - `z_dom`      (256d): Runtime Edge CDP DOM vector (`dom_dim=20`, auto-pads legacy 16d V2.9).
+       - `z_terminal` (256d): BGE-small-384 + numeric telemetry.
+       - `z_shared`   (512d): Cross-modal Transformer fusion with learned per-modality `[MASK]` tokens
+                              and training-time modality dropout so any non-empty modality subset works.
+  2. Clean Action Encoder & Multi-Step Pushforward Dynamics (`H=1..4`):
+       - Neural action core consumes ONLY Multi-Hunk `UniXcoder + topo_24`; sparse `contract_12`
+         stays outside in the orthogonal L1 deterministic gate (per M3c/M4-C findings).
+       - `step_emb` + `M=3` ensemble residual delta heads predict `z_shared_{t+1}` and epistemic
+         uncertainty `epi_std`, while per-modality next-branch heads predict `z_{m, t+1}` to explicitly
+         supervise cross-modal causal dynamics (e.g., CSS diff -> `z_vis` + `z_dom`).
+  3. Decoupled Calibrated Event Heads + TD-MPC2 Value Head + Hybrid FP32 `SIGReg`:
+       - Separate event heads (`shared`, `code`, `dom`, `visual`, `terminal`) prevent single-head
+         negative transfer, each equipped with learnable temperature scaling (`event_log_temps`).
+       - TD-MPC2 value head `V(z_shared)` (+ EMA target) enables zero-browser `H=2..4` planning.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from .torch_terminal_jepa import RMSNorm, sigreg_loss_torch
+from .v27_world_model import evaluate_orthogonal_l1_contract_gate
+
+MODALITIES: tuple[str, ...] = ("code", "term", "dom", "vis")
+EVENT_HEAD_NAMES: tuple[str, ...] = ("shared", "code", "dom", "visual", "terminal")
+
+
+def pad_or_truncate_dom(dom: torch.Tensor, target_dim: int) -> torch.Tensor:
+    """Adapt legacy 16-dim V2.9 DOM vectors (or wider vectors) cleanly to `target_dim`."""
+    cur = dom.shape[-1]
+    if cur == target_dim:
+        return dom
+    if cur < target_dim:
+        pad_shape = (*dom.shape[:-1], target_dim - cur)
+        pad = torch.zeros(pad_shape, device=dom.device, dtype=dom.dtype)
+        return torch.cat([dom, pad], dim=-1)
+    return dom[..., :target_dim]
+
+
+def hybrid_sigreg_loss_torch(
+    z: torch.Tensor,
+    *,
+    centered_weight: float = 0.50,
+) -> tuple[torch.Tensor, dict[str, float]]:
+    """FP32 Raw + Centered hybrid SIGReg (V2.6b recipe preventing both collapse and mean-shift)."""
+    zf = z.float()
+    raw_loss, raw_stats = sigreg_loss_torch(zf)
+    if centered_weight <= 0.0 or zf.shape[0] < 3:
+        return raw_loss, {
+            "eff_rank_raw": float(raw_stats.get("eff_rank", 0.0)),
+            "eff_rank_centered": float(raw_stats.get("eff_rank", 0.0)),
+        }
+    zc = zf - zf.mean(dim=0, keepdim=True)
+    cen_loss, cen_stats = sigreg_loss_torch(zc)
+    w = max(0.0, min(1.0, float(centered_weight)))
+    loss = (1.0 - w) * raw_loss + w * cen_loss
+    return loss, {
+        "eff_rank_raw": float(raw_stats.get("eff_rank", 0.0)),
+        "eff_rank_centered": float(cen_stats.get("eff_rank", 0.0)),
+    }
+
+
+def score_with_orthogonal_l1(neural_risk: float, diff_text: str) -> dict[str, Any]:
+    """Combine calibrated neural risk with the orthogonal L1 deterministic contract gate."""
+    l1 = evaluate_orthogonal_l1_contract_gate(diff_text)
+    nr = float(max(0.0, min(1.0, neural_risk)))
+    l1_pen = float(l1["l1_penalty"])
+    combined = 1.0 if l1["hard_block"] else min(1.0, max(nr, 0.55 * nr + 0.45 * l1_pen))
+    return {
+        "neural_risk": round(nr, 4),
+        "combined_risk": round(combined, 4),
+        "l1_gate": l1,
+    }
+
+
+@dataclass
+class OmniWorldV3Config:
+    code_dim: int = 768
+    term_dim: int = 384
+    dom_dim: int = 20
+    vis_patch_dim: int = 768
+    vis_global_dim: int = 512
+    num_vis_tokens: int = 8
+    topo_dim: int = 24
+    branch_dim: int = 256
+    shared_dim: int = 512
+    n_heads: int = 8
+    n_fusion_layers: int = 2
+    n_ensemble: int = 3
+    max_horizon: int = 4
+    dropout: float = 0.10
+    modality_dropout_prob: float = 0.20
+    ema_tau_start: float = 0.990
+    ema_tau_end: float = 0.998
+    td_gamma: float = 0.90
+    centered_sigreg_weight: float = 0.50
+    lambda_state: float = 1.0
+    lambda_delta: float = 1.0
+    lambda_branch: float = 0.50
+    lambda_event: float = 1.0
+    lambda_td: float = 0.40
+    lambda_reg: float = 0.30
+    lambda_cal: float = 0.30
+    use_sigreg: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class _MultiHunkAttentionPool(nn.Module):
+    """Attention-pools `(B, M, D)` multi-hunk embeddings (or passes through `(B, D)` single vectors)."""
+
+    def __init__(self, dim: int, dropout: float = 0.10) -> None:
+        super().__init__()
+        self.norm = nn.LayerNorm(dim)
+        self.score = nn.Sequential(
+            nn.Linear(dim, dim // 4),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(dim // 4, 1),
+        )
+
+    def forward(self, x: torch.Tensor, hunk_mask: torch.Tensor | None = None) -> torch.Tensor:
+        if x.ndim == 2:
+            return x
+        if x.ndim != 3:
+            raise ValueError(f"Expected 2D or 3D code tensor, got shape {tuple(x.shape)}")
+        logits = self.score(self.norm(x)).squeeze(-1)  # (B, M)
+        if hunk_mask is not None:
+            valid = hunk_mask.to(device=x.device, dtype=torch.bool)
+            # Ensure at least one token is unmasked per row to avoid NaN softmax
+            all_masked = ~valid.any(dim=-1, keepdim=True)
+            valid = valid | all_masked
+            logits = logits.masked_fill(~valid, -1e4)
+        weights = torch.softmax(logits, dim=-1).unsqueeze(-1)  # (B, M, 1)
+        return (x * weights).sum(dim=1)  # (B, D)
+
+
+class _SpatialVisualCompressor(nn.Module):
+    """Compresses `(B, N_p, 768)` CLIP spatial patches to `K` spatial tokens + `z_vis (B, branch_dim)`.
+
+    Also supports `(B, 512)` global CLIP embeddings as a seamless fallback when spatial patches
+    are unavailable.
+    """
+
+    def __init__(self, cfg: OmniWorldV3Config) -> None:
+        super().__init__()
+        S, B = cfg.shared_dim, cfg.branch_dim
+        K = cfg.num_vis_tokens
+        self.num_vis_tokens = K
+        self.patch_proj = nn.Sequential(nn.LayerNorm(cfg.vis_patch_dim), nn.Linear(cfg.vis_patch_dim, S), nn.GELU())
+        self.queries = nn.Parameter(torch.randn(1, K, S) * 0.02)
+        self.cross_attn = nn.MultiheadAttention(S, cfg.n_heads, dropout=cfg.dropout, batch_first=True)
+        self.tok_norm = RMSNorm(S)
+        self.tokens_to_branch = nn.Sequential(nn.Linear(S, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+
+        # Global 512d fallback path
+        self.global_branch = nn.Sequential(
+            nn.LayerNorm(cfg.vis_global_dim),
+            nn.Linear(cfg.vis_global_dim, B),
+            nn.GELU(),
+            nn.Linear(B, B),
+            RMSNorm(B),
+        )
+        self.global_to_tokens = nn.Linear(B, K * S)
+
+    def forward(
+        self,
+        *,
+        vis_patches: torch.Tensor | None = None,
+        vis_global: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        if vis_patches is not None:
+            Bsz = vis_patches.shape[0]
+            kv = self.patch_proj(vis_patches)  # (B, N_p, S)
+            q = self.queries.to(device=kv.device, dtype=kv.dtype).expand(Bsz, -1, -1)  # (B, K, S)
+            attn_out, _ = self.cross_attn(q, kv, kv, need_weights=False)
+            vis_tokens = self.tok_norm(q + attn_out)  # (B, K, S)
+            # Combine mean + max pooling across K spatial tokens to preserve localized anomalies
+            pooled = 0.5 * vis_tokens.mean(dim=1) + 0.5 * vis_tokens.max(dim=1).values
+            z_vis = self.tokens_to_branch(pooled)
+            return z_vis, vis_tokens
+
+        assert vis_global is not None
+        Bsz = vis_global.shape[0]
+        z_vis = self.global_branch(vis_global)  # (B, branch_dim)
+        vis_tokens = self.tok_norm(self.global_to_tokens(z_vis).view(Bsz, self.num_vis_tokens, -1))
+        return z_vis, vis_tokens
+
+
+class _DecomposableOmniEncoderV3(nn.Module):
+    """4+1 decomposable multimodal encoder with K spatial visual tokens and modality [MASK] dropout."""
+
+    def __init__(self, cfg: OmniWorldV3Config) -> None:
+        super().__init__()
+        self.cfg = cfg
+        B, S, K = cfg.branch_dim, cfg.shared_dim, cfg.num_vis_tokens
+
+        self.code_pool = _MultiHunkAttentionPool(cfg.code_dim, dropout=cfg.dropout)
+        self.code_branch = nn.Sequential(nn.LayerNorm(cfg.code_dim), nn.Linear(cfg.code_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+        self.term_branch = nn.Sequential(nn.LayerNorm(cfg.term_dim), nn.Linear(cfg.term_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+        self.dom_branch = nn.Sequential(nn.LayerNorm(cfg.dom_dim), nn.Linear(cfg.dom_dim, B), nn.GELU(), nn.Linear(B, B), RMSNorm(B))
+        self.vis_compressor = _SpatialVisualCompressor(cfg)
+
+        self.to_shared = nn.ModuleDict({
+            "code": nn.Linear(B, S),
+            "term": nn.Linear(B, S),
+            "dom": nn.Linear(B, S),
+        })
+        self.mask_tokens = nn.ParameterDict({
+            "code": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+            "term": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+            "dom": nn.Parameter(torch.randn(1, 1, S) * 0.02),
+            "vis": nn.Parameter(torch.randn(1, K, S) * 0.02),
+        })
+        self.cls_token = nn.Parameter(torch.randn(1, 1, S) * 0.02)
+        # Sequence layout: [CLS(1), CODE(1), TERM(1), DOM(1), VIS(K)] => length = 4 + K
+        self.seq_pos = nn.Parameter(torch.randn(1, 4 + K, S) * 0.02)
+
+        layer = nn.TransformerEncoderLayer(
+            d_model=S,
+            nhead=cfg.n_heads,
+            dim_feedforward=S * 2,
+            dropout=cfg.dropout,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
+        )
+        self.fusion = nn.TransformerEncoder(layer, num_layers=cfg.n_fusion_layers, enable_nested_tensor=False)
+        self.shared_norm = RMSNorm(S)
+
+    def _sample_modality_dropout(
+        self,
+        present: dict[str, bool],
+        Bsz: int,
+        device: torch.device,
+    ) -> dict[str, torch.Tensor | None]:
+        """Randomly drop present modalities during training while guaranteeing >= 1 active per row."""
+        p = self.cfg.modality_dropout_prob
+        active_keys = [k for k in MODALITIES if present[k]]
+        if (not self.training) or p <= 0.0 or len(active_keys) <= 1:
+            return {k: None for k in MODALITIES}
+
+        keep = torch.rand((Bsz, len(active_keys)), device=device) >= p
+        # Guarantee at least one active modality per sample
+        none_kept = ~keep.any(dim=-1)
+        if none_kept.any():
+            rand_idx = torch.randint(0, len(active_keys), (int(none_kept.sum().item()),), device=device)
+            keep[none_kept, rand_idx] = True
+
+        masks: dict[str, torch.Tensor | None] = {k: None for k in MODALITIES}
+        for i, k in enumerate(active_keys):
+            masks[k] = keep[:, i]
+        return masks
+
+    def forward(
+        self,
+        *,
+        code: torch.Tensor | None = None,
+        code_hunk_mask: torch.Tensor | None = None,
+        term: torch.Tensor | None = None,
+        dom: torch.Tensor | None = None,
+        vis_patches: torch.Tensor | None = None,
+        vis_global: torch.Tensor | None = None,
+        apply_modality_dropout: bool = False,
+    ) -> dict[str, torch.Tensor]:
+        ref = next((t for t in (code, term, dom, vis_patches, vis_global) if t is not None), None)
+        if ref is None:
+            raise ValueError("At least one modality input must be provided to OmniWorldJEPAV3.")
+        Bsz, dev, dt = ref.shape[0], ref.device, ref.dtype
+        B_dim, K, S = self.cfg.branch_dim, self.cfg.num_vis_tokens, self.cfg.shared_dim
+
+        has_vis = (vis_patches is not None) or (vis_global is not None)
+        present = {
+            "code": code is not None,
+            "term": term is not None,
+            "dom": dom is not None,
+            "vis": has_vis,
+        }
+        drop_masks = (
+            self._sample_modality_dropout(present, Bsz, dev)
+            if apply_modality_dropout
+            else {k: None for k in MODALITIES}
+        )
+
+        out: dict[str, torch.Tensor] = {}
+        toks: list[torch.Tensor] = [self.cls_token.to(device=dev, dtype=dt).expand(Bsz, -1, -1)]
+
+        # 1. Code branch (multi-hunk or single vector)
+        if code is None:
+            z_code = torch.zeros((Bsz, B_dim), device=dev, dtype=dt)
+            t_code = self.mask_tokens["code"].to(device=dev, dtype=dt).expand(Bsz, -1, -1)
+        else:
+            c_pooled = self.code_pool(code.to(device=dev, dtype=dt), hunk_mask=code_hunk_mask)
+            z_code = self.code_branch(c_pooled)
+            t_code = self.to_shared["code"](z_code).unsqueeze(1)
+            if drop_masks["code"] is not None:
+                m = drop_masks["code"].view(Bsz, 1, 1).to(dtype=dt)
+                t_code = m * t_code + (1.0 - m) * self.mask_tokens["code"].to(device=dev, dtype=dt)
+                z_code = drop_masks["code"].view(Bsz, 1).to(dtype=dt) * z_code
+        out["z_code"] = z_code
+        toks.append(t_code)
+
+        # 2. Terminal branch
+        if term is None:
+            z_term = torch.zeros((Bsz, B_dim), device=dev, dtype=dt)
+            t_term = self.mask_tokens["term"].to(device=dev, dtype=dt).expand(Bsz, -1, -1)
+        else:
+            z_term = self.term_branch(term.to(device=dev, dtype=dt))
+            t_term = self.to_shared["term"](z_term).unsqueeze(1)
+            if drop_masks["term"] is not None:
+                m = drop_masks["term"].view(Bsz, 1, 1).to(dtype=dt)
+                t_term = m * t_term + (1.0 - m) * self.mask_tokens["term"].to(device=dev, dtype=dt)
+                z_term = drop_masks["term"].view(Bsz, 1).to(dtype=dt) * z_term
+        out["z_term"] = z_term
+        toks.append(t_term)
+
+        # 3. DOM branch (auto-adapts 16d legacy vectors to dom_dim)
+        if dom is None:
+            z_dom = torch.zeros((Bsz, B_dim), device=dev, dtype=dt)
+            t_dom = self.mask_tokens["dom"].to(device=dev, dtype=dt).expand(Bsz, -1, -1)
+        else:
+            dom_normed = pad_or_truncate_dom(dom.to(device=dev, dtype=dt), self.cfg.dom_dim)
+            z_dom = self.dom_branch(dom_normed)
+            t_dom = self.to_shared["dom"](z_dom).unsqueeze(1)
+            if drop_masks["dom"] is not None:
+                m = drop_masks["dom"].view(Bsz, 1, 1).to(dtype=dt)
+                t_dom = m * t_dom + (1.0 - m) * self.mask_tokens["dom"].to(device=dev, dtype=dt)
+                z_dom = drop_masks["dom"].view(Bsz, 1).to(dtype=dt) * z_dom
+        out["z_dom"] = z_dom
+        toks.append(t_dom)
+
+        # 4. Visual spatial branch (K=8 tokens + z_vis)
+        if not has_vis:
+            z_vis = torch.zeros((Bsz, B_dim), device=dev, dtype=dt)
+            t_vis = self.mask_tokens["vis"].to(device=dev, dtype=dt).expand(Bsz, -1, -1)
+        else:
+            vp = vis_patches.to(device=dev, dtype=dt) if vis_patches is not None else None
+            vg = vis_global.to(device=dev, dtype=dt) if vis_global is not None else None
+            z_vis, t_vis = self.vis_compressor(vis_patches=vp, vis_global=vg)
+            if drop_masks["vis"] is not None:
+                m = drop_masks["vis"].view(Bsz, 1, 1).to(dtype=dt)
+                t_vis = m * t_vis + (1.0 - m) * self.mask_tokens["vis"].to(device=dev, dtype=dt)
+                z_vis = drop_masks["vis"].view(Bsz, 1).to(dtype=dt) * z_vis
+        out["z_vis"] = z_vis
+        out["z_vis_tokens"] = t_vis
+        toks.append(t_vis)
+
+        seq = torch.cat(toks, dim=1) + self.seq_pos.to(device=dev, dtype=dt)
+        h = self.fusion(seq)
+        out["z_shared"] = self.shared_norm(h[:, 0, :])
+        out["z_vis_fused"] = h[:, 4 : 4 + K, :]
+        return out
+
+
+class OmniWorldJEPAV3(nn.Module):
+    """Unified 4+1 Modality Decomposable World Model with Multi-Step Rollout & TD-MPC2 Value Head."""
+
+    def __init__(self, cfg: OmniWorldV3Config | None = None) -> None:
+        super().__init__()
+        self.cfg = cfg or OmniWorldV3Config()
+        S, B = self.cfg.shared_dim, self.cfg.branch_dim
+
+        self.online_enc = _DecomposableOmniEncoderV3(self.cfg)
+        self.target_enc = copy.deepcopy(self.online_enc)
+        for p in self.target_enc.parameters():
+            p.requires_grad_(False)
+
+        # Clean zero-truncation action encoder: Multi-Hunk UniXcoder + topo_24 ONLY (no sparse contract_12!)
+        self.act_hunk_pool = _MultiHunkAttentionPool(self.cfg.code_dim, dropout=self.cfg.dropout)
+        act_in = self.cfg.code_dim + self.cfg.topo_dim
+        self.act_enc = nn.Sequential(
+            nn.LayerNorm(act_in),
+            nn.Linear(act_in, S),
+            nn.GELU(),
+            nn.Linear(S, S),
+            RMSNorm(S),
+        )
+
+        # Horizon step embedding (0..max_horizon-1) for multi-step pushforward rollout
+        self.step_emb = nn.Embedding(self.cfg.max_horizon, S)
+
+        # M-head residual dynamics ensemble in z_shared space
+        self.delta_heads = nn.ModuleList([
+            nn.Sequential(
+                nn.LayerNorm(S * 2),
+                nn.Linear(S * 2, S),
+                nn.GELU(),
+                nn.Dropout(self.cfg.dropout),
+                nn.Linear(S, S),
+            )
+            for _ in range(self.cfg.n_ensemble)
+        ])
+        for hd in self.delta_heads:
+            nn.init.normal_(hd[-1].weight, std=0.02)
+            nn.init.zeros_(hd[-1].bias)
+
+        # Per-modality next-state projection heads for explicit cross-modal causal supervision
+        self.next_branch_heads = nn.ModuleDict({
+            m: nn.Sequential(
+                nn.LayerNorm(S * 2),
+                nn.Linear(S * 2, B),
+                nn.GELU(),
+                nn.Linear(B, B),
+                RMSNorm(B),
+            )
+            for m in MODALITIES
+        })
+
+        # Decoupled per-modality event/risk heads with learnable temperature scaling
+        self.event_heads = nn.ModuleDict({
+            name: nn.Sequential(
+                nn.LayerNorm(S * 3),
+                nn.Linear(S * 3, S // 2),
+                nn.GELU(),
+                nn.Dropout(self.cfg.dropout),
+                nn.Linear(S // 2, 1),
+            )
+            for name in EVENT_HEAD_NAMES
+        })
+        # Log-temperature initialized to 0.0 -> T = exp(0) = 1.0
+        self.event_log_temps = nn.ParameterDict({
+            name: nn.Parameter(torch.zeros(1)) for name in EVENT_HEAD_NAMES
+        })
+
+        # Heteroscedastic latent error calibration head
+        self.err_head = nn.Sequential(
+            nn.LayerNorm(S * 2 + 1),
+            nn.Linear(S * 2 + 1, 128),
+            nn.GELU(),
+            nn.Linear(128, 1),
+        )
+
+        # TD-MPC2 value head V(z_shared) in (0, 1) + EMA target value head
+        self.value_head = nn.Sequential(
+            nn.LayerNorm(S),
+            nn.Linear(S, S // 2),
+            nn.GELU(),
+            nn.Dropout(self.cfg.dropout),
+            nn.Linear(S // 2, 1),
+        )
+        self.target_value_head = copy.deepcopy(self.value_head)
+        for p in self.target_value_head.parameters():
+            p.requires_grad_(False)
+
+    def count_trainable_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    @torch.no_grad()
+    def update_ema(self, progress: float) -> float:
+        p = max(0.0, min(1.0, float(progress)))
+        tau = self.cfg.ema_tau_end - 0.5 * (self.cfg.ema_tau_end - self.cfg.ema_tau_start) * (1.0 + math.cos(math.pi * p))
+        for ps, pt in zip(self.online_enc.parameters(), self.target_enc.parameters()):
+            pt.data.mul_(tau).add_(ps.data, alpha=1.0 - tau)
+        for ps, pt in zip(self.value_head.parameters(), self.target_value_head.parameters()):
+            pt.data.mul_(tau).add_(ps.data, alpha=1.0 - tau)
+        return tau
+
+    def encode_action(
+        self,
+        act_code: torch.Tensor,
+        topo: torch.Tensor,
+        *,
+        act_hunk_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        pooled = self.act_hunk_pool(act_code, hunk_mask=act_hunk_mask)
+        return self.act_enc(torch.cat([pooled, topo], dim=-1))
+
+    def get_temperature(self, event_modality: str = "shared") -> torch.Tensor:
+        key = event_modality if event_modality in self.event_log_temps else "shared"
+        return torch.exp(self.event_log_temps[key]).clamp(min=0.20, max=10.0)
+
+    def predict_from_latent(
+        self,
+        z_shared: torch.Tensor,
+        act_emb: torch.Tensor,
+        *,
+        step_idx: int = 0,
+        event_modality: str = "shared",
+    ) -> dict[str, torch.Tensor]:
+        idx = max(0, min(self.cfg.max_horizon - 1, int(step_idx)))
+        s_emb = self.step_emb(torch.tensor(idx, device=z_shared.device, dtype=torch.long)).view(1, -1)
+        a_step = act_emb + s_emb.to(dtype=act_emb.dtype)
+        za = torch.cat([z_shared, a_step], dim=-1)
+
+        deltas = torch.stack([hd(za) for hd in self.delta_heads], dim=0)  # (M, B, S)
+        delta_mean = deltas.mean(dim=0)
+        z_hat_next = z_shared + delta_mean
+        epi_std = torch.sqrt(((deltas - delta_mean.unsqueeze(0)) ** 2).sum(dim=-1).mean(dim=0).clamp(min=1e-8))
+
+        z_next_pair = torch.cat([z_hat_next, a_step], dim=-1)
+        z_hat_branches = {m: self.next_branch_heads[m](z_next_pair) for m in MODALITIES}
+
+        ev_key = event_modality if event_modality in self.event_heads else "shared"
+        ev_in = torch.cat([z_shared, delta_mean, a_step], dim=-1)
+        event_logit = self.event_heads[ev_key](ev_in).squeeze(-1)
+        temp = self.get_temperature(ev_key).to(device=event_logit.device, dtype=event_logit.dtype)
+        calibrated_logit = event_logit / temp
+
+        pred_err = F.softplus(self.err_head(torch.cat([za, epi_std.unsqueeze(-1).detach()], dim=-1)).squeeze(-1))
+        value_next = torch.sigmoid(self.value_head(z_hat_next).squeeze(-1))
+
+        return {
+            "act_emb": a_step,
+            "deltas": deltas,
+            "delta_hat": delta_mean,
+            "z_hat_next": z_hat_next,
+            "z_hat_branches": z_hat_branches,
+            "epi_std": epi_std,
+            "event_logit": event_logit,
+            "calibrated_logit": calibrated_logit,
+            "event_risk": torch.sigmoid(calibrated_logit),
+            "event_temp": temp,
+            "pred_err": pred_err,
+            "value_next": value_next,
+        }
+
+    def predict(
+        self,
+        *,
+        code: torch.Tensor | None = None,
+        code_hunk_mask: torch.Tensor | None = None,
+        term: torch.Tensor | None = None,
+        dom: torch.Tensor | None = None,
+        vis_patches: torch.Tensor | None = None,
+        vis_global: torch.Tensor | None = None,
+        act_code: torch.Tensor,
+        act_hunk_mask: torch.Tensor | None = None,
+        topo: torch.Tensor,
+        step_idx: int = 0,
+        event_modality: str = "shared",
+        apply_modality_dropout: bool = False,
+    ) -> dict[str, Any]:
+        z0 = self.online_enc(
+            code=code,
+            code_hunk_mask=code_hunk_mask,
+            term=term,
+            dom=dom,
+            vis_patches=vis_patches,
+            vis_global=vis_global,
+            apply_modality_dropout=apply_modality_dropout,
+        )
+        act_emb = self.encode_action(act_code, topo, act_hunk_mask=act_hunk_mask)
+        step_out = self.predict_from_latent(
+            z0["z_shared"],
+            act_emb,
+            step_idx=step_idx,
+            event_modality=event_modality,
+        )
+        step_out["value_cur"] = torch.sigmoid(self.value_head(z0["z_shared"]).squeeze(-1))
+        return {**z0, **step_out}
+
+    def rollout(
+        self,
+        *,
+        code_0: torch.Tensor | None = None,
+        code_hunk_mask_0: torch.Tensor | None = None,
+        term_0: torch.Tensor | None = None,
+        dom_0: torch.Tensor | None = None,
+        vis_patches_0: torch.Tensor | None = None,
+        vis_global_0: torch.Tensor | None = None,
+        act_codes: list[torch.Tensor],
+        topos: list[torch.Tensor],
+        act_hunk_masks: list[torch.Tensor | None] | None = None,
+        event_modality: str = "shared",
+        detach_between_steps: bool = False,
+    ) -> dict[str, Any]:
+        """Autoregressive latent pushforward rollout over `H = len(act_codes)` steps (0 browser renders)."""
+        if len(act_codes) != len(topos) or len(act_codes) == 0:
+            raise ValueError("`act_codes` and `topos` must be non-empty lists of equal length.")
+        z0 = self.online_enc(
+            code=code_0,
+            code_hunk_mask=code_hunk_mask_0,
+            term=term_0,
+            dom=dom_0,
+            vis_patches=vis_patches_0,
+            vis_global=vis_global_0,
+            apply_modality_dropout=False,
+        )
+        z_cur = z0["z_shared"]
+        steps: list[dict[str, Any]] = []
+        masks = act_hunk_masks or [None] * len(act_codes)
+        for h, (ac, tp, mk) in enumerate(zip(act_codes, topos, masks)):
+            act_emb = self.encode_action(ac, tp, act_hunk_mask=mk)
+            out_h = self.predict_from_latent(z_cur, act_emb, step_idx=h, event_modality=event_modality)
+            steps.append(out_h)
+            z_cur = out_h["z_hat_next"].detach() if detach_between_steps else out_h["z_hat_next"]
+
+        risks = torch.stack([s["event_risk"] for s in steps], dim=1)  # (B, H)
+        values = torch.stack([s["value_next"] for s in steps], dim=1)  # (B, H)
+        epis = torch.stack([s["epi_std"] for s in steps], dim=1)  # (B, H)
+        return {
+            "z0": z0,
+            "steps": steps,
+            "z_final": z_cur,
+            "risk_trajectory": risks,
+            "value_trajectory": values,
+            "epi_trajectory": epis,
+            "plan_score": values[:, -1] - 0.5 * risks.max(dim=1).values - 0.1 * epis.mean(dim=1),
+        }
+
+    def compute_loss(
+        self,
+        *,
+        code_0: torch.Tensor | None = None,
+        code_hunk_mask_0: torch.Tensor | None = None,
+        term_0: torch.Tensor | None = None,
+        dom_0: torch.Tensor | None = None,
+        vis_patches_0: torch.Tensor | None = None,
+        vis_global_0: torch.Tensor | None = None,
+        code_1: torch.Tensor | None = None,
+        code_hunk_mask_1: torch.Tensor | None = None,
+        term_1: torch.Tensor | None = None,
+        dom_1: torch.Tensor | None = None,
+        vis_patches_1: torch.Tensor | None = None,
+        vis_global_1: torch.Tensor | None = None,
+        act_code: torch.Tensor,
+        act_hunk_mask: torch.Tensor | None = None,
+        topo: torch.Tensor,
+        event_label: torch.Tensor,
+        reward: torch.Tensor | None = None,
+        done: torch.Tensor | None = None,
+        step_idx: int = 0,
+        event_modality: str = "shared",
+        compute_state_loss: bool = True,
+        apply_modality_dropout: bool = True,
+    ) -> dict[str, Any]:
+        out = self.predict(
+            code=code_0,
+            code_hunk_mask=code_hunk_mask_0,
+            term=term_0,
+            dom=dom_0,
+            vis_patches=vis_patches_0,
+            vis_global=vis_global_0,
+            act_code=act_code,
+            act_hunk_mask=act_hunk_mask,
+            topo=topo,
+            step_idx=step_idx,
+            event_modality=event_modality,
+            apply_modality_dropout=apply_modality_dropout,
+        )
+        dev = out["z_shared"].device
+        zero_t = torch.tensor(0.0, device=dev, dtype=torch.float32)
+        state_loss = zero_t
+        delta_loss = zero_t
+        branch_loss = zero_t
+        cal_loss = zero_t
+        td_loss = zero_t
+
+        has_next = any(t is not None for t in (code_1, term_1, dom_1, vis_patches_1, vis_global_1))
+        if compute_state_loss and has_next:
+            with torch.no_grad():
+                z0_tgt = self.target_enc(
+                    code=code_0, code_hunk_mask=code_hunk_mask_0,
+                    term=term_0, dom=dom_0,
+                    vis_patches=vis_patches_0, vis_global=vis_global_0,
+                    apply_modality_dropout=False,
+                )
+                z1_tgt = self.target_enc(
+                    code=code_1, code_hunk_mask=code_hunk_mask_1,
+                    term=term_1, dom=dom_1,
+                    vis_patches=vis_patches_1, vis_global=vis_global_1,
+                    apply_modality_dropout=False,
+                )
+                delta_tgt = z1_tgt["z_shared"] - z0_tgt["z_shared"]
+
+            zh_n = F.normalize(out["z_hat_next"].float(), dim=-1)
+            zt_n = F.normalize(z1_tgt["z_shared"].float(), dim=-1)
+            state_loss = F.smooth_l1_loss(zh_n, zt_n) + 0.5 * (1.0 - (zh_n * zt_n).sum(dim=-1).mean())
+
+            dh = out["delta_hat"].float()
+            dt = delta_tgt.float()
+            d_cos = 1.0 - F.cosine_similarity(dh, dt, dim=-1).clamp(-1.0, 1.0).mean()
+            delta_loss = 0.5 * d_cos + F.smooth_l1_loss(dh, dt)
+
+            # Supervise only target modalities that are actually present at t+1
+            present_next = {
+                "code": code_1 is not None,
+                "term": term_1 is not None,
+                "dom": dom_1 is not None,
+                "vis": (vis_patches_1 is not None) or (vis_global_1 is not None),
+            }
+            b_losses: list[torch.Tensor] = []
+            for m, is_pres in present_next.items():
+                if is_pres:
+                    bh = F.normalize(out["z_hat_branches"][m].float(), dim=-1)
+                    bt = F.normalize(z1_tgt[f"z_{m}"].float(), dim=-1)
+                    b_losses.append(F.smooth_l1_loss(bh, bt) + 0.5 * (1.0 - (bh * bt).sum(dim=-1).mean()))
+            if b_losses:
+                branch_loss = torch.stack(b_losses).mean()
+
+            with torch.no_grad():
+                actual_err = (zh_n - zt_n).norm(dim=-1)
+            cal_loss = F.smooth_l1_loss(out["pred_err"].float(), actual_err)
+
+            if reward is not None:
+                with torch.no_grad():
+                    v1_tgt = torch.sigmoid(self.target_value_head(z1_tgt["z_shared"]).squeeze(-1)).float()
+                    done_f = done.float() if done is not None else torch.ones_like(v1_tgt)
+                    td_target = (reward.float() + self.cfg.td_gamma * (1.0 - done_f) * v1_tgt).clamp(0.0, 1.0)
+                td_loss = F.smooth_l1_loss(out["value_cur"].float(), td_target)
+
+        event_loss = F.binary_cross_entropy_with_logits(
+            out["calibrated_logit"].float(),
+            event_label.float().clamp(0.0, 1.0),
+        )
+
+        sig_loss = zero_t
+        r_eff_raw = 0.0
+        r_eff_cen = 0.0
+        if self.cfg.use_sigreg:
+            s0, st0 = hybrid_sigreg_loss_torch(out["z_shared"], centered_weight=self.cfg.centered_sigreg_weight)
+            s1, st1 = hybrid_sigreg_loss_torch(out["z_hat_next"], centered_weight=self.cfg.centered_sigreg_weight)
+            sig_loss = 0.5 * (s0 + s1)
+            r_eff_raw = 0.5 * (st0["eff_rank_raw"] + st1["eff_rank_raw"])
+            r_eff_cen = 0.5 * (st0["eff_rank_centered"] + st1["eff_rank_centered"])
+
+        total = (
+            self.cfg.lambda_state * state_loss
+            + self.cfg.lambda_delta * delta_loss
+            + self.cfg.lambda_branch * branch_loss
+            + self.cfg.lambda_event * event_loss
+            + self.cfg.lambda_td * td_loss
+            + self.cfg.lambda_reg * sig_loss
+            + self.cfg.lambda_cal * cal_loss
+        )
+        return {
+            "loss": total,
+            "state_loss": float(state_loss.detach().item()),
+            "delta_loss": float(delta_loss.detach().item()),
+            "branch_loss": float(branch_loss.detach().item()),
+            "event_loss": float(event_loss.detach().item()),
+            "td_loss": float(td_loss.detach().item()),
+            "sigreg_loss": float(sig_loss.detach().item()),
+            "cal_loss": float(cal_loss.detach().item()),
+            "r_eff_raw": r_eff_raw,
+            "r_eff_centered": r_eff_cen,
+        }
+
+    def save_checkpoint(self, path: Path, extra: dict[str, Any] | None = None) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"config": self.cfg.to_dict(), "state_dict": self.state_dict(), "extra": extra or {}}, path)
+
+    @classmethod
+    def load_checkpoint(
+        cls,
+        path: Path,
+        map_location: str | torch.device = "cpu",
+    ) -> tuple["OmniWorldJEPAV3", dict[str, Any]]:
+        ckpt = torch.load(path, map_location=map_location, weights_only=False)
+        model = cls(OmniWorldV3Config(**ckpt["config"]))
+        model.load_state_dict(ckpt["state_dict"], strict=True)
+        return model, ckpt.get("extra", {})
