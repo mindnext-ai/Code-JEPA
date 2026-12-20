@@ -1,0 +1,101 @@
+{
+  "preregistration_ref": "docs/v27/preregistration.yaml (commit 831642c)",
+  "legacy_strict_load_compat": {
+    "v27": true,
+    "v27b": true
+  },
+  "elapsed_sec": 125.6,
+  "peak_vram_mb": 592.2,
+  "checkpoint": "data\\code_jepa_v27c.pt",
+  "code_corpus_stats": {
+    "total_commits": 37141,
+    "train_commits": 29380,
+    "ood_4repo_commits": 7761,
+    "contract_12_0to9_nonzero_rate": 0.4089,
+    "per_dim_nonzero_rate": [
+      0.0004,
+      0.092,
+      0.005,
+      0.0092,
+      0.0077,
+      0.3728,
+      0.0,
+      0.0002,
+      0.0019,
+      0.0052,
+      0.0,
+      0.7097
+    ]
+  },
+  "variants": {
+    "v27c_no_contract": {
+      "seed": 42,
+      "use_contract_features": false,
+      "trainable_params_m": 10.2,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.7072,
+      "bench_a_r_eff": 17.27,
+      "bench_a_ood_auroc_knn_maha": 0.892,
+      "bench_b_terminal_ood_auc": 0.7941,
+      "bench_b_terminal_ood_cos": 0.9693,
+      "bench_c_code_4repo_ood_auc": 0.8233,
+      "bench_c_code_4repo_ood_pair_acc": 0.8223,
+      "bench_d_m1_cf120_code_head_acc": 0.5917,
+      "bench_d_m1_cf120_code_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 1.0,
+        "CF-2_nonvisual_backend_logic": 0.75,
+        "CF-3_local_ok_global_break": 0.0,
+        "CF-4_surface_goal_risk_diff": 0.5,
+        "CF-5_unseen_action_combo": 0.4,
+        "CF-6_non_ideal_trajectory": 0.9
+      },
+      "bench_d_m1_cf120_terminal_head_acc": 0.6083,
+      "bench_d_m1_cf120_terminal_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 1.0,
+        "CF-2_nonvisual_backend_logic": 0.9,
+        "CF-3_local_ok_global_break": 0.0,
+        "CF-4_surface_goal_risk_diff": 0.0,
+        "CF-5_unseen_action_combo": 0.75,
+        "CF-6_non_ideal_trajectory": 1.0
+      }
+    },
+    "v27c_full_code_contract": {
+      "seed": 42,
+      "use_contract_features": true,
+      "trainable_params_m": 10.2,
+      "bench_a_visual_ood_auc": 1.0,
+      "bench_a_visual_ood_cos": 0.707,
+      "bench_a_r_eff": 17.31,
+      "bench_a_ood_auroc_knn_maha": 0.8937,
+      "bench_b_terminal_ood_auc": 0.7942,
+      "bench_b_terminal_ood_cos": 0.9698,
+      "bench_c_code_4repo_ood_auc": 0.8175,
+      "bench_c_code_4repo_ood_pair_acc": 0.819,
+      "bench_d_m1_cf120_code_head_acc": 0.65,
+      "bench_d_m1_cf120_code_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 1.0,
+        "CF-2_nonvisual_backend_logic": 1.0,
+        "CF-3_local_ok_global_break": 0.25,
+        "CF-4_surface_goal_risk_diff": 0.0,
+        "CF-5_unseen_action_combo": 0.7,
+        "CF-6_non_ideal_trajectory": 0.95
+      },
+      "bench_d_m1_cf120_terminal_head_acc": 0.45,
+      "bench_d_m1_cf120_terminal_head_per_cat": {
+        "CF-1_visual_same_semantic_diff": 0.0,
+        "CF-2_nonvisual_backend_logic": 1.0,
+        "CF-3_local_ok_global_break": 0.45,
+        "CF-4_surface_goal_risk_diff": 0.0,
+        "CF-5_unseen_action_combo": 0.25,
+        "CF-6_non_ideal_trajectory": 1.0
+      }
+    }
+  },
+  "contract_12_lift_when_trained": {
+    "code_4repo_ood_auc_delta": -0.0058,
+    "code_4repo_ood_pair_acc_delta": -0.0033,
+    "cf120_code_head_delta": 0.0583,
+    "visual_ood_auc_delta": 0.0,
+    "terminal_ood_auc_delta": 0.0001
+  }
+}

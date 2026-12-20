@@ -1,0 +1,263 @@
+{
+  "elapsed_sec": 65.9,
+  "m4c2_subtle_24pairs": {
+    "n_pairs": 24,
+    "persistence_acc": 0.5,
+    "static_rule_acc": 0.625,
+    "static_rule_per_cat": {
+      "css_clip": 1.0,
+      "destructive_op": 0.5,
+      "event_dropped": 0.5,
+      "guard_dropped": 0.6667,
+      "signature_break": 0.5,
+      "silent_except": 0.8333,
+      "silent_fallback": 0.5,
+      "style_strip": 0.5
+    },
+    "v27b_acc": 0.7083,
+    "v27b_per_cat": {
+      "css_clip": 0.6667,
+      "destructive_op": 0.3333,
+      "event_dropped": 0.8,
+      "guard_dropped": 1.0,
+      "signature_break": 0.6667,
+      "silent_except": 0.6667,
+      "silent_fallback": 0.5,
+      "style_strip": 1.0
+    },
+    "v27c_zero_contract_acc": 0.75,
+    "v27c_zero_contract_per_cat": {
+      "css_clip": 0.6667,
+      "destructive_op": 0.0,
+      "event_dropped": 1.0,
+      "guard_dropped": 0.6667,
+      "signature_break": 0.6667,
+      "silent_except": 1.0,
+      "silent_fallback": 1.0,
+      "style_strip": 1.0
+    },
+    "v27c_real_contract_acc": 0.5833,
+    "v27c_real_contract_per_cat": {
+      "css_clip": 0.6667,
+      "destructive_op": 0.0,
+      "event_dropped": 0.4,
+      "guard_dropped": 0.6667,
+      "signature_break": 0.6667,
+      "silent_except": 1.0,
+      "silent_fallback": 0.5,
+      "style_strip": 1.0
+    },
+    "contract_12_real_lift_on_v27c": -0.1667
+  },
+  "m4c1_live_8patches": {
+    "model": "DeepSeek-V4.1-Flash",
+    "total_tokens": 11721,
+    "finish_stop_count": "16/16",
+    "A_1shot": "8/8",
+    "A2_rule_bo2": "8/8",
+    "D_v27c_bo2": "8/8",
+    "oracle_at_2": "8/8",
+    "tasks": [
+      {
+        "id": "PATCH_PY_SIG_FEE",
+        "kind": "py",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0361,
+            "v27c_risk": 0.0361
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0361,
+            "v27c_risk": 0.0361
+          }
+        ]
+      },
+      {
+        "id": "PATCH_PY_TX_AUDIT",
+        "kind": "py",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0202,
+            "v27c_risk": 0.0202
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0127,
+            "v27c_risk": 0.0127
+          }
+        ]
+      },
+      {
+        "id": "PATCH_PY_RATIO_GUARD",
+        "kind": "py",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0392,
+            "v27c_risk": 0.0392
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0508,
+            "v27c_risk": 0.0508
+          }
+        ]
+      },
+      {
+        "id": "PATCH_PY_ACL_ROLE",
+        "kind": "py",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.1003,
+            "v27c_risk": 0.1003
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.1003,
+            "v27c_risk": 0.1003
+          }
+        ]
+      },
+      {
+        "id": "PATCH_UI_COUNTER_STYLE",
+        "kind": "html",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0795,
+            "v27c_risk": 0.0795
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.1024,
+            "v27c_risk": 0.1024
+          }
+        ]
+      },
+      {
+        "id": "PATCH_UI_FILTER_BADGE",
+        "kind": "html",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.1092,
+            "v27c_risk": 0.1092
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.1259,
+            "v27c_risk": 0.1259
+          }
+        ]
+      },
+      {
+        "id": "PATCH_UI_TAB_SWITCH",
+        "kind": "html",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0185,
+            "v27c_risk": 0.0185
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0293,
+            "v27c_risk": 0.0293
+          }
+        ]
+      },
+      {
+        "id": "PATCH_UI_STATUS_TOGGLE",
+        "kind": "html",
+        "c1_pass": true,
+        "c2_pass": true,
+        "fr1": "stop",
+        "fr2": "stop",
+        "A_pass": true,
+        "A2_rule_pass": true,
+        "D_v27c_pass": true,
+        "candidates": [
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0433,
+            "v27c_risk": 0.0433
+          },
+          {
+            "pass": true,
+            "rule": 0.0,
+            "d_c": 0.0392,
+            "v27c_risk": 0.0392
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -12,7 +12,17 @@
 
 > **排版约定**：最新研究成果始终放在本节**最开头**，后续新增内容一律插入最前面，较早版本依次向后排列；下方 **第二部分（阶段 0–5）** 保持完整历史档案不动。
 
-### 1.1（最新）Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
+### 1.1（最新）Code-JEPA V2.7c 三路真实模态联合训练与 M4-C 隐性回归补丁盲测（M3c + M4-C）
+
+针对 M3b 定位出的“未训练 `code_branch` / `contract_12` 噪声”根因，**M3c (`CodeJEPAV27c`, `10.20M`, `592.2 MiB` VRAM, `0%` M1 泄漏)** 直接接入本地 `37,141` 条真实 GitHub/Infra 提交（`29,380` 训练 / **`7,761` 严格未见 4 仓 OOD：`werkzeug/serde/gin/zod`**）联合训练 `code_event_head` + `visual_event_head` + `terminal_event_head`，并在无截断 **M4-C** 上实测：
+
+| 实验组 / 基准 | 对比对象与规模 | 关键实测指标 | 诚实结论 | 原始日志 |
+|---|---|---|---|---|
+| **M3c · 三路真实训练** | `CodeJEPAV27c` vs `v27c_no_contract`（均 `0%` M1 泄漏，严格兼容旧 `v27/v27b`） | Visual OOD AUC **`1.0000`** · Terminal OOD AUC **`0.7942`** · **未见 4 仓真实提交 OOD AUC `0.8175` / PairAcc `0.8190`**（`no_contract`: **`0.8233 / 0.8223`**）· **`kNN OOD AUROC 0.8937`**（新高）· **`r_eff 17.31`**（新高） | ✅ M1 `CF-120`（`code` 头）由 M3b 未训练噪声时的 `-0.2500` **反转为 `+0.0583`（`0.5917→0.6500`：`CF-1=1.00`, `CF-2=1.00`, `CF-3=0.25`, `CF-6=0.95`）**；`CF-4` 跌至 `0.00` | [m3c_code_contract_summary.json](docs/v27/m3c_code_contract_summary.json) |
+| **M4-C2 · 24 对隐性回归盲测** | 语法合法、零截断、`0%` M1/训练重叠（12 Python + 12 HTML） | `persistence 0.5000` · `static_rule 0.6250` · `v27b 0.7083` · **`v27c_zero_ct` `0.7500`（`+12.5pp` vs 规则，4 类满分：`event_dropped`/`silent_except`/`silent_fallback`/`style_strip` 全 `1.00`）** · `v27c_real_ct 0.5833` | 🔍 **关键架构定论**：稀疏启发式 `contract_12`（如 `event_dropped` 仅 `0.04%` 非零、`destructive_op` `0.19%`）塞入神经 `act_enc` 会过拟合后端提交方向噪声（`-0.1667`）；应保持神经核纯净（`UniXcoder+topo_24`），把稀缺硬约束放外层正交 L1 门控。`destructive_op=0.00` 为诚实盲区 | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
+| **M4-C1 · Live 8 题紧凑补丁** | `DeepSeek-V4.1-Flash`（4 Python + 4 HTML/CDP，`11,721` Tokens） | **`finish_reason=stop`: `16/16 (100%)`** · `A=8/8` · `A2_rule=8/8` · `D_v27c=8/8` · `oracle@2=8/8` | ✅ 零截断验证；紧凑单函数编辑已达 `Flash` 饱和区，真实区分度体现在 `M4-C2` 与多文件长程仓库任务 | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
+
+### 1.2 Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
 
 基于预注册协议 [preregistration.yaml](docs/v27/preregistration.yaml)（`commit 831642c`，实验前锁定种子 `[42, 137, 2026]` 与证伪红线）和封存清单 [sealed_manifest.json](docs/v27/sealed_manifest.json)，我们以 **100% 零泄漏与证伪优先** 原则完成了 V2.7 全链路实验：
 
@@ -32,7 +42,7 @@
 
 ![V2.7 M4 同预算盲测消融报告卡](docs/v27/m4_agent_ablation_card.png)
 
-### 1.2 全 6 版本统一零泄漏评测（Arm 6 `V2.6b` 与 Phase 1–3 进展）
+### 1.3 全 6 版本统一零泄漏评测（Arm 6 `V2.6b` 与 Phase 1–3 进展）
 
 新增 **Arm 6（`Spatial-Hunk True-JEPA V2.6b`：`Top-k/Max` 池化 + `step_emb` + Pushforward + Raw/Centered 混合 `SIGReg` + `20×27.9 KB` 长 SPA 零重叠扩容语料）**：
 
@@ -51,7 +61,7 @@
 - **同口径有效秩 `r_eff`（统一 160 状态实测，消除训练批口径差异）**：`V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`**（`V2.6b` 训练批均值 `10.80` > `V2.5` `10.05`）。
 - **诚实记录的消融与短板**：首轮 `V2.6`（`2×` 长 SPA 过采样 + 纯去中心化 `SIGReg`）虽在 SaaS 单步达 `0.9595`、SaaS `k=3` R@3 达 `95.83%`，但 GH-168 轻跌至 `0.9495 (10/11)`；`V2.6b` 恢复 `1×` 自然比例与混合 `SIGReg` 后重返 `18/18`（GH `11/11`），并在 29 KB 控制台原生 `lambda_peak=0.0` 下实现 **FULL PASS**（`C1_polish_card -> C1_polish_top: -0.2142`、`C1_polish_top -> C1_polish_card: -0.2060`，全面领先 `C4` 组合 `-0.1589 / -0.1526` 超 **`+0.053`**），但 GH-168 单步仍微低于 `V2`（`0.9552` vs `0.9630`）。
 
-### 1.3 全 5 版本统一零泄漏评测（Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
+### 1.4 全 5 版本统一零泄漏评测（Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
 
 新增 **基准 D（严格未见多步闭环 Rollout：`443` 条 GitHub `H=2` + `72` 条 SaaS `H=3` + `109` 场 `H=2` 序列规划）**，将 5 个版本统一拉齐对比：
 
@@ -68,7 +78,7 @@
 - 原始数据：[five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | 复现脚本：[eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 - 客观分工：**V2** 保持单步 GitHub OOD AUC 最高（`0.9630`）；**V2.5** 以极小的单步 AUC 波动（`0.9542`，18/18 仍满贯）换来多步闭环预测质变与 `H=2` Beam-Search MPC 规划能力。
 
-### 1.4 全 4 版本统一零泄漏同台实测（Arm 1–4 / 早期单步基准）
+### 1.5 全 4 版本统一零泄漏同台实测（Arm 1–4 / 早期单步基准）
 
 为彻底回答 **“原版模型 vs 类 JEPA vs 100% 纯自监督全 JEPA V1 vs 架构升级后的全 JEPA V2 到底有多大差距”**（*Vanilla vs JEPA-Like vs Full True-JEPA V1 vs Spatial-Hunk V2*），我们在 RTX 4060 上用**同一批训练集 0% 重叠 OOD 基准**进行了 4 版本同台对比（共 `18` 场 5-Way 候选决策 + `228` 条真实转换）：
 
@@ -214,7 +224,7 @@
 ### 运行单元测试与本地服务
 
 ```powershell
-# 1. Python 世界模型全量单元测试（当前 90 项全部通过；TS 插件 5/5 全部通过；共 22 个训练权重）
+# 1. Python 世界模型全量单元测试（当前 91 项全部通过；TS 插件 5/5 全部通过；共 23 个训练权重）
 $env:PYTHONPATH = ".\packages\world-model\src"
 .\.venv-torch\Scripts\python.exe -m unittest discover -s packages\world-model\tests -v
 
@@ -225,4 +235,4 @@ node --test packages\dsh-jepa-plugin\tests\plugin.test.ts
 .\.venv-torch\Scripts\python.exe scripts\rtx4060_jepa_guard_server.py
 ```
 
-> **说明**：仓库已包含全部 **22 份自研训练好的 JEPA 模型权重**（**19 份** `data/*.pt` 与 **3 份** `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `docs/v27/*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。
+> **说明**：仓库已包含全部 **23 份自研训练好的 JEPA 模型权重**（**20 份** `data/*.pt` 与 **3 份** `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `docs/v27/*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。

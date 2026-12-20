@@ -176,6 +176,8 @@ class CodeJEPAV27Config:
     use_contract_features: bool = True
     # V2.7b opt-in: modality-specific event heads eliminate Visual/Terminal negative transfer on CF-6!
     use_modality_event_heads: bool = False
+    # V2.7c opt-in: dedicated real Code+Contract event head (trained on 29k+ real GitHub diffs, 0% M1 leak)
+    use_code_event_head: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -296,6 +298,10 @@ class CodeJEPAV27(nn.Module):
         else:
             self.visual_event_head = None
             self.terminal_event_head = None
+        if self.cfg.use_code_event_head:
+            self.code_event_head: nn.Module | None = _make_event_head()
+        else:
+            self.code_event_head = None
         # Heteroscedastic uncertainty head predicting expected state error norm
         self.err_head = nn.Sequential(
             nn.LayerNorm(S * 2 + 1),
@@ -343,6 +349,8 @@ class CodeJEPAV27(nn.Module):
             head = self.visual_event_head
         elif event_modality == "terminal" and self.terminal_event_head is not None:
             head = self.terminal_event_head
+        elif event_modality == "code" and self.code_event_head is not None:
+            head = self.code_event_head
         else:
             head = self.event_head
         event_logit = head(ev_in).squeeze(-1)
@@ -375,42 +383,47 @@ class CodeJEPAV27(nn.Module):
         contract: torch.Tensor,
         event_label: torch.Tensor,
         event_modality: str = "shared",
+        compute_state_loss: bool = True,
     ) -> dict[str, Any]:
         out = self.predict(
             code=code_0, term=term_0, dom=dom_0, vis=vis_0,
             act_text=act_text, topo=topo, contract=contract,
             event_modality=event_modality,
         )
-        with torch.no_grad():
-            z0_tgt = self.target_enc(code=code_0, term=term_0, dom=dom_0, vis=vis_0)["z_shared"]
-            z1_tgt = self.target_enc(code=code_1, term=term_1, dom=dom_1, vis=vis_1)["z_shared"]
-            delta_tgt = z1_tgt - z0_tgt
+        zero_t = torch.tensor(0.0, device=out["z_shared"].device, dtype=torch.float32)
+        state_loss = zero_t
+        delta_loss = zero_t
+        cal_loss = zero_t
+        if compute_state_loss:
+            with torch.no_grad():
+                z0_tgt = self.target_enc(code=code_0, term=term_0, dom=dom_0, vis=vis_0)["z_shared"]
+                z1_tgt = self.target_enc(code=code_1, term=term_1, dom=dom_1, vis=vis_1)["z_shared"]
+                delta_tgt = z1_tgt - z0_tgt
 
-        zh_n = F.normalize(out["z_hat_next"].float(), dim=-1)
-        zt_n = F.normalize(z1_tgt.float(), dim=-1)
-        state_loss = F.smooth_l1_loss(zh_n, zt_n) + 0.5 * (1.0 - (zh_n * zt_n).sum(dim=-1).mean())
+            zh_n = F.normalize(out["z_hat_next"].float(), dim=-1)
+            zt_n = F.normalize(z1_tgt.float(), dim=-1)
+            state_loss = F.smooth_l1_loss(zh_n, zt_n) + 0.5 * (1.0 - (zh_n * zt_n).sum(dim=-1).mean())
 
-        delta_loss = torch.tensor(0.0, device=zh_n.device, dtype=torch.float32)
-        if self.cfg.use_delta_loss:
-            dh = out["delta_hat"].float()
-            dt = delta_tgt.float()
-            d_cos = 1.0 - F.cosine_similarity(dh, dt, dim=-1).clamp(-1.0, 1.0).mean()
-            d_l1 = F.smooth_l1_loss(dh, dt)
-            delta_loss = 0.5 * d_cos + d_l1
+            if self.cfg.use_delta_loss:
+                dh = out["delta_hat"].float()
+                dt = delta_tgt.float()
+                d_cos = 1.0 - F.cosine_similarity(dh, dt, dim=-1).clamp(-1.0, 1.0).mean()
+                d_l1 = F.smooth_l1_loss(dh, dt)
+                delta_loss = 0.5 * d_cos + d_l1
+
+            with torch.no_grad():
+                actual_err = (zh_n - zt_n).norm(dim=-1)
+            cal_loss = F.smooth_l1_loss(out["pred_err"].float(), actual_err)
 
         event_loss = F.binary_cross_entropy_with_logits(out["event_logit"].float(), event_label.float().clamp(0.0, 1.0))
 
-        sig_loss = torch.tensor(0.0, device=zh_n.device, dtype=torch.float32)
+        sig_loss = zero_t
         r_eff = 0.0
         if self.cfg.use_sigreg:
             s0, st0 = sigreg_loss_torch(out["z_shared"].float())
             s1, st1 = sigreg_loss_torch(out["z_hat_next"].float())
             sig_loss = 0.5 * (s0 + s1)
             r_eff = 0.5 * float(st0.get("eff_rank", 0.0) + st1.get("eff_rank", 0.0))
-
-        with torch.no_grad():
-            actual_err = (zh_n - zt_n).norm(dim=-1)
-        cal_loss = F.smooth_l1_loss(out["pred_err"].float(), actual_err)
 
         total = (
             self.cfg.lambda_state * state_loss

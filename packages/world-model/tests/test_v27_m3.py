@@ -145,6 +145,34 @@ class TestV27M3WorldModel(unittest.TestCase):
             self.assertIsNone(ml.visual_event_head)
             self.assertIsNone(ml.terminal_event_head)
 
+    def test_code_event_head_and_skip_state_loss(self) -> None:
+        from jepa_world_model.v27_world_model import CodeJEPAV27, CodeJEPAV27Config
+
+        cfg = CodeJEPAV27Config(
+            code_dim=24, term_dim=16, dom_dim=16, vis_dim=20,
+            action_text_dim=24, branch_dim=32, shared_dim=64,
+            n_heads=4, n_fusion_layers=2,
+            use_modality_event_heads=True, use_code_event_head=True,
+        )
+        m = CodeJEPAV27(cfg)
+        self.assertIsNotNone(m.code_event_head)
+
+        c0 = torch.randn(4, 24)
+        at, tp, ct = torch.randn(4, 24), torch.randn(4, 24), torch.randn(4, 12)
+        y = torch.tensor([0.0, 1.0, 0.0, 1.0])
+        m.zero_grad(set_to_none=True)
+        res = m.compute_loss(
+            code_0=c0, act_text=at, topo=tp, contract=ct, event_label=y,
+            event_modality="code", compute_state_loss=False,
+        )
+        self.assertEqual(res["state_loss"], 0.0)
+        self.assertEqual(res["delta_loss"], 0.0)
+        self.assertGreater(res["event_loss"], 0.0)
+        res["loss"].backward()
+        self.assertIsNotNone(next(m.code_event_head.parameters()).grad)
+        self.assertIsNone(next(m.visual_event_head.parameters()).grad)
+        self.assertIsNone(next(m.terminal_event_head.parameters()).grad)
+
 
 if __name__ == "__main__":
     unittest.main()
