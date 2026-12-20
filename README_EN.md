@@ -11,7 +11,22 @@
 
 > **Ordering convention**: Newest results always go at the **top** of this section; older benchmarks follow below in reverse chronological order. Section 2 (Phases 0–5) remains untouched as the historical chronicle.
 
-### 1.1 (Latest) Code-JEPA V2.8 Broad Full-Stack Expansion (12 Train + 11 Sealed Repos) & Zero-Truncation Multi-Hunk Eval
+### 1.1 (Latest) Code-JEPA V2.8b Balanced Sampling Sweep (5-Point Pareto Frontier)
+
+Holding seed `42`, identical zero-truncation multi-hunk embeddings, and all `0%`-overlap benchmarks fixed, we swept the broad full-stack/FE/BE batch ratio `p_new` (`0.08 / 0.12 / 0.18` vs `V2.7c 0.00` and `V2.8 0.40`):
+
+| `p_new` (~Oversample) | 11-Repo All Acc / AUC | Multi-File AUC | Long `>1600c` AUC | `more-itertools` | `M1 CF-120` (neural / +L1) | `M4-C2` Short (neural / +L1) | `kNN OOD` | `r_eff` |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`0.00` (`V2.7c`)** | **`0.8920`** `/ 0.8996` | `0.9310` | `0.9283` | **`0.8750`** | `0.6833 /` **`0.9333`** | **`0.7500 / 0.7917`** | `0.8937` | `17.31` |
+| **`0.08` (`V2.8b` picked, `2.9×`)** | `0.8800 / 0.9279` | `0.9515` | **`0.9497` (Best)** | **`0.7917`** | **`0.8083`** `/ 0.8917` | `0.5000 / 0.5417` | **`0.9030`** | **`18.20`** |
+| `0.12` (`4.5×`) | `0.8760 / 0.9297` | `0.9525` | `0.9483` | `0.7500` | **`0.8167` (Best)** `/ 0.8750` | `0.3333 / 0.4375` | **`0.9033`** | **`18.23`** |
+| `0.18` (`7.2×`) | `0.8560 / 0.9264` | `0.9503` | `0.9465` | `0.6667` | `0.8083 / 0.8250` | `0.4167 / 0.5000` | `0.9021` | `18.11` |
+| `0.40` (`V2.8`, `22×`) | **`0.8960 / 0.9334`** | **`0.9534`** | `0.9429` | `0.6667` | `0.7833 / 0.8333` | `0.3750 / 0.5625` | `0.9003` | `18.01` |
+
+- Logs & script: [v28b_balanced_sweep.json](docs/v28/v28b_balanced_sweep.json) · [train_v28b_balanced.py](scripts/train_v28b_balanced.py) · checkpoint [code_jepa_v28b.pt](data/code_jepa_v28b.pt) (`p_new=0.08`, Pareto `0.7982`).
+- **Honest scientific finding**: Cutting oversampling to `2.9×` recovered `more-itertools` (`+12.5pp` to `0.7917`), set new highs on `>1600c` long-diff AUC (`0.9497`), `kNN OOD` (`0.9030`), `r_eff` (`18.20`), and pure-neural `M1 CF-120` (`0.8083`, `0.8167` at `p=0.12`, beating `static_rule 0.7708` by `+4.6pp`). Yet `M4-C2` stayed at `0.5000` (vs `V2.7c 0.7500`), confirming a **real scope/encoding split** between short 1-file diffs and multi-hunk PRs. Practical routing: **`V2.7c + Ortho L1` for short single-file patches**, **`V2.8b (multihunk_6)` for multi-file / long `>1600c` diffs**.
+
+### 1.2 Code-JEPA V2.8 Broad Full-Stack Expansion (12 Train + 11 Sealed Repos) & Zero-Truncation Multi-Hunk Eval
 
 Expanded beyond frontend to **Full-Stack, Python ORM/Auth, TS/Node/Go/Rust backends** — **23/23 repos cloned & harvested in 34.7s** (`0%` overlap w/ all 30 existing excluded repos; all 11 sealed SHAs pinned in [sealed_manifest.json](docs/v27/sealed_manifest.json)):
 - **12 Broad Train Repos** (`446` pairs / `892` rows, `80.9%` multi-file, `73.8%` `>1600c`): `simonw/datasette`, `trpc/trpc`, `louislam/uptime-kuma`, `preactjs/preact`, `tanstack/table`, `sveltejs/svelte`, `sqlalchemy/sqlalchemy`, `jpadilla/pyjwt`, `marshmallow-code/marshmallow`, `fastify/fastify`, `drizzle-team/drizzle-orm`, `go-chi/chi`.
@@ -29,7 +44,7 @@ Expanded beyond frontend to **Full-Stack, Python ORM/Auth, TS/Node/Go/Rust backe
 - **Per-repo highlights (`v28_mh`)**: `alpinejs/alpine` **`1.0000` (`AUC 1.0000`)** · `usememos/memos` **`1.0000` (`AUC 1.0000`)** · `markedjs/marked` **`0.9615` (`AUC 0.9926`)** · `simonw/sqlite-utils` **`0.9643` (`AUC 0.9707`)** · `radix-ui/primitives` **`0.9565` (`AUC 0.9716`)** · `floating-ui` **`0.9167` (`AUC 0.9045`)** · `tokio-rs/axum` **`0.9130` (`AUC 0.9811`)**.
 - **Honest regression & root cause**: Upsampling `892` long multi-file rows to `40%` of every batch (**`~22×` oversample**) drove record multi-file PR generalization (`AUC 0.9534`) while shifting calibration away from short single-function edits (`M4-C2: 0.7500 → 0.3750`, `more-itertools: 0.8750 → 0.6667`, old 4-repo `0.8233 → 0.8068`). Production default stays **`V2.7c + Ortho L1`** for short patches while **`V2.8`** is kept alongside as the multi-file/long-diff specialist (fixable in `V2.8b` by dropping sampling to `10%` or scaling natural commit count). Manifest: [harvest_manifest.json](docs/v28/harvest_manifest.json).
 
-### 1.2 M4-D Sealed External Multi-File Repo Benchmark & Guard Wiring (`V2.7c` Clean Core + Orthogonal L1 Gate)
+### 1.3 M4-D Sealed External Multi-File Repo Benchmark & Guard Wiring (`V2.7c` Clean Core + Orthogonal L1 Gate)
 
 Wired the winning **clean neural core (`UniXcoder + topo_24`, zero `contract_12` pollution) + orthogonal outer L1 deterministic gate** into [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) (`POST /guard-diff-v27c` + `/health` telemetry), and validated complementarity across **4 brand-new zero-overlap external GitHub repos** (`alpinejs/alpine`, `simonw/sqlite-utils`, `more-itertools/more-itertools`, `tiangolo/typer`; SHAs pinned in [sealed_manifest.json](docs/v27/sealed_manifest.json)):
 
@@ -42,7 +57,7 @@ Wired the winning **clean neural core (`UniXcoder + topo_24`, zero `contract_12`
 - **Per-repo sealed `v27c_clean` PairAcc**: `alpinejs/alpine` **`1.0000`** (`17/17`, AUC `0.9896`) · `simonw/sqlite-utils` **`0.9600`** (`24/25`, AUC `0.9328`) · `more-itertools` **`0.8696`** (`20/23`, AUC `0.8355`) · `tiangolo/typer` **`1.0000`** (`2/2`, AUC `1.0000`).
 - **Honest complementarity takeaway**: `l1_gate_only` scores high on structured synthetic `CF-120` (`0.8333`) but collapses to **`0.5522`** on real messy external commits (`M4-D1`), where clean neural `v27c_clean` reaches **`0.9403` (`+38.8pp`)**. Combining them orthogonally closes the `destructive_op` blind spot while preserving real-world generalization (only 1 legitimate `sqlite-utils` commit triggered an L1 flag).
 
-### 1.3 Code-JEPA V2.7c 3-Stream Real Training & M4-C Subtle-Regression Patch Benchmark (M3c + M4-C)
+### 1.4 Code-JEPA V2.7c 3-Stream Real Training & M4-C Subtle-Regression Patch Benchmark (M3c + M4-C)
 
 Directly addressing M3b's untrained-input root cause, **M3c (`CodeJEPAV27c`, `10.20M`, `592.2 MiB` VRAM, `0%` M1 leakage)** trains `code_event_head` + `visual_event_head` + `terminal_event_head` jointly using `37,141` real GitHub/Infra commits (`29,380` train / **`7,761` unseen 4-repo OOD: `werkzeug/serde/gin/zod`**) and evaluates on zero-truncation **M4-C**:
 
@@ -52,7 +67,7 @@ Directly addressing M3b's untrained-input root cause, **M3c (`CodeJEPAV27c`, `10
 | **M4-C2 · 24 Subtle Pairs** | Syntactically valid, zero truncation, `0%` M1/train overlap (12 Python + 12 HTML) | `persistence 0.5000` · `static_rule 0.6250` · `v27b 0.7083` · **`v27c_zero_ct` `0.7500` (`+12.5pp` vs rule; `1.00` on `event_dropped`/`silent_except`/`silent_fallback`/`style_strip`)** · `v27c_real_ct 0.5833` | **Clear design rule**: ultra-sparse heuristic `contract_12` cols (`event_dropped=0.04%`, `destructive_op=0.19%` nonzero in real backend commits) overfit rare commit-direction noise inside `act_enc` (`-0.1667`). Keep neural core clean (`UniXcoder+topo_24`) and enforce rare hard constraints orthogonally at L1. Honest blind spot: `destructive_op=0.00` | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 | **M4-C1 · Live 8 Patches** | `DeepSeek-V4.1-Flash` (4 Python + 4 HTML/CDP, `11,721` tokens) | **`finish_reason=stop`: `16/16 (100%)`** · `A=8/8` · `A2_rule=8/8` · `D_v27c=8/8` · `oracle@2=8/8` | Zero-truncation check confirmed; single-function edits saturate Flash, so real separation appears on `M4-C2` & multi-file repo tasks | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 
-### 1.4 Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
+### 1.5 Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
 
 Following pre-registered protocol [preregistration.yaml](docs/v27/preregistration.yaml) (`commit 831642c`, seeds `[42, 137, 2026]` & falsification criteria locked before running experiments) and [sealed_manifest.json](docs/v27/sealed_manifest.json), we completed the V2.7 suite under strict zero-leakage and falsification-first discipline:
 
@@ -72,7 +87,7 @@ Following pre-registered protocol [preregistration.yaml](docs/v27/preregistratio
 
 ![V2.7 M4 Equal-Budget Ablation Card](docs/v27/m4_agent_ablation_card.png)
 
-### 1.5 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
+### 1.6 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
 
 Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` + Pushforward + Raw/Centered hybrid `SIGReg` + `20×27.9 KB` zero-overlap long-SPA corpus)**:
 
@@ -91,7 +106,7 @@ Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` +
 - **Apples-to-apples `r_eff` (same 160 states)**: `V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`** (train avg `10.80` vs V2.5 `10.05`).
 - **Honest ablation & remaining gaps**: Initial `V2.6` (`2×` long-SPA upsample + centered-only `SIGReg`) reached SaaS `0.9595` and SaaS `k=3` R@3 `95.83%`, but dipped GH-168 to `0.9495 (10/11)`. Balanced `V2.6b` restored `18/18` (`11/11` GH) and achieved **FULL PASS** on live 29 KB console `H=2` at native `lambda_peak=0.0` (`C1_polish_card -> C1_polish_top: -0.2142`, `C1_polish_top -> C1_polish_card: -0.2060` vs `C4` `-0.1589 / -0.1526`, margin `> +0.053`), though GH-168 single-step (`0.9552`) still trails `V2` (`0.9630`) by `0.0078`.
 
-### 1.6 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
+### 1.7 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
 
 Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `H=2` sequences + `72` unseen SaaS `H=3` sequences + `109` `H=2` planning tasks):
 
@@ -107,7 +122,7 @@ Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `
 
 - Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 
-### 1.7 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
+### 1.8 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
 
 To rigorously measure **Vanilla vs JEPA-Like vs 100% Self-Supervised True-JEPA V1 vs Spatial-Hunk True-JEPA V2**, we ran a single controlled comparison on RTX 4060 across **3 strictly unseen OOD benchmarks** (`18` 5-way candidate decisions + `228` real transitions, `0%` overlap with training):
 
@@ -180,4 +195,4 @@ At the very beginning of the project, we briefly pursued a **wrong direction**: 
 - `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`, `puct_mcts.py`, `omni_h_jepa.py`, `v27_observer.py`, `uncertainty.py`, `v27_world_model.py`) & **`92/92` passing unit tests**.
 - `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin with Tier 0–3 visual loop & atomic rollback (`5/5` tests passing).
 - `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, `eval_5arm_unified_benchmark.py`, `build_spatial_v26_corpus.py`, `train_spatial_v26.py`, `train_omni_h_jepa_proto.py`, `v27_cdp_probe.mjs`, `eval_v27_*.py`, `train_v27_m3*.py`, and `rtx4060_jepa_guard_server.py`.
-- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `docs/v27/*.json` / `docs/v28/*.json` / `*.jsonl` logs, and **all 24 trained JEPA checkpoints** (`21` `data/*.pt` + `3` `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).
+- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `docs/v27/*.json` / `docs/v28/*.json` / `*.jsonl` logs, and **all 25 trained JEPA checkpoints** (`22` `data/*.pt` + `3` `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).
