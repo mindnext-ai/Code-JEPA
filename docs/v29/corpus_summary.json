@@ -1,0 +1,64 @@
+{
+  "elapsed_sec": 192.5,
+  "n_apps_train": 8,
+  "n_apps_ood": 4,
+  "n_total_transitions": 156,
+  "n_train_transitions": 104,
+  "n_ood_transitions": 52,
+  "train_fail_rate": 0.6154,
+  "ood_fail_rate": 0.6154,
+  "by_mutation_real_exec_outcome": {
+    "bug_be_api_key_rename": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_be_drop_guard": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_be_silent_except_pass": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_fe_css_clip_overflow": {
+      "pass": 12,
+      "fail": 0
+    },
+    "bug_fe_drop_click_listener": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_fe_empty_handler": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_fe_js_reference_error": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_fe_strip_style": {
+      "pass": 0,
+      "fail": 12
+    },
+    "bug_fe_wrong_dom_id": {
+      "pass": 0,
+      "fail": 12
+    },
+    "clean_add_badge": {
+      "pass": 12,
+      "fail": 0
+    },
+    "clean_be_upper_guard": {
+      "pass": 12,
+      "fail": 0
+    },
+    "clean_ui_and_be": {
+      "pass": 12,
+      "fail": 0
+    },
+    "clean_ui_border": {
+      "pass": 12,
+      "fail": 0
+    }
+  }
+}
