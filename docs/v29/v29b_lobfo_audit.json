@@ -1,0 +1,88 @@
+{
+  "elapsed_sec": 112.4,
+  "cdp_vertical_clip_fix_verification": {
+    "clean_card": {
+      "overflow_clipped": false,
+      "clipped_element_count": 0
+    },
+    "vertical_clipped_card": {
+      "overflow_clipped": true,
+      "clipped_element_count": 1
+    },
+    "fix_verified": true
+  },
+  "lobfo_5fold_summary": {
+    "mean_static_rule_auc": 0.6,
+    "mean_v27c_auc": 0.31,
+    "mean_v29_lobfo_auc": 0.9875,
+    "lift_vs_v27c": 0.6775,
+    "lift_vs_static_rule": 0.3875
+  },
+  "lobfo_folds": [
+    {
+      "held_out_family": "bug_fe_drop_click_listener",
+      "n_clean": 20,
+      "n_bug": 4,
+      "static_rule_auc": 0.9,
+      "v27c_auc": 0.3125,
+      "v29_lobfo_auc": 1.0,
+      "v29_clean_mean_risk": 0.0104,
+      "v29_unseen_bug_mean_risk": 0.9956,
+      "risk_margin": 0.9852
+    },
+    {
+      "held_out_family": "bug_fe_empty_handler",
+      "n_clean": 20,
+      "n_bug": 4,
+      "static_rule_auc": 0.4,
+      "v27c_auc": 0.45,
+      "v29_lobfo_auc": 1.0,
+      "v29_clean_mean_risk": 0.0108,
+      "v29_unseen_bug_mean_risk": 0.9989,
+      "risk_margin": 0.9881
+    },
+    {
+      "held_out_family": "bug_fe_wrong_dom_id",
+      "n_clean": 20,
+      "n_bug": 4,
+      "static_rule_auc": 0.4,
+      "v27c_auc": 0.2375,
+      "v29_lobfo_auc": 1.0,
+      "v29_clean_mean_risk": 0.0121,
+      "v29_unseen_bug_mean_risk": 0.5976,
+      "risk_margin": 0.5855
+    },
+    {
+      "held_out_family": "bug_be_api_key_rename",
+      "n_clean": 20,
+      "n_bug": 4,
+      "static_rule_auc": 0.4,
+      "v27c_auc": 0.4375,
+      "v29_lobfo_auc": 0.9875,
+      "v29_clean_mean_risk": 0.0082,
+      "v29_unseen_bug_mean_risk": 0.7304,
+      "risk_margin": 0.7222
+    },
+    {
+      "held_out_family": "bug_be_silent_except_pass",
+      "n_clean": 20,
+      "n_bug": 4,
+      "static_rule_auc": 0.9,
+      "v27c_auc": 0.1125,
+      "v29_lobfo_auc": 0.95,
+      "v29_clean_mean_risk": 0.0013,
+      "v29_unseen_bug_mean_risk": 0.0122,
+      "risk_margin": 0.0109
+    }
+  ],
+  "real_oss_unittest_replay": {
+    "repo": "more-itertools/more-itertools",
+    "returncode": 0,
+    "elapsed_sec": 11.64,
+    "summary_tail": [
+      "Ran 746 tests in 11.042s",
+      "",
+      "OK"
+    ]
+  }
+}

@@ -118,11 +118,18 @@ const DOM_SNAPSHOT_EXPR = `(() => {
   const h1 = document.querySelector('h1');
   let hiddenCount = 0;
   let visibleBoxes = 0;
+  let clippedElementCount = 0;
   for (const el of all) {
     const s = getComputedStyle(el);
     if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) hiddenCount++;
     const r = el.getBoundingClientRect();
-    if (r.width > 8 && r.height > 8) visibleBoxes++;
+    if (r.width > 8 && r.height > 8) {
+      visibleBoxes++;
+      const oy = s.overflowY || s.overflow || '';
+      if ((oy === 'hidden' || oy === 'clip') && el.scrollHeight > el.clientHeight + 6 && el !== body && el !== document.documentElement) {
+        clippedElementCount++;
+      }
+    }
   }
   const text = (body ? (body.innerText || '') : '').trim();
   const docEl = document.documentElement;
@@ -131,7 +138,8 @@ const DOM_SNAPSHOT_EXPR = `(() => {
   const htmlCs = docEl ? getComputedStyle(docEl) : null;
   const overflowHidden = Boolean(
     (cs && cs.overflow === 'hidden' && scrollH > clientH + 20) ||
-    (htmlCs && htmlCs.overflow === 'hidden' && scrollH > clientH + 20)
+    (htmlCs && htmlCs.overflow === 'hidden' && scrollH > clientH + 20) ||
+    clippedElementCount > 0
   );
   return {
     title: document.title || '',
@@ -139,6 +147,7 @@ const DOM_SNAPSHOT_EXPR = `(() => {
     node_count: all.length,
     visible_boxes: visibleBoxes,
     hidden_count: hiddenCount,
+    clipped_element_count: clippedElementCount,
     button_count: btns.length,
     input_count: inputs.length,
     link_count: links.length,

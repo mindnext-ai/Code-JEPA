@@ -12,7 +12,25 @@
 
 > **排版约定**：最新研究成果始终放在本节**最开头**，后续新增内容一律插入最前面，较早版本依次向后排列；下方 **第二部分（阶段 0–5）** 保持完整历史档案不动。
 
-### 1.1（最新）Code-JEPA V2.9 首次激活 `dom_branch`（全栈真执行三联轨迹 + 防遗忘回放）
+### 1.1（最新）V2.9b 三重严苛审计（CDP 垂直裁切修复 + 5 折 LOBFO + 746 项开源单测回放）
+
+针对 V2.9 诚实指出的两处盲区与“同 Bug 模板族”质疑，完成三重加固与严苛验证（[eval_v29b_lobfo.py](scripts/eval_v29b_lobfo.py) · [v29b_lobfo_audit.json](docs/v29/v29b_lobfo_audit.json)）：
+1. **Edge CDP 元素级垂直裁切修复（`fix_verified: true`）**：在 [v27_cdp_probe.mjs](scripts/v27_cdp_probe.mjs) 新增 `clipped_element_count` 并并入 `overflow_clipped`；实测干净卡片 `0` 裁切、`.card { max-height:22px; overflow:hidden }` 精准检出 `clipped_element_count=1 / overflow_clipped=true`。
+2. **5 折 Leave-One-Bug-Family-Out（`0%` 应用重叠 且 `0%` Bug 模板族重叠！）**：每折同时留出 `4` 个未见 OOD 应用与**整类未见 Bug 族**，均从 `code_jepa_v27c.pt` 重新微调：
+
+| 留出的整类未见 Bug 族（`0%` 见于训练） | `static_rule` AUC | `V2.7c` AUC | **`V2.9b LOBFO` AUC** | Clean 均值风险 | Unseen Bug 均值风险 | 风险间隔 |
+|---|---:|---:|---:|---:|---:|---:|
+| **`bug_fe_drop_click_listener` (`CF-1`)** | `0.9000` | `0.3125` | **`1.0000`** | `0.0104` | **`0.9956`** | **`+0.9852`** |
+| **`bug_fe_empty_handler` (`CF-1`)** | `0.4000` | `0.4500` | **`1.0000`** | `0.0108` | **`0.9989`** | **`+0.9881`** |
+| **`bug_fe_wrong_dom_id` (DOM 失配)** | `0.4000` | `0.2375` | **`1.0000`** | `0.0121` | **`0.5976`** | **`+0.5855`** |
+| **`bug_be_api_key_rename` (`CF-3`)** | `0.4000` | `0.4375` | **`0.9875`** | `0.0082` | **`0.7304`** | **`+0.7222`** |
+| **`bug_be_silent_except_pass` (吞异常)** | `0.9000` | `0.1125` | **`0.9500`** | `0.0013` | `0.0122`（**绝对值偏低!**） | `+0.0109` |
+| **5 折均值** | **`0.6000`** | **`0.3100`** | **`0.9875`（`+0.6775`）** | — | — | — |
+
+3. **真实开源仓零 Docker `unittest` 回放**：`more-itertools/more-itertools` 实跑 **`Ran 746 tests in 11.042s — OK`（`returncode=0`）**。
+- **诚实收获**：`V2.9` 在 `4/5` 个**完全未见 Bug 族**上同时给出高 AUC（`0.9875–1.0000`）与大幅风险间隔（`+0.5855 ~ +0.9881`）；而 `bug_be_silent_except_pass` 虽排序 `AUC=0.9500`，绝对风险却仅 `0.0122`——**再次从实证角度证明：神经 JEPA 排序必须与外层正交 L1 `silent_except` 硬门控配合使用！**
+
+### 1.2 Code-JEPA V2.9 首次激活 `dom_branch`（全栈真执行三联轨迹 + 防遗忘回放）
 
 使用 **零 Docker、零 Playwright** 采集的 **12 个 Python/SQLite + 多行 HTML/JS 全栈微应用 × 13 真实变更 = `156` 条真实执行轨迹**（`8` 应用训练 `104` 条 / `4` 严格未见 OOD 应用测试 `52` 条，`train_fail_rate == ood_fail_rate == 0.6154`），首次真正训练并激活了此前一直空转的 **`dom_branch`**（`dom_branch_weight_l1_delta = 89.29`，峰值显存 `622.6 MiB`，同步回放 `29,380` 条真实 GitHub 提交防遗忘）：
 
@@ -27,7 +45,7 @@
 - **重要诚实声明**：虽然 `4` 个测试应用与训练集 **0% 应用重叠**，但两批应用共用了同一组 `13` 类突变模板（不同应用名、配色、字段名与初值），且 `bug_fe_css_clip_overflow` 因现有 CDP 探针仅检水平溢出而标为 `pass`（`V2.9` 忠实输出 `0.0004`）。因此 **`1.0000` 是 `dom_branch` 可训练、可对齐且不破坏外部 11 仓泛化的概念验证**，不等同于对未见 Bug 模板族的 `100%` 泛化（下一步需做 **Leave-One-Bug-Family-Out** 与真实开源全栈 PR 回放）。
 - 脚本与报告：[build_v29_exec_fullstack_corpus.py](scripts/build_v29_exec_fullstack_corpus.py) · [train_v29_dom_aligned.py](scripts/train_v29_dom_aligned.py) · [corpus_summary.json](docs/v29/corpus_summary.json) · [v29_dom_aligned_report.json](docs/v29/v29_dom_aligned_report.json) · 权重 [code_jepa_v29_dom.pt](data/code_jepa_v29_dom.pt)（`59.72 MiB`）。
 
-### 1.2 双专家自动路由生产接线（`POST /guard-diff-v28`）与三套件 Pareto 占优实测
+### 1.3 双专家自动路由生产接线（`POST /guard-diff-v28`）与三套件 Pareto 占优实测
 
 基于 V2.8b 5 点 Pareto 曲线，在 [v27_world_model.py](packages/world-model/src/jepa_world_model/v27_world_model.py) 新增 `classify_diff_route()` 并接入 [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) 的 **`POST /guard-diff-v28`**（支持单 Diff 与多候选排序，`/health` 暴露路由状态）：
 - **路由规则**：短单文件（`n_files <= 1` 且 `len <= 1600`）→ **`V2.7c`**（`diff[:1600]`）；多文件或长 Diff（`n_files > 1` 或 `len > 1600`）→ **`V2.8b (multihunk_6)`**；外层统一叠加 **正交 L1 硬门控**。
@@ -41,7 +59,7 @@
 
 - 原始数据与复现脚本：[dual_expert_router_report.json](docs/v28/dual_expert_router_report.json) · [eval_v28_dual_expert_router.py](scripts/eval_v28_dual_expert_router.py)（全量验证：Python **`93/93 PASS`**、TS **`5/5 PASS`**）。
 
-### 1.3 Code-JEPA V2.8b 平衡采样比例扫描（5 点 Pareto 曲线与双专家路由依据）
+### 1.4 Code-JEPA V2.8b 平衡采样比例扫描（5 点 Pareto 曲线与双专家路由依据）
 
 固定种子 `42`、同一份无截断多 Hunk 嵌入与全部 `0%` 重叠基准，仅扫描新广覆盖全栈/FE/BE 批占比 `p_new`（`0.08 / 0.12 / 0.18`，对比 `V2.7c 0.00` 与 `V2.8 0.40`）：
 
@@ -56,7 +74,7 @@
 - 原始数据与脚本：[v28b_balanced_sweep.json](docs/v28/v28b_balanced_sweep.json) · [train_v28b_balanced.py](scripts/train_v28b_balanced.py) · 权重 [code_jepa_v28b.pt](data/code_jepa_v28b.pt)（`p_new=0.08`，Pareto 综合 `0.7982`）。
 - **诚实科学结论**：降至 `2.9×` 过采样后，`more-itertools` 回升 **`+12.5pp`**（`0.6667→0.7917`）、`11` 仓 `>1600c` AUC 创 **`0.9497` 新高**、`kNN OOD` 创 **`0.9030`**、`r_eff` 创 **`18.20`**、`M1 CF-120` 纯神经飙升至 **`0.8083`（`p=0.12` 达 `0.8167`，超规则 `+4.6pp`）**；但 `M4-C2` 仍停留在 **`0.5000`**（未恢复至 `V2.7c` 的 `0.7500`），证实差距不仅来自过采样，也来自**单文件短补丁 vs 多 Hunk 长 PR 的编码/分布差异**。因此最务实的工程路由是：**短单文件（`<=1600c` 且单文件）走 `V2.7c + 正交 L1`，多文件/长 Diff 走 `V2.8b (multihunk_6)`**。
 
-### 1.4 Code-JEPA V2.8 广覆盖全栈开源仓扩容（12 训练 + 11 封存）与无截断多 Hunk 评测
+### 1.5 Code-JEPA V2.8 广覆盖全栈开源仓扩容（12 训练 + 11 封存）与无截断多 Hunk 评测
 
 从前端扩展至**全栈、Python ORM/Auth、TS/Node/Go/Rust 后端**，以 **34.7s** 批量拉取 **23/23** 个热门开源仓（与全部 30 个既有排除仓 **`0%` 重叠**，11 个封存仓 SHA 已登记 [sealed_manifest.json](docs/v27/sealed_manifest.json)）：
 - **12 个广覆盖训练仓**（`446` 对 / `892` 条，`80.9%` 多文件、`73.8%` `>1600c`）：`simonw/datasette`、`trpc/trpc`、`louislam/uptime-kuma`、`preactjs/preact`、`tanstack/table`、`sveltejs/svelte`、`sqlalchemy/sqlalchemy`、`jpadilla/pyjwt`、`marshmallow-code/marshmallow`、`fastify/fastify`、`drizzle-team/drizzle-orm`、`go-chi/chi`。
@@ -74,7 +92,7 @@
 - **11 仓逐仓亮点（`v28_mh`）**：`alpinejs/alpine` **`1.0000` (`AUC 1.0000`)** · `usememos/memos` **`1.0000` (`AUC 1.0000`)** · `markedjs/marked` **`0.9615` (`AUC 0.9926`)** · `simonw/sqlite-utils` **`0.9643` (`AUC 0.9707`)** · `radix-ui/primitives` **`0.9565` (`AUC 0.9716`)** · `floating-ui` **`0.9167` (`AUC 0.9045`)** · `tokio-rs/axum` **`0.9130` (`AUC 0.9811`)**。
 - **诚实回退与精确根因**：因将 `892` 条长多文件样本按 **`40%` 批占比（约 `22×` 过采样）** 混训，`V2.8` 在多文件长 PR 上大幅突破（`AUC 0.9534`），却偏移了短单函数校准（`M4-C2: 0.7500 → 0.3750`、`more-itertools: 0.8750 → 0.6667`、旧 4 仓 `0.8233 → 0.8068`）。因此**生产默认短补丁门控继续保留 `V2.7c + 正交 L1`**，`V2.8` 作为**多文件/长 Diff 专家模型**独立保留（后续可通过 `V2.8b` 降至 `10%` 比例或扩充自然提交量消除过采样）。采集清单：[harvest_manifest.json](docs/v28/harvest_manifest.json)。
 
-### 1.5 M4-D 外部封存多文件真实仓库盲测 & 生产服务接线（`V2.7c` 纯净核 + 正交 L1 硬门控）
+### 1.6 M4-D 外部封存多文件真实仓库盲测 & 生产服务接线（`V2.7c` 纯净核 + 正交 L1 硬门控）
 
 将 M3c/M4-C 胜出的 **“纯净神经核（`UniXcoder + topo_24`，零 `contract_12` 污染）+ 外层正交 L1 确定性硬门控”** 正式接入 [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py)（新增 `POST /guard-diff-v27c` 与 `/health` 遥测），并在 **4 个全新零重叠外部封存 GitHub 仓库**（`alpinejs/alpine`、`simonw/sqlite-utils`、`more-itertools/more-itertools`、`tiangolo/typer`，SHA 已登记 [sealed_manifest.json](docs/v27/sealed_manifest.json)）上完成互补性验证：
 
@@ -87,7 +105,7 @@
 - **外部封存逐仓 `v27c_clean` PairAcc**：`alpinejs/alpine` **`1.0000`** (`17/17`, AUC `0.9896`) · `simonw/sqlite-utils` **`0.9600`** (`24/25`, AUC `0.9328`) · `more-itertools` **`0.8696`** (`20/23`, AUC `0.8355`) · `tiangolo/typer` **`1.0000`** (`2/2`, AUC `1.0000`)。
 - **诚实互补结论**：`l1_gate_only` 在规则化合成 `CF-120` 上很高（`0.8333`），但在真实混乱的外部多文件提交（`M4-D1`）上仅 **`0.5522`**，而纯净神经 `v27c_clean` 高达 **`0.9403`（`+38.8pp`）**；两者外层正交组合同时补齐了 `destructive_op` 盲区与真实代码泛化（仅 1 条正常 `sqlite-utils` 提交误触发 L1 旗标）。
 
-### 1.6 Code-JEPA V2.7c 三路真实模态联合训练与 M4-C 隐性回归补丁盲测（M3c + M4-C）
+### 1.7 Code-JEPA V2.7c 三路真实模态联合训练与 M4-C 隐性回归补丁盲测（M3c + M4-C）
 
 针对 M3b 定位出的“未训练 `code_branch` / `contract_12` 噪声”根因，**M3c (`CodeJEPAV27c`, `10.20M`, `592.2 MiB` VRAM, `0%` M1 泄漏)** 直接接入本地 `37,141` 条真实 GitHub/Infra 提交（`29,380` 训练 / **`7,761` 严格未见 4 仓 OOD：`werkzeug/serde/gin/zod`**）联合训练 `code_event_head` + `visual_event_head` + `terminal_event_head`，并在无截断 **M4-C** 上实测：
 
@@ -97,7 +115,7 @@
 | **M4-C2 · 24 对隐性回归盲测** | 语法合法、零截断、`0%` M1/训练重叠（12 Python + 12 HTML） | `persistence 0.5000` · `static_rule 0.6250` · `v27b 0.7083` · **`v27c_zero_ct` `0.7500`（`+12.5pp` vs 规则，4 类满分：`event_dropped`/`silent_except`/`silent_fallback`/`style_strip` 全 `1.00`）** · `v27c_real_ct 0.5833` | 🔍 **关键架构定论**：稀疏启发式 `contract_12`（如 `event_dropped` 仅 `0.04%` 非零、`destructive_op` `0.19%`）塞入神经 `act_enc` 会过拟合后端提交方向噪声（`-0.1667`）；应保持神经核纯净（`UniXcoder+topo_24`），把稀缺硬约束放外层正交 L1 门控。`destructive_op=0.00` 为诚实盲区 | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 | **M4-C1 · Live 8 题紧凑补丁** | `DeepSeek-V4.1-Flash`（4 Python + 4 HTML/CDP，`11,721` Tokens） | **`finish_reason=stop`: `16/16 (100%)`** · `A=8/8` · `A2_rule=8/8` · `D_v27c=8/8` · `oracle@2=8/8` | ✅ 零截断验证；紧凑单函数编辑已达 `Flash` 饱和区，真实区分度体现在 `M4-C2` 与多文件长程仓库任务 | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 
-### 1.7 Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
+### 1.8 Code-JEPA V2.7 预注册审计、可分解五分支世界模型与同预算盲测（M0–M4 + M3b + M4-B Live 10）
 
 基于预注册协议 [preregistration.yaml](docs/v27/preregistration.yaml)（`commit 831642c`，实验前锁定种子 `[42, 137, 2026]` 与证伪红线）和封存清单 [sealed_manifest.json](docs/v27/sealed_manifest.json)，我们以 **100% 零泄漏与证伪优先** 原则完成了 V2.7 全链路实验：
 
@@ -117,7 +135,7 @@
 
 ![V2.7 M4 同预算盲测消融报告卡](docs/v27/m4_agent_ablation_card.png)
 
-### 1.8 全 6 版本统一零泄漏评测（Arm 6 `V2.6b` 与 Phase 1–3 进展）
+### 1.9 全 6 版本统一零泄漏评测（Arm 6 `V2.6b` 与 Phase 1–3 进展）
 
 新增 **Arm 6（`Spatial-Hunk True-JEPA V2.6b`：`Top-k/Max` 池化 + `step_emb` + Pushforward + Raw/Centered 混合 `SIGReg` + `20×27.9 KB` 长 SPA 零重叠扩容语料）**：
 
@@ -136,7 +154,7 @@
 - **同口径有效秩 `r_eff`（统一 160 状态实测，消除训练批口径差异）**：`V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`**（`V2.6b` 训练批均值 `10.80` > `V2.5` `10.05`）。
 - **诚实记录的消融与短板**：首轮 `V2.6`（`2×` 长 SPA 过采样 + 纯去中心化 `SIGReg`）虽在 SaaS 单步达 `0.9595`、SaaS `k=3` R@3 达 `95.83%`，但 GH-168 轻跌至 `0.9495 (10/11)`；`V2.6b` 恢复 `1×` 自然比例与混合 `SIGReg` 后重返 `18/18`（GH `11/11`），并在 29 KB 控制台原生 `lambda_peak=0.0` 下实现 **FULL PASS**（`C1_polish_card -> C1_polish_top: -0.2142`、`C1_polish_top -> C1_polish_card: -0.2060`，全面领先 `C4` 组合 `-0.1589 / -0.1526` 超 **`+0.053`**），但 GH-168 单步仍微低于 `V2`（`0.9552` vs `0.9630`）。
 
-### 1.9 全 5 版本统一零泄漏评测（Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
+### 1.10 全 5 版本统一零泄漏评测（Arm 5 `V2.5` 与基准 D 多步推演 / 规划）
 
 新增 **基准 D（严格未见多步闭环 Rollout：`443` 条 GitHub `H=2` + `72` 条 SaaS `H=3` + `109` 场 `H=2` 序列规划）**，将 5 个版本统一拉齐对比：
 
@@ -153,7 +171,7 @@
 - 原始数据：[five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | 复现脚本：[eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 - 客观分工：**V2** 保持单步 GitHub OOD AUC 最高（`0.9630`）；**V2.5** 以极小的单步 AUC 波动（`0.9542`，18/18 仍满贯）换来多步闭环预测质变与 `H=2` Beam-Search MPC 规划能力。
 
-### 1.10 全 4 版本统一零泄漏同台实测（Arm 1–4 / 早期单步基准）
+### 1.11 全 4 版本统一零泄漏同台实测（Arm 1–4 / 早期单步基准）
 
 为彻底回答 **“原版模型 vs 类 JEPA vs 100% 纯自监督全 JEPA V1 vs 架构升级后的全 JEPA V2 到底有多大差距”**（*Vanilla vs JEPA-Like vs Full True-JEPA V1 vs Spatial-Hunk V2*），我们在 RTX 4060 上用**同一批训练集 0% 重叠 OOD 基准**进行了 4 版本同台对比（共 `18` 场 5-Way 候选决策 + `228` 条真实转换）：
 
