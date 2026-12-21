@@ -10,6 +10,8 @@ import type {
   ImagineVisualResult,
   PlanVisualResponse,
   PredictResponse,
+  RoutedGuardDiffRankResponse,
+  RoutedGuardDiffResult,
   ShadowCandidateInput,
   ShadowEvalResponse,
   VisualPlanCandidate,
@@ -145,6 +147,28 @@ export class JepaWorldModelClient {
 
   async rankPatches(patches: ReadonlyArray<{ readonly name: string; readonly diff: string }>): Promise<GuardDiffRankResponse> {
     return this.post<GuardDiffRankResponse>('/guard-diff', { patches })
+  }
+
+  async guardDiffRouted(params: {
+    readonly diff: string
+    readonly name?: string
+    readonly dom0?: readonly number[]
+  }): Promise<RoutedGuardDiffResult> {
+    return this.post<RoutedGuardDiffResult>('/guard-diff-v29', {
+      diff: params.diff,
+      name: params.name ?? 'diff',
+      ...(params.dom0 ? { dom_0: params.dom0 } : {}),
+    })
+  }
+
+  async rankPatchesRouted(
+    patches: ReadonlyArray<{ readonly name: string; readonly diff: string; readonly dom_0?: readonly number[] }>,
+    dom0?: readonly number[],
+  ): Promise<RoutedGuardDiffRankResponse> {
+    return this.post<RoutedGuardDiffRankResponse>('/guard-diff-v29', {
+      patches,
+      ...(dom0 ? { dom_0: dom0 } : {}),
+    })
   }
 
   async guardVisual(params: {

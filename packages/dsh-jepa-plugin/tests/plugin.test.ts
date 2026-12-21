@@ -500,3 +500,90 @@ test('dsh-jepa-plugin visual loop: /imagine-visual gate, /plan-visual, Tier-2 ve
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('dsh-jepa-plugin client calls /guard-diff-v29 tri-expert router with & without dom_0', async () => {
+  const { JepaWorldModelClient } = await import('../src/client.ts')
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/guard-diff-v29' && Array.isArray(body.patches)) {
+        const hasDom = Array.isArray(body.dom_0) && body.dom_0.length === 16
+        res.end(
+          JSON.stringify({
+            ok: true,
+            ranked: [
+              {
+                name: 'clean.patch', rank: 1, model_version: 'v2.9c_tri_expert_routed_plus_l1',
+                expert_used: hasDom ? 'v2.9c_dom_calibrated' : 'v2.7c_short_single',
+                has_dom: hasDom, n_files: 1, diff_len: 42,
+                neural_risk_raw: 0.01, neural_risk: 0.06, temperature_applied: hasDom ? 2.5475 : 1.0,
+                l1_penalty: 0, l1_flags: [], hard_block: false, combined_risk: 0.06,
+                epi_std: 0.02, decision: 'allow', latency_ms: 12.1,
+              },
+              {
+                name: 'broken.patch', rank: 2, model_version: 'v2.9c_tri_expert_routed_plus_l1',
+                expert_used: hasDom ? 'v2.9c_dom_calibrated' : 'v2.8b_multihunk_6',
+                has_dom: hasDom, n_files: 2, diff_len: 2200,
+                neural_risk_raw: 0.99, neural_risk: 0.86, temperature_applied: hasDom ? 2.5475 : 1.0,
+                l1_penalty: 0.55, l1_flags: ['silent_except'], hard_block: false, combined_risk: 0.86,
+                epi_std: 0.04, decision: 'deny', latency_ms: 15.2,
+              },
+            ],
+          }),
+        )
+        return
+      }
+      if (req.url === '/guard-diff-v29') {
+        const hasDom = Array.isArray(body.dom_0) && body.dom_0.length === 16
+        res.end(
+          JSON.stringify({
+            ok: true,
+            name: body.name ?? 'diff',
+            model_version: 'v2.9c_tri_expert_routed_plus_l1',
+            expert_used: hasDom ? 'v2.9c_dom_calibrated' : 'v2.7c_short_single',
+            has_dom: hasDom, n_files: 1, diff_len: String(body.diff ?? '').length,
+            neural_risk_raw: hasDom ? 0.99 : 0.12,
+            neural_risk: hasDom ? 0.86 : 0.12,
+            temperature_applied: hasDom ? 2.5475 : 1.0,
+            l1_penalty: 0, l1_flags: [], hard_block: false,
+            combined_risk: hasDom ? 0.86 : 0.12,
+            epi_std: 0.03, decision: hasDom ? 'deny' : 'allow', latency_ms: 11.4,
+          }),
+        )
+        return
+      }
+      res.statusCode = 404
+      res.end(JSON.stringify({ error: 'not found' }))
+    })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  try {
+    const client = new JepaWorldModelClient({ baseUrl: `http://127.0.0.1:${addr.port}` })
+    const dom0 = new Array<number>(16).fill(0.1)
+
+    const withDom = await client.guardDiffRouted({ diff: '--- a/index.html\n+++ b/index.html\n-ok\n+err', name: 'ui-edit', dom0 })
+    assert.equal(withDom.expert_used, 'v2.9c_dom_calibrated')
+    assert.equal(withDom.has_dom, true)
+    assert.equal(withDom.temperature_applied, 2.5475)
+    assert.equal(withDom.decision, 'deny')
+
+    const noDom = await client.guardDiffRouted({ diff: '--- a/app.py\n+++ b/app.py\n-a=1\n+a=2', name: 'py-edit' })
+    assert.equal(noDom.expert_used, 'v2.7c_short_single')
+    assert.equal(noDom.has_dom, false)
+    assert.equal(noDom.decision, 'allow')
+
+    const ranked = await client.rankPatchesRouted([
+      { name: 'broken.patch', diff: '- guard' },
+      { name: 'clean.patch', diff: '+ guard' },
+    ], dom0)
+    assert.equal(ranked.ok, true)
+    assert.equal(ranked.ranked[0].name, 'clean.patch')
+    assert.equal(ranked.ranked[0].expert_used, 'v2.9c_dom_calibrated')
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

@@ -210,6 +210,16 @@ class TestV27M3WorldModel(unittest.TestCase):
         self.assertEqual(r4["route"], "v28b_multihunk_6")
         self.assertGreater(r4["diff_len"], 1600)
 
+        r_dom = classify_diff_route(d_long, has_dom=True)
+        self.assertEqual(r_dom["route"], "v29c_dom_calibrated")
+        self.assertTrue(r_dom["has_dom"])
+
+        from jepa_world_model.v27_world_model import apply_temperature_scaling
+
+        self.assertAlmostEqual(apply_temperature_scaling(0.5, 2.5475), 0.5, places=6)
+        self.assertLess(apply_temperature_scaling(0.95, 2.5475), 0.95)
+        self.assertGreater(apply_temperature_scaling(0.05, 2.5475), 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

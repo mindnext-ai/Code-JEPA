@@ -140,12 +140,15 @@ class RTX4060GuardBundle:
         self._spatial_true_jepa_v26_ckpt = REPO_ROOT / "data" / "spatial_true_jepa_v26b.pt"
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
+        self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
         self._spatial_model_version = "v1_global"
         self.visual_guard: Any = None
         self.true_visual_jepa: Any = None
         self.spatial_true_jepa_v2: Any = None
         self.v27c_model: Any = None
         self.v28b_model: Any = None
+        self.v29c_model: Any = None
+        self._v29c_extra: dict[str, Any] = {}
         self._fallback_code_encoder: FrozenCodeEncoder | None = None
 
         print(f"[RTX4060-OmniGuard] Initializing on {self.device} ...", flush=True)
@@ -236,6 +239,132 @@ class RTX4060GuardBundle:
             m, _ = CodeJEPAV27.load_checkpoint(self._v28b_ckpt, map_location=self.device)
             self.v28b_model = m.to(self.device).eval()
         return self.v28b_model
+
+    def _ensure_v29c(self) -> tuple[Any, dict[str, Any]]:
+        if self.v29c_model is None:
+            from jepa_world_model.v27_world_model import CodeJEPAV27
+
+            if not self._v29c_ckpt.exists():
+                raise FileNotFoundError(f"Code-JEPA V2.9c checkpoint missing: {self._v29c_ckpt}")
+            m, extra = CodeJEPAV27.load_checkpoint(self._v29c_ckpt, map_location=self.device)
+            self.v29c_model = m.to(self.device).eval()
+            self._v29c_extra = dict(extra or {})
+        return self.v29c_model, self._v29c_extra
+
+    @torch.no_grad()
+    def score_patch_v29_tri_routed(
+        self,
+        diff_text: str,
+        name: str = "patch",
+        dom_0: list[float] | np.ndarray | None = None,
+    ) -> dict[str, Any] | None:
+        """Modality- and scope-aware tri-expert patch scorer + orthogonal L1 hard-contract gate.
+
+        - `has_dom=True` (16-dim pre-execution `dom_0` supplied) -> `CodeJEPAV29c` + temperature scaling
+        - No DOM, short single-file (`<=1600c` and `n_files <= 1`) -> `CodeJEPAV27c` (`diff[:1600]`)
+        - No DOM, multi-file or long (`>1600c` or `n_files > 1`) -> `CodeJEPAV28b` (`max_hunks=6`)
+        """
+        from jepa_world_model.spatial_true_jepa import (
+            extract_zero_truncation_diff_topology,
+            split_diff_into_multi_hunks,
+        )
+        from jepa_world_model.v27_world_model import (
+            CONTRACT_ACTION_DIM,
+            apply_temperature_scaling,
+            classify_diff_route,
+            evaluate_orthogonal_l1_contract_gate,
+        )
+
+        txt = (diff_text or "").strip()
+        if not txt:
+            return None
+        dom_arr: np.ndarray | None = None
+        if dom_0 is not None:
+            cand = np.asarray(dom_0, dtype=np.float32).reshape(-1)
+            if cand.size == 16 and np.all(np.isfinite(cand)):
+                dom_arr = cand[None, :]
+        has_dom = dom_arr is not None and self._v29c_ckpt.exists()
+        t0 = time.time()
+        rt = classify_diff_route(txt, has_dom=has_dom)
+        use_v29c = rt["route"] == "v29c_dom_calibrated"
+        use_v28b = (rt["route"] == "v28b_multihunk_6") and self._v28b_ckpt.exists()
+        l1 = evaluate_orthogonal_l1_contract_gate(txt)
+        temperature = 1.0
+
+        with self._lock:
+            code_enc = self._ensure_code_encoder()
+            topo = extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32)
+            zero_ct = torch.zeros((1, CONTRACT_ACTION_DIM), dtype=torch.float32, device=self.device)
+            if use_v29c:
+                model, extra = self._ensure_v29c()
+                emb = code_enc.encode_texts([txt[:1600]], batch_size=1).astype(np.float32)
+                dom_t = torch.tensor(dom_arr, device=self.device) if dom_arr is not None else None
+                emb_t = torch.tensor(emb, device=self.device)
+                out = model.predict(
+                    code=emb_t,
+                    dom=dom_t,
+                    act_text=emb_t,
+                    topo=torch.tensor(topo, device=self.device),
+                    contract=zero_ct,
+                    event_modality="code" if model.cfg.use_code_event_head else "shared",
+                )
+                temperature = float((extra.get("dom_calibration") or {}).get("temperature", 2.5475))
+                expert = "v2.9c_dom_calibrated"
+            elif use_v28b:
+                model = self._ensure_v28b()
+                hs = split_diff_into_multi_hunks(txt, max_hunks=6) or [txt[:1000]]
+                emb = code_enc.encode_texts(hs, batch_size=len(hs)).astype(np.float32).mean(axis=0, keepdims=True)
+                emb_t = torch.tensor(emb, device=self.device)
+                out = model.predict(
+                    code=emb_t,
+                    act_text=emb_t,
+                    topo=torch.tensor(topo, device=self.device),
+                    contract=zero_ct,
+                    event_modality="code" if model.cfg.use_code_event_head else "shared",
+                )
+                expert = "v2.8b_multihunk_6"
+            else:
+                model = self._ensure_v27c()
+                emb = code_enc.encode_texts([txt[:1600]], batch_size=1).astype(np.float32)
+                emb_t = torch.tensor(emb, device=self.device)
+                out = model.predict(
+                    code=emb_t,
+                    act_text=emb_t,
+                    topo=torch.tensor(topo, device=self.device),
+                    contract=zero_ct,
+                    event_modality="code" if model.cfg.use_code_event_head else "shared",
+                )
+                expert = "v2.7c_short_single"
+            neural_risk_raw = float(out["event_risk"].item())
+            epi_std = float(out["epi_std"].item())
+            self.patch_scores += 1
+
+        neural_risk = apply_temperature_scaling(neural_risk_raw, temperature) if use_v29c else neural_risk_raw
+        combined_risk = min(1.0, max(neural_risk, float(l1["l1_penalty"])))
+        if l1["hard_block"] or combined_risk >= self.patch_block_threshold:
+            decision = "deny"
+        elif combined_risk >= self.patch_ask_threshold or bool(l1["flags"]):
+            decision = "ask"
+        else:
+            decision = "allow"
+        return {
+            "name": name,
+            "model_version": "v2.9c_tri_expert_routed_plus_l1",
+            "expert_used": expert,
+            "has_dom": bool(has_dom),
+            "n_files": rt["n_files"],
+            "diff_len": rt["diff_len"],
+            "neural_risk_raw": round(neural_risk_raw, 4),
+            "neural_risk": round(neural_risk, 4),
+            "temperature_applied": round(temperature, 4),
+            "l1_penalty": l1["l1_penalty"],
+            "l1_flags": l1["flags"],
+            "hard_block": l1["hard_block"],
+            "combined_risk": round(combined_risk, 4),
+            "epi_std": round(epi_std, 4),
+            "decision": decision,
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
 
     @torch.no_grad()
     def score_patch_v28_routed(self, diff_text: str, name: str = "patch") -> dict[str, Any] | None:
@@ -716,6 +845,9 @@ def create_rtx4060_server(
                             "v28b_available": guard._v28b_ckpt.exists(),
                             "v28b_loaded": guard.v28b_model is not None,
                             "dual_expert_route": "short_single->v27c | multi_or_long->v28b_mh6",
+                            "v29c_available": guard._v29c_ckpt.exists(),
+                            "v29c_loaded": guard.v29c_model is not None,
+                            "tri_expert_route": "has_dom_0->v29c_temp | short_single->v27c | multi_or_long->v28b_mh6",
                             "terminal_guard_ready": guard.p2_model is not None,
                             "patch_scores": guard.patch_scores,
                             "visual_scores": guard.visual_scores,
@@ -823,6 +955,37 @@ def create_rtx4060_server(
                         self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_diff"})
                         return
                     self._send_json(200, {"ok": True, **res_r})
+                    return
+
+                if parsed.path == "/guard-diff-v29":
+                    default_dom = body.get("dom_0") if isinstance(body.get("dom_0"), list) else None
+                    if "patches" in body and isinstance(body["patches"], list):
+                        ranked_v29 = []
+                        for i, item in enumerate(body["patches"], 1):
+                            if not isinstance(item, dict):
+                                continue
+                            item_dom = item.get("dom_0") if isinstance(item.get("dom_0"), list) else default_dom
+                            sc = guard.score_patch_v29_tri_routed(
+                                str(item.get("diff") or ""),
+                                name=str(item.get("name") or f"patch_{i}"),
+                                dom_0=item_dom,
+                            )
+                            if sc is not None:
+                                ranked_v29.append(sc)
+                        ranked_v29.sort(key=lambda x: float(x["combined_risk"]))
+                        for idx, item in enumerate(ranked_v29, 1):
+                            item["rank"] = idx
+                        self._send_json(200, {"ok": True, "ranked": ranked_v29})
+                        return
+                    res_29 = guard.score_patch_v29_tri_routed(
+                        str(body.get("diff") or ""),
+                        name=str(body.get("name") or "staged_diff"),
+                        dom_0=default_dom,
+                    )
+                    if res_29 is None:
+                        self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_diff"})
+                        return
+                    self._send_json(200, {"ok": True, **res_29})
                     return
 
                 if parsed.path == "/imagine-visual":
