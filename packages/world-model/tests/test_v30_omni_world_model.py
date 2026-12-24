@@ -10,6 +10,7 @@ import torch
 
 from jepa_world_model.v30_omni_world_model import (
     OmniWorldJEPAV3,
+    OmniWorldV3BeamPlanner,
     OmniWorldV3Config,
     pad_or_truncate_dom,
     score_with_orthogonal_l1,
@@ -156,6 +157,135 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         res = score_with_orthogonal_l1(0.05, destructive_diff)
         self.assertTrue(res["l1_gate"]["hard_block"])
         self.assertEqual(res["combined_risk"], 1.0)
+
+    def test_beam_planner_h2_h4_and_hard_block_ordering(self) -> None:
+        self.model.eval()
+        planner = OmniWorldV3BeamPlanner(self.model, device="cpu")
+        clean_diff_a = "--- a/ui.html\n+++ b/ui.html\n@@ -1,2 +1,2 @@\n-.card{border:1px solid #1e293b;}\n+.card{border:2px solid #334155;}\n"
+        clean_diff_b = "--- a/ui.html\n+++ b/ui.html\n@@ -1,2 +1,2 @@\n-.badge{opacity:0.7;}\n+.badge{opacity:1;}\n"
+        clean_diff_c = "--- a/ui.html\n+++ b/ui.html\n@@ -1,2 +1,2 @@\n-.btn{padding:6px;}\n+.btn{padding:8px;}\n"
+        destructive_diff = "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,3 @@\n def f():\n+    db.clear()\n     return 1\n"
+        cands = [
+            {
+                "name": "clean_a",
+                "diff": clean_diff_a,
+                "act_code": torch.randn(3, 768),
+                "act_hunk_mask": torch.tensor([True, True, False]),
+                "topo": torch.randn(24),
+            },
+            {
+                "name": "clean_b",
+                "diff": clean_diff_b,
+                "act_code": torch.randn(768),
+                "act_hunk_mask": None,
+                "topo": torch.randn(24),
+            },
+            {
+                "name": "clean_c",
+                "diff": clean_diff_c,
+                "act_code": torch.randn(2, 768),
+                "act_hunk_mask": torch.tensor([True, True]),
+                "topo": torch.randn(24),
+            },
+            {
+                "name": "destructive",
+                "diff": destructive_diff,
+                "act_code": torch.randn(2, 768),
+                "act_hunk_mask": torch.tensor([True, False]),
+                "topo": torch.randn(24),
+            },
+        ]
+        plans_h2 = planner.plan_beam(
+            candidate_actions=cands,
+            dom_0=torch.randn(16),  # legacy 16d auto-padded to 20d
+            horizon=2,
+            beam_width=12,
+            allow_repeat=False,
+            top_k=12,
+            event_modality="dom",
+        )
+        self.assertGreaterEqual(len(plans_h2), 1)
+        self.assertEqual(len(plans_h2[0]["action_indices"]), 2)
+        self.assertEqual(len(set(plans_h2[0]["action_indices"])), 2)
+        self.assertEqual(plans_h2[0]["steps_planned"], 2)
+        self.assertFalse(plans_h2[0]["incomplete"])
+        self.assertFalse(plans_h2[0]["any_hard_block"])
+        scores = [p["plan_score"] for p in plans_h2]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        destructive_plans = [p for p in plans_h2 if "destructive" in p["actions"]]
+        self.assertGreater(len(destructive_plans), 0)
+        for p in destructive_plans:
+            self.assertTrue(p["any_hard_block"])
+            self.assertLess(p["plan_score"], plans_h2[0]["plan_score"])
+
+        plans_h3 = planner.plan_beam(
+            candidate_actions=cands[:3],
+            code_0=torch.randn(2, 768),
+            code_hunk_mask_0=torch.tensor([True, True]),
+            horizon=3,
+            beam_width=4,
+            allow_repeat=False,
+            top_k=4,
+            event_modality="code",
+        )
+        self.assertEqual(len(plans_h3[0]["action_indices"]), 3)
+        self.assertEqual(len(set(plans_h3[0]["action_indices"])), 3)
+        self.assertFalse(plans_h3[0]["incomplete"])
+
+        # Duplicate diff content must be deduplicated when allow_repeat=False
+        dup_cands = [
+            dict(cands[0], name="dup_1"),
+            dict(cands[0], name="dup_2"),
+        ]
+        plans_dup = planner.plan_beam(
+            candidate_actions=dup_cands,
+            dom_0=torch.randn(20),
+            horizon=2,
+            beam_width=4,
+            allow_repeat=False,
+            top_k=4,
+            event_modality="dom",
+        )
+        self.assertGreaterEqual(len(plans_dup), 1)
+        self.assertEqual(plans_dup[0]["steps_planned"], 1)
+        self.assertTrue(plans_dup[0]["incomplete"])
+        self.assertEqual(plans_dup[0]["requested_horizon"], 2)
+        self.assertEqual(plans_dup[0]["effective_horizon"], 2)
+
+        # Fewer unique candidates than horizon must mark early-stopped plans incomplete
+        plans_short = planner.plan_beam(
+            candidate_actions=cands[:2],
+            dom_0=torch.randn(20),
+            horizon=4,
+            beam_width=4,
+            allow_repeat=False,
+            top_k=4,
+            event_modality="dom",
+        )
+        self.assertEqual(plans_short[0]["steps_planned"], 2)
+        self.assertTrue(plans_short[0]["incomplete"])
+
+        # All-None initial state uses deterministic neutral masked prior (candidate-set independent)
+        prior_full = planner.plan_beam(
+            candidate_actions=cands[:3],
+            horizon=1,
+            beam_width=4,
+            top_k=4,
+            event_modality="code",
+        )
+        prior_single = planner.plan_beam(
+            candidate_actions=[cands[0]],
+            horizon=1,
+            beam_width=4,
+            top_k=4,
+            event_modality="code",
+        )
+        score_a_in_full = next(p["plan_score"] for p in prior_full if p["actions"] == ["clean_a"])
+        self.assertEqual(score_a_in_full, prior_single[0]["plan_score"])
+
+        # Direct online_enc() without modalities and without batch_size still raises ValueError
+        with self.assertRaises(ValueError):
+            self.model.online_enc()
 
 
 if __name__ == "__main__":

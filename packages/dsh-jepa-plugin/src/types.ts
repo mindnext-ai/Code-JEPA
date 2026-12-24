@@ -262,6 +262,79 @@ export interface RoutedGuardDiffRankResponse {
   readonly ranked: RoutedGuardDiffResult[]
 }
 
+export interface WorldV3PredictSkippedResult {
+  readonly ok: boolean
+  readonly skipped: true
+  readonly reason: string
+}
+
+export interface WorldV3PredictResult {
+  readonly ok?: boolean
+  readonly skipped?: false
+  readonly reason?: string
+  readonly name: string
+  readonly model_version: string
+  readonly event_modality: string
+  readonly modalities_present: string[]
+  readonly neural_risk: number
+  readonly combined_risk: number
+  readonly value_cur: number
+  readonly value_next: number
+  readonly epi_std: number
+  readonly pred_err: number
+  readonly event_temp: number
+  readonly l1_penalty: number
+  readonly l1_flags: string[]
+  readonly hard_block: boolean
+  readonly decision: 'allow' | 'ask' | 'deny'
+  readonly latency_ms: number
+  readonly rank?: number
+}
+
+export type WorldV3PredictResponse = WorldV3PredictResult | WorldV3PredictSkippedResult
+
+export interface WorldV3PredictRankResponse {
+  readonly ok: boolean
+  readonly ranked: WorldV3PredictResult[]
+}
+
+export interface WorldV3PlanItem {
+  readonly actions: string[]
+  readonly action_indices: number[]
+  readonly steps_planned?: number
+  readonly requested_horizon?: number
+  readonly effective_horizon?: number
+  readonly incomplete?: boolean
+  readonly plan_score: number
+  readonly final_value: number
+  readonly max_risk: number
+  readonly mean_risk: number
+  readonly step_risks: number[]
+  readonly step_neural_risks: number[]
+  readonly step_values: number[]
+  readonly step_epis: number[]
+  readonly l1_flags: string[]
+  readonly any_hard_block: boolean
+}
+
+export interface WorldV3PlanResponse {
+  readonly ok?: boolean
+  readonly mode: string
+  readonly model_version: string
+  readonly event_modality: string
+  readonly modalities_present: string[]
+  readonly horizon: number
+  readonly beam_width: number
+  readonly requested_horizon?: number
+  readonly requested_beam_width?: number
+  readonly steps_planned?: number
+  readonly incomplete?: boolean
+  readonly n_candidates: number
+  readonly best_plan: WorldV3PlanItem | null
+  readonly plans: WorldV3PlanItem[]
+  readonly latency_ms: number
+}
+
 export interface AgentLike {
   readonly id?: string
   readonly session: {
