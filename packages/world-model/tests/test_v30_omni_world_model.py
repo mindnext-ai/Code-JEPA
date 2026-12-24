@@ -10,6 +10,7 @@ import torch
 
 from jepa_world_model.v30_omni_world_model import (
     OmniWorldJEPAV3,
+    OmniWorldV3BeamPlanner,
     OmniWorldV3Config,
     pad_or_truncate_dom,
     score_with_orthogonal_l1,
@@ -156,6 +157,74 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         res = score_with_orthogonal_l1(0.05, destructive_diff)
         self.assertTrue(res["l1_gate"]["hard_block"])
         self.assertEqual(res["combined_risk"], 1.0)
+
+    def test_beam_planner_h2_h4_and_hard_block_ordering(self) -> None:
+        self.model.eval()
+        planner = OmniWorldV3BeamPlanner(self.model, device="cpu")
+        clean_diff = "--- a/ui.html\n+++ b/ui.html\n@@ -1,2 +1,2 @@\n-.card{border:1px solid #1e293b;}\n+.card{border:2px solid #334155;}\n"
+        destructive_diff = "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,3 @@\n def f():\n+    db.clear()\n     return 1\n"
+        cands = [
+            {
+                "name": "clean_a",
+                "diff": clean_diff,
+                "act_code": torch.randn(3, 768),
+                "act_hunk_mask": torch.tensor([True, True, False]),
+                "topo": torch.randn(24),
+            },
+            {
+                "name": "clean_b",
+                "diff": clean_diff,
+                "act_code": torch.randn(768),
+                "act_hunk_mask": None,
+                "topo": torch.randn(24),
+            },
+            {
+                "name": "clean_c",
+                "diff": clean_diff,
+                "act_code": torch.randn(2, 768),
+                "act_hunk_mask": torch.tensor([True, True]),
+                "topo": torch.randn(24),
+            },
+            {
+                "name": "destructive",
+                "diff": destructive_diff,
+                "act_code": torch.randn(2, 768),
+                "act_hunk_mask": torch.tensor([True, False]),
+                "topo": torch.randn(24),
+            },
+        ]
+        plans_h2 = planner.plan_beam(
+            candidate_actions=cands,
+            dom_0=torch.randn(16),  # legacy 16d auto-padded to 20d
+            horizon=2,
+            beam_width=6,
+            allow_repeat=False,
+            top_k=6,
+            event_modality="dom",
+        )
+        self.assertGreaterEqual(len(plans_h2), 1)
+        self.assertEqual(len(plans_h2[0]["action_indices"]), 2)
+        self.assertEqual(len(set(plans_h2[0]["action_indices"])), 2)
+        self.assertFalse(plans_h2[0]["any_hard_block"])
+        scores = [p["plan_score"] for p in plans_h2]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        for p in plans_h2:
+            if "destructive" in p["actions"]:
+                self.assertTrue(p["any_hard_block"])
+                self.assertLess(p["plan_score"], plans_h2[0]["plan_score"])
+
+        plans_h3 = planner.plan_beam(
+            candidate_actions=cands[:3],
+            code_0=torch.randn(2, 768),
+            code_hunk_mask_0=torch.tensor([True, True]),
+            horizon=3,
+            beam_width=4,
+            allow_repeat=False,
+            top_k=4,
+            event_modality="code",
+        )
+        self.assertEqual(len(plans_h3[0]["action_indices"]), 3)
+        self.assertEqual(len(set(plans_h3[0]["action_indices"])), 3)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,9 @@ import type {
   ShadowCandidateInput,
   ShadowEvalResponse,
   VisualPlanCandidate,
+  WorldV3PlanResponse,
+  WorldV3PredictRankResponse,
+  WorldV3PredictResult,
 } from './types.ts'
 
 export interface JepaClientOptions {
@@ -168,6 +171,80 @@ export class JepaWorldModelClient {
     return this.post<RoutedGuardDiffRankResponse>('/guard-diff-v29', {
       patches,
       ...(dom0 ? { dom_0: dom0 } : {}),
+    })
+  }
+
+  async worldV3Predict(params: {
+    readonly diff: string
+    readonly name?: string
+    readonly dom0?: readonly number[]
+    readonly term0?: string
+    readonly currentImagePath?: string
+    readonly visGlobal?: readonly number[]
+    readonly eventModality?: string
+  }): Promise<WorldV3PredictResult> {
+    return this.post<WorldV3PredictResult>('/world-v3/predict', {
+      diff: params.diff,
+      name: params.name ?? 'diff',
+      ...(params.dom0 ? { dom_0: params.dom0 } : {}),
+      ...(params.term0 ? { term_0: params.term0 } : {}),
+      ...(params.currentImagePath ? { current_image_path: params.currentImagePath } : {}),
+      ...(params.visGlobal ? { vis_global: params.visGlobal } : {}),
+      ...(params.eventModality ? { event_modality: params.eventModality } : {}),
+    })
+  }
+
+  async worldV3RankPatches(
+    patches: ReadonlyArray<{
+      readonly name: string
+      readonly diff: string
+      readonly dom_0?: readonly number[]
+      readonly term_0?: string
+      readonly current_image_path?: string
+      readonly vis_global?: readonly number[]
+      readonly event_modality?: string
+    }>,
+    sharedContext?: {
+      readonly dom0?: readonly number[]
+      readonly term0?: string
+      readonly currentImagePath?: string
+      readonly visGlobal?: readonly number[]
+      readonly eventModality?: string
+    },
+  ): Promise<WorldV3PredictRankResponse> {
+    return this.post<WorldV3PredictRankResponse>('/world-v3/predict', {
+      patches,
+      ...(sharedContext?.dom0 ? { dom_0: sharedContext.dom0 } : {}),
+      ...(sharedContext?.term0 ? { term_0: sharedContext.term0 } : {}),
+      ...(sharedContext?.currentImagePath ? { current_image_path: sharedContext.currentImagePath } : {}),
+      ...(sharedContext?.visGlobal ? { vis_global: sharedContext.visGlobal } : {}),
+      ...(sharedContext?.eventModality ? { event_modality: sharedContext.eventModality } : {}),
+    })
+  }
+
+  async worldV3Plan(params: {
+    readonly candidateDiffs: ReadonlyArray<VisualPlanCandidate>
+    readonly dom0?: readonly number[]
+    readonly term0?: string
+    readonly currentImagePath?: string
+    readonly visGlobal?: readonly number[]
+    readonly horizon?: number
+    readonly beamWidth?: number
+    readonly allowRepeat?: boolean
+    readonly topK?: number
+    readonly eventModality?: string
+  }): Promise<WorldV3PlanResponse> {
+    return this.post<WorldV3PlanResponse>('/world-v3/plan', {
+      candidate_diffs: params.candidateDiffs,
+      horizon: params.horizon ?? 2,
+      beam_width: params.beamWidth ?? 4,
+      allow_repeat: params.allowRepeat ?? false,
+      top_k: params.topK ?? 5,
+      ...(params.dom0 ? { dom_0: params.dom0 } : {}),
+      ...(params.term0 ? { term_0: params.term0 } : {}),
+      ...(params.currentImagePath ? { current_image_path: params.currentImagePath } : {}),
+      ...(params.visGlobal ? { vis_global: params.visGlobal } : {}),
+      ...(params.eventModality ? { event_modality: params.eventModality } : {}),
     })
   }
 

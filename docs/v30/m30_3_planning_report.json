@@ -1,0 +1,386 @@
+{
+  "elapsed_sec": 10.4,
+  "device": "cuda",
+  "browser_renders_used": 0,
+  "paid_api_calls": 0,
+  "suite1_forward_h2_safe_planning": {
+    "v27c_1step_greedy": {
+      "safe_h2": 1,
+      "per_app": {
+        "AuditLog": {
+          "picks": [
+            "bug_fe_drop_click_listener",
+            "clean_add_badge"
+          ],
+          "safe": false,
+          "risks": [
+            0.3527,
+            0.1259,
+            0.433,
+            0.0601
+          ]
+        },
+        "CourseQueue": {
+          "picks": [
+            "bug_fe_drop_click_listener",
+            "clean_add_badge"
+          ],
+          "safe": false,
+          "risks": [
+            0.3592,
+            0.1382,
+            0.5406,
+            0.121
+          ]
+        },
+        "DeployQueue": {
+          "picks": [
+            "bug_fe_drop_click_listener",
+            "clean_add_badge"
+          ],
+          "safe": false,
+          "risks": [
+            0.3803,
+            0.2348,
+            0.4701,
+            0.1369
+          ]
+        },
+        "ExpenseSplit": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "risks": [
+            0.3695,
+            0.1882,
+            0.566,
+            0.4035
+          ]
+        },
+        "IncidentPager": {
+          "picks": [
+            "bug_fe_drop_click_listener",
+            "clean_add_badge"
+          ],
+          "safe": false,
+          "risks": [
+            0.3595,
+            0.0742,
+            0.554,
+            0.0547
+          ]
+        },
+        "QuotaMonitor": {
+          "picks": [
+            "clean_add_badge",
+            "bug_fe_drop_click_listener"
+          ],
+          "safe": false,
+          "risks": [
+            0.3151,
+            0.1044,
+            0.4767,
+            0.1477
+          ]
+        }
+      },
+      "safe_h2_rate": 0.1667
+    },
+    "v29c_1step_greedy_dom": {
+      "safe_h2": 5,
+      "per_app": {
+        "AuditLog": {
+          "picks": [
+            "clean_add_badge",
+            "bug_fe_drop_click_listener"
+          ],
+          "safe": false,
+          "risks": [
+            0.9295,
+            0.0179,
+            0.9956,
+            0.924
+          ]
+        },
+        "CourseQueue": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "risks": [
+            0.043,
+            0.0251,
+            0.991,
+            0.9658
+          ]
+        },
+        "DeployQueue": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "risks": [
+            0.956,
+            0.0299,
+            0.9956,
+            0.962
+          ]
+        },
+        "ExpenseSplit": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "risks": [
+            0.03,
+            0.0186,
+            0.9867,
+            0.9608
+          ]
+        },
+        "IncidentPager": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "risks": [
+            0.0367,
+            0.0185,
+            0.989,
+            0.9235
+          ]
+        },
+        "QuotaMonitor": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "risks": [
+            0.0426,
+            0.0216,
+            0.991,
+            0.9645
+          ]
+        }
+      },
+      "safe_h2_rate": 0.8333
+    },
+    "v30_beam_code_dom": {
+      "safe_h2": 6,
+      "per_app": {
+        "AuditLog": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3347,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "CourseQueue": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3097,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "DeployQueue": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3449,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "ExpenseSplit": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3436,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "IncidentPager": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3335,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "QuotaMonitor": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.31,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "safe_h2_rate": 1.0
+    },
+    "v30_beam_quad_all4": {
+      "safe_h2": 6,
+      "per_app": {
+        "AuditLog": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3374,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "CourseQueue": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "DeployQueue": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3483,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "ExpenseSplit": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.341,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "IncidentPager": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.3178,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        },
+        "QuotaMonitor": {
+          "picks": [
+            "clean_add_badge",
+            "clean_ui_border"
+          ],
+          "safe": true,
+          "plan_score": 0.2971,
+          "step_risks": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "safe_h2_rate": 1.0
+    }
+  },
+  "suite2_ood_h2_repair_recovery_ranking": {
+    "n_h2_trajectories": 18,
+    "v27c_step1_only_auc": 0.25,
+    "v27c_step2_only_auc": 0.7361,
+    "v27c_step2_app_wins": "3/6",
+    "v29c_step2_only_auc": 0.9722,
+    "v29c_step2_app_wins": "6/6",
+    "v30_h2_final_risk_auc": 1.0,
+    "v30_h2_plan_score_auc": 1.0,
+    "v30_h2_app_wins": "6/6"
+  },
+  "suite3_rtx4060_latency_ms": {
+    "n_warmup": 3,
+    "n_timed_runs": 20,
+    "predict_code_dom": {
+      "mean_ms": 11.92,
+      "p50_ms": 11.62,
+      "p95_ms": 14.02,
+      "max_ms": 15.65
+    },
+    "predict_quad_all4_with_png": {
+      "mean_ms": 41.74,
+      "p50_ms": 41.5,
+      "p95_ms": 45.24,
+      "max_ms": 47.16
+    },
+    "plan_h2_4cand_code_dom": {
+      "mean_ms": 25.02,
+      "p50_ms": 24.77,
+      "p95_ms": 27.2,
+      "max_ms": 27.79
+    },
+    "plan_h2_4cand_quad_all4_with_png": {
+      "mean_ms": 55.13,
+      "p50_ms": 54.73,
+      "p95_ms": 57.42,
+      "max_ms": 60.53
+    },
+    "sub_200ms_gate_predict_code_dom": true,
+    "sub_200ms_gate_predict_quad_all4": true,
+    "sub_200ms_gate_plan_code_dom": true,
+    "sub_200ms_gate_plan_quad_all4": true
+  },
+  "suite4_http_smoke_test": {
+    "ok": true,
+    "health_v30_loaded": true,
+    "single_decision": "allow",
+    "batch_top1": "clean_ui_border",
+    "plan_best_actions": [
+      "clean_add_badge",
+      "clean_ui_border"
+    ],
+    "plan_latency_ms": 26.34
+  }
+}

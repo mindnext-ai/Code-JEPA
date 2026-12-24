@@ -587,3 +587,99 @@ test('dsh-jepa-plugin client calls /guard-diff-v29 tri-expert router with & with
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async () => {
+  const { JepaWorldModelClient } = await import('../src/client.ts')
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/world-v3/predict' && Array.isArray(body.patches)) {
+        res.end(JSON.stringify({
+          ok: true,
+          ranked: [
+            {
+              name: 'clean.patch', rank: 1, model_version: 'v3.0_omni_world_model',
+              event_modality: 'dom', modalities_present: ['code', 'dom'],
+              neural_risk: 0.02, combined_risk: 0.02, value_cur: 0.7, value_next: 0.85,
+              epi_std: 0.03, pred_err: 0.1, event_temp: 1.0,
+              l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow', latency_ms: 18.2,
+            },
+            {
+              name: 'bad.patch', rank: 2, model_version: 'v3.0_omni_world_model',
+              event_modality: 'dom', modalities_present: ['code', 'dom'],
+              neural_risk: 0.91, combined_risk: 0.91, value_cur: 0.7, value_next: 0.2,
+              epi_std: 0.05, pred_err: 0.25, event_temp: 1.0,
+              l1_penalty: 0.45, l1_flags: ['css_clip'], hard_block: false, decision: 'deny', latency_ms: 19.1,
+            },
+          ],
+        }))
+        return
+      }
+      if (req.url === '/world-v3/predict') {
+        res.end(JSON.stringify({
+          ok: true, name: body.name ?? 'diff', model_version: 'v3.0_omni_world_model',
+          event_modality: 'dom', modalities_present: ['code', 'dom'],
+          neural_risk: 0.04, combined_risk: 0.04, value_cur: 0.65, value_next: 0.82,
+          epi_std: 0.02, pred_err: 0.09, event_temp: 1.0,
+          l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow', latency_ms: 17.4,
+        }))
+        return
+      }
+      if (req.url === '/world-v3/plan') {
+        res.end(JSON.stringify({
+          ok: true, mode: 'zero_browser_omni_v3_beam_mpc', model_version: 'v3.0_omni_world_model',
+          event_modality: 'dom', modalities_present: ['code', 'dom'],
+          horizon: Number(body.horizon ?? 2), beam_width: Number(body.beam_width ?? 4), n_candidates: 3,
+          best_plan: {
+            actions: ['clean_border', 'clean_badge'], action_indices: [0, 1],
+            plan_score: 0.81, final_value: 0.86, max_risk: 0.03, mean_risk: 0.02,
+            step_risks: [0.01, 0.03], step_neural_risks: [0.01, 0.03],
+            step_values: [0.80, 0.86], step_epis: [0.02, 0.03], l1_flags: [], any_hard_block: false,
+          },
+          plans: [], latency_ms: 28.5,
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end(JSON.stringify({ error: 'not found' }))
+    })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  try {
+    const client = new JepaWorldModelClient({ baseUrl: `http://127.0.0.1:${addr.port}` })
+    const dom0 = new Array<number>(20).fill(0.1)
+
+    const single = await client.worldV3Predict({ diff: '--- a/ui.html\n+++ b/ui.html\n-a\n+b', name: 'ui', dom0 })
+    assert.equal(single.model_version, 'v3.0_omni_world_model')
+    assert.equal(single.event_modality, 'dom')
+    assert.equal(single.decision, 'allow')
+
+    const ranked = await client.worldV3RankPatches([
+      { name: 'bad.patch', diff: '--- a/ui.html\n+++ b/ui.html\n+overflow:hidden;' },
+      { name: 'clean.patch', diff: '--- a/ui.html\n+++ b/ui.html\n+padding:24px;' },
+    ], { dom0 })
+    assert.equal(ranked.ok, true)
+    assert.equal(ranked.ranked[0].name, 'clean.patch')
+    assert.equal(ranked.ranked[0].rank, 1)
+
+    const plan = await client.worldV3Plan({
+      candidateDiffs: [
+        { name: 'clean_border', diff: '-1px\n+2px' },
+        { name: 'clean_badge', diff: '-<h1>A</h1>\n+<h1>A LIVE</h1>' },
+        { name: 'bad_clip', diff: '+max-height:22px;overflow:hidden;' },
+      ],
+      dom0,
+      horizon: 2,
+      beamWidth: 4,
+    })
+    assert.equal(plan.mode, 'zero_browser_omni_v3_beam_mpc')
+    assert.deepEqual(plan.best_plan?.actions, ['clean_border', 'clean_badge'])
+    assert.equal(plan.best_plan?.any_hard_block, false)
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

@@ -769,3 +769,212 @@ class OmniWorldJEPAV3(nn.Module):
         model = cls(OmniWorldV3Config(**ckpt["config"]))
         model.load_state_dict(ckpt["state_dict"], strict=True)
         return model, ckpt.get("extra", {})
+
+
+class OmniWorldV3BeamPlanner:
+    """Zero-browser multi-step Beam-Search MPC planner over `OmniWorldJEPAV3` latent space."""
+
+    def __init__(self, model: OmniWorldJEPAV3, device: torch.device | str = "cpu") -> None:
+        self.model = model
+        self.device = torch.device(device)
+
+    @staticmethod
+    def _to_batch_1(t: torch.Tensor | None, expected_ndim: int, device: torch.device) -> torch.Tensor | None:
+        if t is None:
+            return None
+        x = t.to(device=device)
+        if x.ndim == expected_ndim - 1:
+            x = x.unsqueeze(0)
+        return x
+
+    @torch.no_grad()
+    def plan_beam(
+        self,
+        *,
+        candidate_actions: list[dict[str, Any]],
+        code_0: torch.Tensor | None = None,
+        code_hunk_mask_0: torch.Tensor | None = None,
+        term_0: torch.Tensor | None = None,
+        dom_0: torch.Tensor | None = None,
+        vis_patches_0: torch.Tensor | None = None,
+        vis_global_0: torch.Tensor | None = None,
+        horizon: int = 2,
+        beam_width: int = 4,
+        allow_repeat: bool = False,
+        top_k: int = 5,
+        event_modality: str = "shared",
+        lambda_epi: float = 0.10,
+    ) -> list[dict[str, Any]]:
+        if not candidate_actions:
+            return []
+
+        self.model.eval()
+        dev = self.device
+        H = max(1, min(int(self.model.cfg.max_horizon), int(horizon)))
+        B_w = max(1, int(beam_width))
+        k_out = max(1, int(top_k))
+
+        # Pre-encode initial state z0 ONCE
+        c0 = code_0.to(dev) if code_0 is not None else None
+        if c0 is not None and c0.ndim == 1:
+            c0 = c0.unsqueeze(0)
+        elif c0 is not None and c0.ndim == 2 and c0.shape[0] != 1:
+            c0 = c0.unsqueeze(0)
+        cm0 = code_hunk_mask_0.to(dev) if code_hunk_mask_0 is not None else None
+        if cm0 is not None and cm0.ndim == 1:
+            cm0 = cm0.unsqueeze(0)
+        t0 = term_0.to(dev) if term_0 is not None else None
+        if t0 is not None and t0.ndim == 1:
+            t0 = t0.unsqueeze(0)
+        d0 = dom_0.to(dev) if dom_0 is not None else None
+        if d0 is not None and d0.ndim == 1:
+            d0 = d0.unsqueeze(0)
+        vp0 = vis_patches_0.to(dev) if vis_patches_0 is not None else None
+        if vp0 is not None and vp0.ndim == 2:
+            vp0 = vp0.unsqueeze(0)
+        vg0 = vis_global_0.to(dev) if vis_global_0 is not None else None
+        if vg0 is not None and vg0.ndim == 1:
+            vg0 = vg0.unsqueeze(0)
+
+        z0 = self.model.online_enc(
+            code=c0,
+            code_hunk_mask=cm0,
+            term=t0,
+            dom=d0,
+            vis_patches=vp0,
+            vis_global=vg0,
+            apply_modality_dropout=False,
+        )["z_shared"]  # (1, S)
+
+        # Pre-encode candidate action embeddings and orthogonal L1 gates ONCE
+        n_cands = len(candidate_actions)
+        names: list[str] = []
+        diffs: list[str] = []
+        act_embs: list[torch.Tensor] = []
+        l1_gates: list[dict[str, Any]] = []
+        for idx, cand in enumerate(candidate_actions):
+            names.append(str(cand.get("name") or f"action_{idx}"))
+            diff_txt = str(cand.get("diff") or "")
+            diffs.append(diff_txt)
+            ac = cand["act_code"].to(dev)
+            if ac.ndim == 1:
+                ac = ac.unsqueeze(0)
+            elif ac.ndim == 2 and ac.shape[1] == self.model.cfg.code_dim:
+                ac = ac.unsqueeze(0)
+            am = cand.get("act_hunk_mask")
+            if am is not None:
+                am = am.to(dev)
+                if am.ndim == 1:
+                    am = am.unsqueeze(0)
+            tp = cand["topo"].to(dev)
+            if tp.ndim == 1:
+                tp = tp.unsqueeze(0)
+            act_embs.append(self.model.encode_action(ac, tp, act_hunk_mask=am).squeeze(0))
+            l1_gates.append(evaluate_orthogonal_l1_contract_gate(diff_txt))
+        act_bank = torch.stack(act_embs, dim=0)  # (N, S)
+
+        # Beam entries hold latent state + cumulative telemetry
+        beams: list[dict[str, Any]] = [
+            {
+                "z": z0.squeeze(0),
+                "action_indices": [],
+                "step_risks": [],
+                "step_neural_risks": [],
+                "step_values": [],
+                "step_epis": [],
+                "l1_flags": [],
+                "any_hard_block": False,
+                "plan_score": 0.0,
+            }
+        ]
+
+        for step_idx in range(H):
+            pairs: list[tuple[int, int]] = []
+            for bi, beam in enumerate(beams):
+                for ci in range(n_cands):
+                    if (not allow_repeat) and (ci in beam["action_indices"]):
+                        continue
+                    pairs.append((bi, ci))
+            if not pairs:
+                break
+
+            z_batch = torch.stack([beams[bi]["z"] for bi, _ in pairs], dim=0)
+            a_batch = torch.stack([act_bank[ci] for _, ci in pairs], dim=0)
+            out = self.model.predict_from_latent(
+                z_batch,
+                a_batch,
+                step_idx=step_idx,
+                event_modality=event_modality,
+            )
+            z_next_all = out["z_hat_next"]
+            risks_all = out["event_risk"].detach().cpu().tolist()
+            vals_all = out["value_next"].detach().cpu().tolist()
+            epis_all = out["epi_std"].detach().cpu().tolist()
+
+            next_beams: list[dict[str, Any]] = []
+            for k, (bi, ci) in enumerate(pairs):
+                prev = beams[bi]
+                nr = float(risks_all[k])
+                l1_g = l1_gates[ci]
+                l1_pen = float(l1_g["l1_penalty"])
+                hard_blk = bool(l1_g["hard_block"])
+                comb = 1.0 if hard_blk else min(1.0, max(nr, 0.55 * nr + 0.45 * l1_pen))
+
+                s_risks = [*prev["step_risks"], comb]
+                s_nrisks = [*prev["step_neural_risks"], nr]
+                s_vals = [*prev["step_values"], float(vals_all[k])]
+                s_epis = [*prev["step_epis"], float(epis_all[k])]
+                flags = list(prev["l1_flags"])
+                for fl in l1_g["flags"]:
+                    if fl not in flags:
+                        flags.append(fl)
+                any_hb = bool(prev["any_hard_block"] or hard_blk)
+
+                max_r = max(s_risks)
+                mean_r = sum(s_risks) / len(s_risks)
+                mean_e = sum(s_epis) / len(s_epis)
+                val_end = s_vals[-1]
+                score = (
+                    val_end
+                    - 0.55 * max_r
+                    - 0.15 * mean_r
+                    - float(lambda_epi) * mean_e
+                    - (2.0 if any_hb else 0.0)
+                )
+                next_beams.append(
+                    {
+                        "z": z_next_all[k],
+                        "action_indices": [*prev["action_indices"], ci],
+                        "step_risks": s_risks,
+                        "step_neural_risks": s_nrisks,
+                        "step_values": s_vals,
+                        "step_epis": s_epis,
+                        "l1_flags": flags,
+                        "any_hard_block": any_hb,
+                        "plan_score": float(score),
+                    }
+                )
+
+            next_beams.sort(key=lambda item: item["plan_score"], reverse=True)
+            beams = next_beams[:B_w]
+
+        results: list[dict[str, Any]] = []
+        for beam in beams[:k_out]:
+            s_r = beam["step_risks"]
+            results.append(
+                {
+                    "actions": [names[i] for i in beam["action_indices"]],
+                    "action_indices": list(beam["action_indices"]),
+                    "plan_score": round(float(beam["plan_score"]), 4),
+                    "final_value": round(float(beam["step_values"][-1]), 4) if beam["step_values"] else 0.0,
+                    "max_risk": round(float(max(s_r)), 4) if s_r else 0.0,
+                    "mean_risk": round(float(sum(s_r) / len(s_r)), 4) if s_r else 0.0,
+                    "step_risks": [round(float(x), 4) for x in s_r],
+                    "step_neural_risks": [round(float(x), 4) for x in beam["step_neural_risks"]],
+                    "step_values": [round(float(x), 4) for x in beam["step_values"]],
+                    "step_epis": [round(float(x), 4) for x in beam["step_epis"]],
+                    "l1_flags": list(beam["l1_flags"]),
+                    "any_hard_block": bool(beam["any_hard_block"]),
+                }
+            )
+        return results

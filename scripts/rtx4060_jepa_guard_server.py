@@ -141,6 +141,7 @@ class RTX4060GuardBundle:
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
         self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
+        self._v30_ckpt = REPO_ROOT / "data" / "code_jepa_v30_omni.pt"
         self._spatial_model_version = "v1_global"
         self.visual_guard: Any = None
         self.true_visual_jepa: Any = None
@@ -149,6 +150,9 @@ class RTX4060GuardBundle:
         self.v28b_model: Any = None
         self.v29c_model: Any = None
         self._v29c_extra: dict[str, Any] = {}
+        self.v30_model: Any = None
+        self._v30_extra: dict[str, Any] = {}
+        self._fallback_term_encoder: FrozenCodeEncoder | None = None
         self._fallback_code_encoder: FrozenCodeEncoder | None = None
 
         print(f"[RTX4060-OmniGuard] Initializing on {self.device} ...", flush=True)
@@ -250,6 +254,310 @@ class RTX4060GuardBundle:
             self.v29c_model = m.to(self.device).eval()
             self._v29c_extra = dict(extra or {})
         return self.v29c_model, self._v29c_extra
+
+    def _ensure_v30(self) -> tuple[Any, dict[str, Any]]:
+        if self.v30_model is None:
+            from jepa_world_model.v30_omni_world_model import OmniWorldJEPAV3
+
+            if not self._v30_ckpt.exists():
+                raise FileNotFoundError(f"OmniWorldJEPAV3 checkpoint missing: {self._v30_ckpt}")
+            m, extra = OmniWorldJEPAV3.load_checkpoint(self._v30_ckpt, map_location=self.device)
+            self.v30_model = m.to(self.device).eval()
+            self._v30_extra = dict(extra or {})
+        return self.v30_model, self._v30_extra
+
+    def _ensure_term_encoder(self) -> FrozenCodeEncoder:
+        if self.p2_encoder is not None:
+            return self.p2_encoder
+        if self._fallback_term_encoder is None:
+            self._fallback_term_encoder = FrozenCodeEncoder("BAAI/bge-small-en-v1.5", device=self.device, max_length=256)
+        return self._fallback_term_encoder
+
+    def _encode_v30_hunks(
+        self,
+        code_enc: FrozenCodeEncoder,
+        diffs: list[str],
+        *,
+        max_hunks: int = 6,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        from jepa_world_model.spatial_true_jepa import split_diff_into_multi_hunks
+
+        flat_texts: list[str] = []
+        spans: list[tuple[int, int]] = []
+        for d in diffs:
+            hs = split_diff_into_multi_hunks(d, max_hunks=max_hunks)
+            if not hs:
+                hs = [(d or "empty")[:1200]]
+            s = len(flat_texts)
+            flat_texts.extend(hs[:max_hunks])
+            spans.append((s, len(flat_texts)))
+        flat_embs = code_enc.encode_texts(flat_texts, batch_size=min(32, max(1, len(flat_texts)))).astype(np.float32)
+        n = len(diffs)
+        out = np.zeros((n, max_hunks, 768), dtype=np.float32)
+        mask = np.zeros((n, max_hunks), dtype=bool)
+        for i, (s, e) in enumerate(spans):
+            k = min(max_hunks, e - s)
+            out[i, :k] = flat_embs[s : s + k]
+            mask[i, :k] = True
+        return torch.tensor(out, device=self.device), torch.tensor(mask, device=self.device)
+
+    def _encode_v30_context(
+        self,
+        *,
+        dom_0: list[float] | np.ndarray | None = None,
+        term_0: str = "",
+        current_image_path: str = "",
+        vis_global: list[float] | np.ndarray | None = None,
+    ) -> dict[str, Any]:
+        dom_t: torch.Tensor | None = None
+        if dom_0 is not None:
+            cand = np.asarray(dom_0, dtype=np.float32).reshape(-1)
+            if cand.size >= 1 and np.all(np.isfinite(cand)):
+                dom_t = torch.tensor(cand[None, :], device=self.device)
+
+        term_t: torch.Tensor | None = None
+        if term_0 and term_0.strip():
+            term_enc = self._ensure_term_encoder()
+            t_arr = term_enc.encode_texts([term_0.strip()], batch_size=1).astype(np.float32)
+            term_t = torch.tensor(t_arr, device=self.device)
+
+        vis_p: torch.Tensor | None = None
+        vis_g: torch.Tensor | None = None
+        if current_image_path and Path(current_image_path).exists():
+            from PIL import Image
+            from jepa_world_model.spatial_true_jepa import encode_clip_spatial_and_global
+
+            vg = self._ensure_visual_guard()
+            with Image.open(current_image_path) as im:
+                p0, _ = encode_clip_spatial_and_global(
+                    vg.clip, vg.processor, [im.convert("RGB")], device=self.device, batch_size=1
+                )
+            vis_p = torch.tensor(p0.astype(np.float32), device=self.device)
+        elif vis_global is not None:
+            vg_arr = np.asarray(vis_global, dtype=np.float32).reshape(-1)
+            if vg_arr.size == 512 and np.all(np.isfinite(vg_arr)):
+                vis_g = torch.tensor(vg_arr[None, :], device=self.device)
+
+        return {"dom_t": dom_t, "term_t": term_t, "vis_p": vis_p, "vis_g": vis_g}
+
+    @torch.no_grad()
+    def world_v3_predict(
+        self,
+        *,
+        diff_text: str,
+        name: str = "patch",
+        dom_0: list[float] | np.ndarray | None = None,
+        term_0: str = "",
+        current_image_path: str = "",
+        vis_global: list[float] | np.ndarray | None = None,
+        event_modality: str = "auto",
+    ) -> dict[str, Any] | None:
+        """Unified 4-modal prediction via `OmniWorldJEPAV3` + outer orthogonal L1 gate."""
+        from jepa_world_model.spatial_true_jepa import extract_zero_truncation_diff_topology
+        from jepa_world_model.v30_omni_world_model import score_with_orthogonal_l1
+
+        txt = (diff_text or "").strip()
+        if not txt and not (term_0 and term_0.strip()) and dom_0 is None and not current_image_path and vis_global is None:
+            return None
+
+        t0 = time.time()
+        with self._lock:
+            model, _ = self._ensure_v30()
+            code_enc = self._ensure_code_encoder()
+            ctx = self._encode_v30_context(
+                dom_0=dom_0,
+                term_0=term_0,
+                current_image_path=current_image_path,
+                vis_global=vis_global,
+            )
+            h_t, hm_t = self._encode_v30_hunks(code_enc, [txt or "empty"], max_hunks=6)
+            topo_t = torch.tensor(extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32), device=self.device)
+
+            modalities_present: list[str] = []
+            if txt:
+                modalities_present.append("code")
+            if ctx["dom_t"] is not None:
+                modalities_present.append("dom")
+            if ctx["vis_p"] is not None or ctx["vis_g"] is not None:
+                modalities_present.append("visual")
+            if ctx["term_t"] is not None:
+                modalities_present.append("terminal")
+
+            ev_mod = (event_modality or "auto").lower()
+            if ev_mod == "auto" or not ev_mod:
+                if ctx["dom_t"] is not None:
+                    ev_mod = "dom"
+                elif ctx["vis_p"] is not None or ctx["vis_g"] is not None:
+                    ev_mod = "visual"
+                elif ctx["term_t"] is not None and not txt:
+                    ev_mod = "terminal"
+                else:
+                    ev_mod = "code"
+
+            out = model.predict(
+                code=h_t if txt else None,
+                code_hunk_mask=hm_t if txt else None,
+                term=ctx["term_t"],
+                dom=ctx["dom_t"],
+                vis_patches=ctx["vis_p"],
+                vis_global=ctx["vis_g"],
+                act_code=h_t,
+                act_hunk_mask=hm_t,
+                topo=topo_t,
+                event_modality=ev_mod,
+            )
+            neural_risk = float(out["event_risk"].item())
+            value_cur = float(out["value_cur"].item())
+            value_next = float(out["value_next"].item())
+            epi_std = float(out["epi_std"].item())
+            pred_err = float(out["pred_err"].item())
+            event_temp = float(out["event_temp"].item())
+            self.patch_scores += 1
+
+        scored = score_with_orthogonal_l1(neural_risk, txt)
+        l1 = scored["l1_gate"]
+        combined_risk = float(scored["combined_risk"])
+        if l1["hard_block"] or combined_risk >= self.patch_block_threshold:
+            decision = "deny"
+        elif combined_risk >= self.patch_ask_threshold or bool(l1["flags"]):
+            decision = "ask"
+        else:
+            decision = "allow"
+        return {
+            "name": name,
+            "model_version": "v3.0_omni_world_model",
+            "event_modality": ev_mod,
+            "modalities_present": modalities_present,
+            "neural_risk": scored["neural_risk"],
+            "combined_risk": combined_risk,
+            "value_cur": round(value_cur, 4),
+            "value_next": round(value_next, 4),
+            "epi_std": round(epi_std, 4),
+            "pred_err": round(pred_err, 4),
+            "event_temp": round(event_temp, 4),
+            "l1_penalty": l1["l1_penalty"],
+            "l1_flags": l1["flags"],
+            "hard_block": l1["hard_block"],
+            "decision": decision,
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
+
+    @torch.no_grad()
+    def world_v3_plan(
+        self,
+        *,
+        candidate_diffs: list[dict[str, str]],
+        dom_0: list[float] | np.ndarray | None = None,
+        term_0: str = "",
+        current_image_path: str = "",
+        vis_global: list[float] | np.ndarray | None = None,
+        horizon: int = 2,
+        beam_width: int = 4,
+        allow_repeat: bool = False,
+        top_k: int = 5,
+        event_modality: str = "auto",
+    ) -> dict[str, Any]:
+        """Zero-browser multi-step Beam-Search MPC planning in `OmniWorldJEPAV3` latent space."""
+        from jepa_world_model.spatial_true_jepa import extract_zero_truncation_diff_topology
+        from jepa_world_model.v30_omni_world_model import OmniWorldV3BeamPlanner
+
+        valid_items = [
+            (str(item.get("name") or f"action_{i}"), str(item.get("diff") or "").strip())
+            for i, item in enumerate(candidate_diffs, 1)
+            if isinstance(item, dict) and str(item.get("diff") or "").strip()
+        ]
+        t0 = time.time()
+        if not valid_items:
+            return {
+                "mode": "zero_browser_omni_v3_beam_mpc",
+                "model_version": "v3.0_omni_world_model",
+                "event_modality": "shared",
+                "modalities_present": [],
+                "horizon": int(horizon),
+                "beam_width": int(beam_width),
+                "n_candidates": 0,
+                "best_plan": None,
+                "plans": [],
+                "latency_ms": round((time.time() - t0) * 1000.0, 2),
+            }
+
+        with self._lock:
+            model, _ = self._ensure_v30()
+            code_enc = self._ensure_code_encoder()
+            ctx = self._encode_v30_context(
+                dom_0=dom_0,
+                term_0=term_0,
+                current_image_path=current_image_path,
+                vis_global=vis_global,
+            )
+            names = [n for n, _ in valid_items]
+            diffs = [d for _, d in valid_items]
+            h_all, hm_all = self._encode_v30_hunks(code_enc, diffs, max_hunks=6)
+            topos = [
+                torch.tensor(extract_zero_truncation_diff_topology(d).astype(np.float32), device=self.device)
+                for d in diffs
+            ]
+            cand_actions = [
+                {
+                    "name": names[i],
+                    "diff": diffs[i],
+                    "act_code": h_all[i],
+                    "act_hunk_mask": hm_all[i],
+                    "topo": topos[i],
+                }
+                for i in range(len(valid_items))
+            ]
+
+            modalities_present: list[str] = ["code"]
+            if ctx["dom_t"] is not None:
+                modalities_present.append("dom")
+            if ctx["vis_p"] is not None or ctx["vis_g"] is not None:
+                modalities_present.append("visual")
+            if ctx["term_t"] is not None:
+                modalities_present.append("terminal")
+
+            ev_mod = (event_modality or "auto").lower()
+            if ev_mod == "auto" or not ev_mod:
+                if ctx["dom_t"] is not None:
+                    ev_mod = "dom"
+                elif ctx["vis_p"] is not None or ctx["vis_g"] is not None:
+                    ev_mod = "visual"
+                elif ctx["term_t"] is not None:
+                    ev_mod = "terminal"
+                else:
+                    ev_mod = "code"
+
+            code_0 = h_all.mean(dim=0, keepdim=True)
+            code_hm_0 = torch.ones((1, h_all.shape[1]), dtype=torch.bool, device=self.device)
+            planner = OmniWorldV3BeamPlanner(model, device=self.device)
+            plans = planner.plan_beam(
+                candidate_actions=cand_actions,
+                code_0=code_0,
+                code_hunk_mask_0=code_hm_0,
+                term_0=ctx["term_t"],
+                dom_0=ctx["dom_t"],
+                vis_patches_0=ctx["vis_p"],
+                vis_global_0=ctx["vis_g"],
+                horizon=max(1, min(4, int(horizon))),
+                beam_width=max(1, min(16, int(beam_width))),
+                allow_repeat=bool(allow_repeat),
+                top_k=max(1, int(top_k)),
+                event_modality=ev_mod,
+            )
+            self.imaginations += len(plans)
+
+        return {
+            "mode": "zero_browser_omni_v3_beam_mpc",
+            "model_version": "v3.0_omni_world_model",
+            "event_modality": ev_mod,
+            "modalities_present": modalities_present,
+            "horizon": int(horizon),
+            "beam_width": int(beam_width),
+            "n_candidates": len(cand_actions),
+            "best_plan": plans[0] if plans else None,
+            "plans": plans,
+            "latency_ms": round((time.time() - t0) * 1000.0, 2),
+        }
 
     @torch.no_grad()
     def score_patch_v29_tri_routed(
@@ -848,6 +1156,9 @@ def create_rtx4060_server(
                             "v29c_available": guard._v29c_ckpt.exists(),
                             "v29c_loaded": guard.v29c_model is not None,
                             "tri_expert_route": "has_dom_0->v29c_temp | short_single->v27c | multi_or_long->v28b_mh6",
+                            "v30_available": guard._v30_ckpt.exists(),
+                            "v30_loaded": guard.v30_model is not None,
+                            "v30_endpoints": ["/world-v3/predict", "/world-v3/plan"],
                             "terminal_guard_ready": guard.p2_model is not None,
                             "patch_scores": guard.patch_scores,
                             "visual_scores": guard.visual_scores,
@@ -986,6 +1297,64 @@ def create_rtx4060_server(
                         self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_diff"})
                         return
                     self._send_json(200, {"ok": True, **res_29})
+                    return
+
+                if parsed.path == "/world-v3/predict":
+                    default_dom = body.get("dom_0") if isinstance(body.get("dom_0"), list) else None
+                    default_term = str(body.get("term_0") or "")
+                    default_img = str(body.get("current_image_path") or "")
+                    default_vg = body.get("vis_global") if isinstance(body.get("vis_global"), list) else None
+                    default_mod = str(body.get("event_modality") or "auto")
+                    if "patches" in body and isinstance(body["patches"], list):
+                        ranked_v30 = []
+                        for i, item in enumerate(body["patches"], 1):
+                            if not isinstance(item, dict):
+                                continue
+                            sc = guard.world_v3_predict(
+                                diff_text=str(item.get("diff") or ""),
+                                name=str(item.get("name") or f"patch_{i}"),
+                                dom_0=item.get("dom_0") if isinstance(item.get("dom_0"), list) else default_dom,
+                                term_0=str(item.get("term_0") or default_term),
+                                current_image_path=str(item.get("current_image_path") or default_img),
+                                vis_global=item.get("vis_global") if isinstance(item.get("vis_global"), list) else default_vg,
+                                event_modality=str(item.get("event_modality") or default_mod),
+                            )
+                            if sc is not None:
+                                ranked_v30.append(sc)
+                        ranked_v30.sort(key=lambda x: float(x["combined_risk"]))
+                        for idx, item in enumerate(ranked_v30, 1):
+                            item["rank"] = idx
+                        self._send_json(200, {"ok": True, "ranked": ranked_v30})
+                        return
+                    res_v30 = guard.world_v3_predict(
+                        diff_text=str(body.get("diff") or ""),
+                        name=str(body.get("name") or "staged_diff"),
+                        dom_0=default_dom,
+                        term_0=default_term,
+                        current_image_path=default_img,
+                        vis_global=default_vg,
+                        event_modality=default_mod,
+                    )
+                    if res_v30 is None:
+                        self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_inputs"})
+                        return
+                    self._send_json(200, {"ok": True, **res_v30})
+                    return
+
+                if parsed.path == "/world-v3/plan":
+                    res_v30p = guard.world_v3_plan(
+                        candidate_diffs=list(body.get("candidate_diffs") or []),
+                        dom_0=body.get("dom_0") if isinstance(body.get("dom_0"), list) else None,
+                        term_0=str(body.get("term_0") or ""),
+                        current_image_path=str(body.get("current_image_path") or ""),
+                        vis_global=body.get("vis_global") if isinstance(body.get("vis_global"), list) else None,
+                        horizon=int(body.get("horizon") or 2),
+                        beam_width=int(body.get("beam_width") or 4),
+                        allow_repeat=bool(body.get("allow_repeat") or False),
+                        top_k=int(body.get("top_k") or 5),
+                        event_modality=str(body.get("event_modality") or "auto"),
+                    )
+                    self._send_json(200, {"ok": True, **res_v30p})
                     return
 
                 if parsed.path == "/imagine-visual":
