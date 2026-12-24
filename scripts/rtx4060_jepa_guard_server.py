@@ -284,28 +284,44 @@ class RTX4060GuardBundle:
             self._v29c_extra = dict(extra or {})
         return self.v29c_model, self._v29c_extra
 
-    def _select_v30_ckpt(self) -> tuple[Path | None, str]:
+    def _candidate_v30_ckpts(self) -> list[tuple[Path, str]]:
         if self._v30_ckpt_explicit:
-            return (self._v30_ckpt, self._v30_ckpt.stem) if self._v30_ckpt.exists() else (None, "unavailable")
-        if self._v30c_ckpt.exists():
-            return self._v30c_ckpt, "v3.0c_dom_adapter"
-        if self._v30_ckpt.exists():
-            return self._v30_ckpt, "v3.0_omni_base"
-        return None, "unavailable"
+            return [(self._v30_ckpt, self._v30_ckpt.stem)] if self._v30_ckpt.exists() else []
+        return [
+            (p, tag)
+            for p, tag in ((self._v30c_ckpt, "v3.0c_dom_adapter"), (self._v30_ckpt, "v3.0_omni_base"))
+            if p.exists()
+        ]
+
+    def _active_v30_checkpoint_version(self) -> str:
+        if self.v30_model is not None:
+            return self._v30_checkpoint_version
+        cands = self._candidate_v30_ckpts()
+        return cands[0][1] if cands else "unavailable"
 
     def _ensure_v30(self) -> tuple[Any, dict[str, Any]]:
         if self.v30_model is None:
             from jepa_world_model.v30_omni_world_model import OmniWorldJEPAV3
 
-            ckpt, ver = self._select_v30_ckpt()
-            if ckpt is None:
+            cands = self._candidate_v30_ckpts()
+            if not cands:
                 raise FileNotFoundError(
                     f"OmniWorldJEPAV3 checkpoint missing (checked {self._v30c_ckpt}, {self._v30_ckpt})"
                 )
-            m, extra = OmniWorldJEPAV3.load_checkpoint(ckpt, map_location=self.device)
-            self.v30_model = m.to(self.device).eval()
-            self._v30_extra = dict(extra or {})
-            self._v30_checkpoint_version = ver
+            last_err: Exception | None = None
+            for ckpt, ver in cands:
+                try:
+                    m, extra = OmniWorldJEPAV3.load_checkpoint(ckpt, map_location=self.device)
+                    self.v30_model = m.to(self.device).eval()
+                    self._v30_extra = dict(extra or {})
+                    self._v30_checkpoint_version = ver
+                    last_err = None
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    print(f"[RTX4060-OmniGuard] Warning: failed to load V3.0 checkpoint {ckpt} ({ver}): {exc}", flush=True)
+            if self.v30_model is None and last_err is not None:
+                raise last_err
         return self.v30_model, self._v30_extra
 
     def _ensure_term_encoder(self) -> FrozenCodeEncoder:
@@ -589,10 +605,17 @@ class RTX4060GuardBundle:
 
         t0 = time.time()
         if not valid_items:
+            with self._lock:
+                if self.v30_model is None and self._candidate_v30_ckpts():
+                    try:
+                        self._ensure_v30()
+                    except Exception:
+                        pass
+                ckpt_ver = self._active_v30_checkpoint_version()
             return {
                 "mode": "zero_browser_omni_v3_beam_mpc",
                 "model_version": "v3.0_omni_world_model",
-                "checkpoint_version": self._v30_checkpoint_version,
+                "checkpoint_version": ckpt_ver,
                 "event_modality": "shared",
                 "modalities_present": [],
                 "horizon": 0,
@@ -1300,9 +1323,9 @@ def create_rtx4060_server(
                             "v29c_available": guard._v29c_ckpt.exists(),
                             "v29c_loaded": guard.v29c_model is not None,
                             "tri_expert_route": "has_dom_0->v29c_temp | short_single->v27c | multi_or_long->v28b_mh6",
-                            "v30_available": guard._select_v30_ckpt()[0] is not None,
+                            "v30_available": (guard.v30_model is not None) or bool(guard._candidate_v30_ckpts()),
                             "v30_loaded": guard.v30_model is not None,
-                            "v30_checkpoint": guard._select_v30_ckpt()[1],
+                            "v30_checkpoint": guard._active_v30_checkpoint_version(),
                             "v30_endpoints": ["/world-v3/predict", "/world-v3/plan"],
                             "terminal_guard_ready": guard.p2_model is not None,
                             "patch_scores": guard.patch_scores,

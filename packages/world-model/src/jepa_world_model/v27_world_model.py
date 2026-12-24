@@ -540,10 +540,13 @@ class CodeJEPAV27(nn.Module):
 
     @classmethod
     def load_checkpoint(cls, path: Path, map_location: str | torch.device = "cpu") -> tuple["CodeJEPAV27", dict[str, Any]]:
-        ckpt = torch.load(path, map_location=map_location, weights_only=False)
+        ckpt = torch.load(Path(path), map_location=map_location, weights_only=True)
+        if not isinstance(ckpt, dict) or not isinstance(ckpt.get("config"), dict) or not isinstance(ckpt.get("state_dict"), dict):
+            raise ValueError("Invalid CodeJEPAV27 checkpoint schema")
         model = cls(CodeJEPAV27Config(**ckpt["config"]))
         model.load_state_dict(ckpt["state_dict"], strict=True)
-        return model, ckpt.get("extra", {})
+        extra = ckpt.get("extra", {})
+        return model, extra if isinstance(extra, dict) else {}
 
 
 class LatentKNNOODDetector:

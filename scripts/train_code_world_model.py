@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import sys
 import time
 from collections import defaultdict
@@ -60,24 +61,34 @@ def _clean_pure_diff(raw_act: str) -> str:
 
 
 class FrozenCodeEncoder:
-    def __init__(self, model_name: str, device: torch.device, max_length: int = 320) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        device: torch.device,
+        max_length: int = 320,
+        *,
+        local_files_only: bool = False,
+    ) -> None:
         self.model_name = model_name
         self.device = device
         self.max_length = max_length
+        offline_forced = bool(
+            local_files_only
+            or os.environ.get("HF_HUB_OFFLINE") == "1"
+            or os.environ.get("TRANSFORMERS_OFFLINE") == "1"
+        )
         print(f"[Encoder] Loading frozen {model_name} on {device} (FP16) ...", flush=True)
-        try:
+        dtype = torch.float16 if device.type == "cuda" else torch.float32
+        if offline_forced:
             self.tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
-            self.model = AutoModel.from_pretrained(
-                model_name,
-                dtype=torch.float16 if device.type == "cuda" else torch.float32,
-                local_files_only=True,
-            ).to(device)
-        except Exception:
-            self.tokenizer = AutoTokenizer.from_pretrained(model_name)
-            self.model = AutoModel.from_pretrained(
-                model_name,
-                dtype=torch.float16 if device.type == "cuda" else torch.float32,
-            ).to(device)
+            self.model = AutoModel.from_pretrained(model_name, dtype=dtype, local_files_only=True).to(device)
+        else:
+            try:
+                self.tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+                self.model = AutoModel.from_pretrained(model_name, dtype=dtype, local_files_only=True).to(device)
+            except Exception:
+                self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+                self.model = AutoModel.from_pretrained(model_name, dtype=dtype).to(device)
         self.model.eval()
         for p in self.model.parameters():
             p.requires_grad_(False)

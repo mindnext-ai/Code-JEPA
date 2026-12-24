@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -32,8 +34,8 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import roc_auc_score
 
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"):
@@ -90,6 +92,66 @@ CAND_MUTS = (
 )
 CLEAN_MUTS = {"clean_ui_border", "clean_add_badge"}
 MAX_HUNKS = 6
+
+
+def _count_diff_files(diff_text: str) -> int:
+    txt = diff_text or ""
+    git_hdrs = len(re.findall(r"^diff --git ", txt, flags=re.MULTILINE))
+    if git_hdrs > 0:
+        return git_hdrs
+    minus_hdrs = len(re.findall(r"^--- (?:a/|/dev/null)", txt, flags=re.MULTILINE))
+    return minus_hdrs
+
+
+def _validate_quad_cache(quad: dict[str, Any], h1_rows: list[dict[str, Any]]) -> None:
+    n = len(h1_rows)
+    if len(quad["h1_ood"]) != n or len(quad["h1_y"]) != n or len(quad["h1_dom0"]) != n or len(quad["h1_topo"]) != n:
+        raise ValueError(f"v30_quad_modal_cache.npz row count mismatch vs corpus ({len(quad['h1_y'])} != {n})")
+    exp_ood = np.asarray([r["split"] == "ood" for r in h1_rows], dtype=bool)
+    exp_y = np.asarray([float(r["exec_fail"]) for r in h1_rows], dtype=np.float32)
+    exp_dom0 = np.asarray([r["dom_0"] for r in h1_rows], dtype=np.float32)
+    exp_topo = np.asarray([r["topo_24"] for r in h1_rows], dtype=np.float32)
+    if not np.array_equal(quad["h1_ood"].astype(bool), exp_ood):
+        raise ValueError("v30_quad_modal_cache.npz h1_ood split mismatch vs corpus")
+    if not np.allclose(quad["h1_y"].astype(np.float32), exp_y, atol=1e-6):
+        raise ValueError("v30_quad_modal_cache.npz h1_y mismatch vs corpus")
+    if not np.allclose(quad["h1_dom0"].astype(np.float32), exp_dom0, atol=1e-5):
+        raise ValueError("v30_quad_modal_cache.npz h1_dom0 mismatch vs corpus")
+    if not np.allclose(quad["h1_topo"].astype(np.float32), exp_topo, atol=1e-5):
+        raise ValueError("v30_quad_modal_cache.npz h1_topo mismatch vs corpus")
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to write report through symlink: {path}")
+    resolved_parent = path.parent.resolve()
+    if not resolved_parent.is_relative_to(REPO_ROOT.resolve()):
+        raise ValueError(f"Refusing to write report outside repository: {path}")
+    resolved_parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(payload, indent=2, ensure_ascii=False)
+    fd, tmp_name = tempfile.mkstemp(dir=str(resolved_parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, str(path))
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _is_valid_h2_clean_plan(plans: list[dict[str, Any]]) -> bool:
+    if not plans:
+        return False
+    top = plans[0]
+    actions = top.get("actions") or []
+    return bool(
+        top.get("steps_planned") == 2
+        and not top.get("incomplete", False)
+        and len(actions) == 2
+        and all(a in CLEAN_MUTS for a in actions)
+    )
 
 
 def _compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> float:
@@ -221,7 +283,8 @@ def _evaluate_model(
     b_topo_pad: torch.Tensor,
     b_ood: np.ndarray,
     b_y_np: np.ndarray,
-) -> dict[str, Any]:
+    return_raw_non_dom: bool = False,
+) -> dict[str, Any] | tuple[dict[str, Any], dict[str, np.ndarray]]:
     model.eval()
     s1 = eval_data["s1"]
     s2 = eval_data["s2"]
@@ -321,8 +384,8 @@ def _evaluate_model(
                 code_0=None, dom_0=app_bundle["dom0"], term_0=app_bundle["t0"], vis_patches_0=app_bundle["v0"],
                 horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom",
             )
-            s6_dom_wins += int(all(a in CLEAN_MUTS for a in p_dom[0]["actions"]))
-            s6_q4_wins += int(all(a in CLEAN_MUTS for a in p_q4[0]["actions"]))
+            s6_dom_wins += int(_is_valid_h2_clean_plan(p_dom))
+            s6_q4_wins += int(_is_valid_h2_clean_plan(p_q4))
 
         # Retention: Visual V2.6b (363)
         vo_risks: list[np.ndarray] = []
@@ -336,7 +399,8 @@ def _evaluate_model(
                 event_modality="visual",
             )
             vo_risks.append(vo["event_risk"].cpu().numpy())
-        vis_ood_auc = round(float(roc_auc_score(v_y_np[v_ood], np.concatenate(vo_risks))), 4)
+        vis_ood_raw = np.concatenate(vo_risks).astype(np.float32)
+        vis_ood_auc = round(float(roc_auc_score(v_y_np[v_ood], vis_ood_raw)), 4)
 
         # Retention: 4-Repo Code OOD (7,761)
         co_risks = np.zeros(len(c_emb), dtype=np.float32)
@@ -345,7 +409,8 @@ def _evaluate_model(
             ce_b = c_emb[idx].to(device)
             co = model.predict(code=ce_b, act_code=ce_b, topo=c_topo[idx].to(device), event_modality="code")
             co_risks[idx] = co["event_risk"].cpu().numpy()
-        code_ood_auc = round(float(roc_auc_score(omni_st["y_logic"][c_ood], co_risks[c_ood])), 4)
+        code_ood_raw = co_risks[c_ood].astype(np.float32)
+        code_ood_auc = round(float(roc_auc_score(omni_st["y_logic"][c_ood], code_ood_raw)), 4)
         code_ood_pair_acc = _eval_code_pair_acc(co_risks, c_ood_mask, omni_st["pair_ids"], omni_st["directions"])
 
         # Retention: Terminal BGE (5,479)
@@ -359,7 +424,8 @@ def _evaluate_model(
                 event_modality="terminal",
             )
             bo_risks.append(bo["event_risk"].cpu().numpy())
-        term_ood_auc = round(float(roc_auc_score(b_y_np[b_ood], np.concatenate(bo_risks))), 4)
+        term_ood_raw = np.concatenate(bo_risks).astype(np.float32)
+        term_ood_auc = round(float(roc_auc_score(b_y_np[b_ood], term_ood_raw)), 4)
 
         # Representation health: effective rank + kNN OOD
         _, sig_stats = hybrid_sigreg_loss_torch(qo_out["z_shared"], centered_weight=model.cfg.centered_sigreg_weight)
@@ -397,7 +463,7 @@ def _evaluate_model(
     macro6 = round((s1_acc + s2_acc + s3_acc + s4_auc + s5_q4_auc + s6_q4_rate) / 6.0, 4)
     macro6_l1 = round((s1_l1_acc + s2_l1_acc + s3_l1_acc + s4_l1_auc + s5_q4_l1_auc + s6_q4_rate) / 6.0, 4)
 
-    return {
+    metrics = {
         "s1_sealed_11": {
             "acc": s1_acc,
             "auc": _pair_auc(s1_f, s1_r),
@@ -457,6 +523,22 @@ def _evaluate_model(
         "macro_6_neural": macro6,
         "macro_6_plus_l1": macro6_l1,
     }
+    if return_raw_non_dom:
+        raw_non_dom = {
+            "s1_f": s1_f,
+            "s1_r": s1_r,
+            "s1_fp": s1_fp,
+            "s1_rp": s1_rp,
+            "s2_g": s2_g,
+            "s2_b": s2_b,
+            "s3_a": s3_a,
+            "s3_b": s3_b,
+            "vis_ood": vis_ood_raw,
+            "code_ood": code_ood_raw,
+            "term_ood": term_ood_raw,
+        }
+        return metrics, raw_non_dom
+    return metrics
 
 
 def main() -> None:
@@ -515,7 +597,7 @@ def main() -> None:
     s1_rt = np.stack([extract_zero_truncation_diff_topology(d) for d in s1_r]).astype(np.float32)
     s1_fl1 = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in s1_f], dtype=np.float32)
     s1_rl1 = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in s1_r], dtype=np.float32)
-    s1_multi = [i for i, p in enumerate(sealed) if p["forward"].count("diff --git ") > 1 or p["forward"].count("--- ") > 1]
+    s1_multi = [i for i, p in enumerate(sealed) if _count_diff_files(p["forward"]) > 1]
     s1_long = [i for i, p in enumerate(sealed) if len(p["forward"]) > 1600]
 
     # S2: M4-C2 Subtle 24 pairs
@@ -948,7 +1030,7 @@ def main() -> None:
     }
 
     model.save_checkpoint(OUT_CKPT, extra={"report": report, "parent": "code_jepa_v30_omni.pt"})
-    OUT_JSON.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    _atomic_write_json(OUT_JSON, report)
     print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
 
 

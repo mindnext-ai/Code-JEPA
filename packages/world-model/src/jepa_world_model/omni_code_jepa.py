@@ -223,8 +223,11 @@ class OmniCodeJEPAV4(nn.Module):
 
     @classmethod
     def load_checkpoint(cls, path: Path, map_location: str | torch.device = "cpu") -> tuple["OmniCodeJEPAV4", dict[str, Any]]:
-        ckpt = torch.load(path, map_location=map_location, weights_only=False)
+        ckpt = torch.load(Path(path), map_location=map_location, weights_only=True)
+        if not isinstance(ckpt, dict) or not isinstance(ckpt.get("config"), dict) or not isinstance(ckpt.get("state_dict"), dict):
+            raise ValueError("Invalid OmniCodeJEPAV4 checkpoint schema")
         cfg = OmniCodeJEPAConfig(**ckpt["config"])
         model = cls(cfg)
         model.load_state_dict(ckpt["state_dict"])
-        return model, dict(ckpt.get("meta") or {})
+        meta = ckpt.get("meta") or {}
+        return model, dict(meta) if isinstance(meta, dict) else {}

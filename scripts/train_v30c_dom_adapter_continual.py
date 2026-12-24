@@ -29,8 +29,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"):
@@ -57,10 +57,13 @@ from train_v30b_oss_dom_continual import (  # noqa: E402
     QUAD_JSONL,
     QUAD_NPZ,
     V26_NPZ,
+    _atomic_write_json,
     _calibrate_temperatures_on_train,
+    _count_diff_files,
     _encode_hunks,
     _evaluate_model,
     _pad_dom_to_20,
+    _validate_quad_cache,
 )
 
 OUT_CKPT = REPO_ROOT / "data" / "code_jepa_v30c_omni.pt"
@@ -113,7 +116,7 @@ def main() -> None:
     s1_rt = np.stack([extract_zero_truncation_diff_topology(d) for d in s1_r]).astype(np.float32)
     s1_fl1 = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in s1_f], dtype=np.float32)
     s1_rl1 = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in s1_r], dtype=np.float32)
-    s1_multi = [i for i, p in enumerate(sealed) if p["forward"].count("diff --git ") > 1 or p["forward"].count("--- ") > 1]
+    s1_multi = [i for i, p in enumerate(sealed) if _count_diff_files(p["forward"]) > 1]
     s1_long = [i for i, p in enumerate(sealed) if len(p["forward"]) > 1600]
 
     s2_g = [_canonicalize_diff(compute_unified_diff(p["base"], p["good"], "f.py" if p["kind"] == "py" else "index.html")) for p in SUBTLE_PAIRS]
@@ -154,6 +157,7 @@ def main() -> None:
 
     q_rows = [json.loads(ln) for ln in QUAD_JSONL.read_text(encoding="utf-8").splitlines() if ln.strip()]
     h1_rows = [r for r in q_rows if r["horizon"] == 1]
+    _validate_quad_cache(quad, h1_rows)
     h1_ood_rows = [h1_rows[i] for i in h1_ood]
     h1_idx_map = {(r["app"], r["mutation"]): i for i, r in enumerate(h1_rows)}
     ood_apps_q = sorted({r["app"] for r in h1_ood_rows})
@@ -234,8 +238,16 @@ def main() -> None:
         c_emb=c_emb, c_topo=c_topo, c_tr=c_tr, c_ood=c_ood, c_ood_mask=c_ood_mask, omni_st=omni_st,
         b_s0=b_s0, b_a_pad=b_a_pad, b_topo_pad=b_topo_pad, b_ood=b_ood, b_y_np=b_y_np,
     )
+    # Snapshot original non-DOM target weights for bit-exact preservation check
+    orig_tgt_non_dom: dict[str, torch.Tensor] = {}
+    for name, param in model.target_enc.named_parameters():
+        if not name.startswith(("dom_branch.", "to_shared.dom.")):
+            orig_tgt_non_dom[f"target_enc.{name}"] = param.detach().cpu().clone()
+    for name, param in model.target_value_head.named_parameters():
+        orig_tgt_non_dom[f"target_value_head.{name}"] = param.detach().cpu().clone()
+
     print("[V3.0c] Evaluating baseline V3.0 ...", flush=True)
-    v30_before = _evaluate_model(model, **eval_kwargs)
+    v30_before, raw_before = _evaluate_model(model, return_raw_non_dom=True, **eval_kwargs)
 
     # 5. Freeze EVERYTHING except DOM-specific submodules (event_log_temps["dom"] calibrated post-hoc!)
     total_params = sum(p.numel() for p in model.parameters())
@@ -368,7 +380,7 @@ def main() -> None:
             ep_l["quad"].append(float(st_q["loss"].item()))
             ep_l["h2"].append(float(loss_h2.item()))
 
-        tau = model.update_ema(0.5 + 0.5 * (ep + 1) / epochs)
+        tau = model.update_ema(0.5 + 0.5 * (ep + 1) / epochs, dom_only=True)
         if (ep + 1) in (1, 4, 8, 12, epochs):
             print(
                 f"  ep {ep+1:02d}/{epochs} | oss={np.mean(ep_l['oss']):.3f} quad={np.mean(ep_l['quad']):.3f} "
@@ -411,22 +423,28 @@ def main() -> None:
         for k in ("dom", "visual", "code", "terminal")
     }
 
-    # 8. Post-training audit & bit-exact zero-forgetting verification
+    # 8. Post-training audit & bit-exact unrounded zero-forgetting verification
     print("[V3.0c] Evaluating V3.0c after DOM-adapter continual training ...", flush=True)
-    v30c_after = _evaluate_model(model, **eval_kwargs)
+    v30c_after, raw_after = _evaluate_model(model, return_raw_non_dom=True, **eval_kwargs)
     peak_vram_mib = round(torch.cuda.max_memory_allocated() / 1048576.0, 1) if device.type == "cuda" else 0.0
 
-    def _eq(a: float, b: float) -> bool:
-        return abs(float(a) - float(b)) <= 1e-6
-
-    zero_forget = (
-        _eq(v30c_after["s1_sealed_11"]["acc"], v30_before["s1_sealed_11"]["acc"])
-        and _eq(v30c_after["s1_sealed_11"]["auc"], v30_before["s1_sealed_11"]["auc"])
-        and _eq(v30c_after["s2_m4c2_24"]["acc"], v30_before["s2_m4c2_24"]["acc"])
-        and _eq(v30c_after["s3_m1_cf120"]["plus_l1_acc"], v30_before["s3_m1_cf120"]["plus_l1_acc"])
-        and _eq(v30c_after["retention"]["visual_v26b_363_auc"], v30_before["retention"]["visual_v26b_363_auc"])
-        and _eq(v30c_after["retention"]["terminal_bge_5479_auc"], v30_before["retention"]["terminal_bge_5479_auc"])
+    max_abs_non_dom_pred_drift = max(
+        float(np.max(np.abs(raw_after[k] - raw_before[k]))) for k in raw_before
     )
+    target_non_dom_preserved = True
+    for name, param in model.target_enc.named_parameters():
+        key = f"target_enc.{name}"
+        if key in orig_tgt_non_dom and not torch.equal(param.detach().cpu(), orig_tgt_non_dom[key]):
+            target_non_dom_preserved = False
+            break
+    if target_non_dom_preserved:
+        for name, param in model.target_value_head.named_parameters():
+            key = f"target_value_head.{name}"
+            if key in orig_tgt_non_dom and not torch.equal(param.detach().cpu(), orig_tgt_non_dom[key]):
+                target_non_dom_preserved = False
+                break
+
+    zero_forget = bool(max_abs_non_dom_pred_drift <= 1e-6 and target_non_dom_preserved)
 
     gates = {
         "gate_s4_oss_dom": bool(v30c_after["s4_oss_dom_13"]["roc_auc"] >= 0.93),
@@ -472,10 +490,16 @@ def main() -> None:
         "tri_expert_l1_reference": {"macro_4_plus_l1": 0.8662, "macro_6_plus_l1": 0.9009, "s4_oss_dom_auc": 0.9686},
         "gates": gates,
         "gates_passed": f"{sum(gates.values())}/{len(gates)}",
+        "max_abs_non_dom_pred_drift": max_abs_non_dom_pred_drift,
+        "target_non_dom_preserved": target_non_dom_preserved,
     }
 
-    model.save_checkpoint(OUT_CKPT, extra={"report": report, "parent": "code_jepa_v30_omni.pt"})
-    OUT_JSON.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    all_passed = all(gates.values())
+    save_target = OUT_CKPT if all_passed else (REPO_ROOT / "data" / "code_jepa_v30c_failed_candidate.pt")
+    report["promoted"] = bool(all_passed)
+    report["saved_checkpoint"] = str(save_target.relative_to(REPO_ROOT))
+    model.save_checkpoint(save_target, extra={"report": report, "parent": "code_jepa_v30_omni.pt"})
+    _atomic_write_json(OUT_JSON, report)
     print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
 
 

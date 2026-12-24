@@ -407,8 +407,11 @@ class TerminalProjectStateJEPA(nn.Module):
 
     @classmethod
     def load_checkpoint(cls, path: str | Path, map_location: str | torch.device = "cpu") -> tuple[TerminalProjectStateJEPA, dict[str, Any]]:
-        ckpt = torch.load(Path(path), map_location=map_location, weights_only=False)
+        ckpt = torch.load(Path(path), map_location=map_location, weights_only=True)
+        if not isinstance(ckpt, dict) or not isinstance(ckpt.get("config"), dict) or not isinstance(ckpt.get("state_dict"), dict):
+            raise ValueError("Invalid TerminalProjectStateJEPA checkpoint schema")
         cfg = TerminalJEPAConfig(**ckpt["config"])
         model = cls(cfg)
         model.load_state_dict(ckpt["state_dict"])
-        return model, dict(ckpt.get("extra_meta") or {})
+        extra = ckpt.get("extra_meta") or {}
+        return model, dict(extra) if isinstance(extra, dict) else {}

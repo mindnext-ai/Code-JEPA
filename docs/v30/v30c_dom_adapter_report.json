@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 95.4,
+  "elapsed_sec": 83.2,
   "device": "cuda",
   "seed": 42,
   "peak_vram_mib": 622.2,
@@ -21,12 +21,12 @@
     "app_overlap": 0
   },
   "calibrated_temperatures": {
-    "dom": 0.441,
+    "dom": 0.4356,
     "visual": 0.9988,
     "code": 0.9932,
     "terminal": 0.8794
   },
-  "dom_temp_fitted": 0.441,
+  "dom_temp_fitted": 0.4356,
   "v30_before": {
     "s1_sealed_11": {
       "acc": 0.908,
@@ -112,18 +112,18 @@
     "s4_oss_dom_13": {
       "roc_auc": 0.9518,
       "acc_at_0_5": 0.9135,
-      "ece": 0.0828,
-      "plus_l1_roc_auc": 0.9545
+      "ece": 0.0836,
+      "plus_l1_roc_auc": 0.9541
     },
     "s5_quad_h1": {
       "dom_only_auc": 0.9879,
       "quad_all4_auc": 0.9879,
       "plus_l1_quad_all4_auc": 0.9879,
-      "ece_calibrated": 0.0186,
-      "cos_z_shared": 0.828,
-      "cos_z_dom": 0.9853,
-      "cos_z_vis": 0.9945,
-      "cos_z_term": 0.9956
+      "ece_calibrated": 0.0183,
+      "cos_z_shared": 0.7988,
+      "cos_z_dom": 0.9854,
+      "cos_z_vis": 0.9964,
+      "cos_z_term": 0.9968
     },
     "s6_forward_h2": {
       "dom_safe_h2": "6/6",
@@ -138,14 +138,14 @@
       "code_4repo_7761_auc": 0.8254,
       "code_4repo_7761_pair_acc": 0.8215,
       "terminal_bge_5479_auc": 0.6288,
-      "r_eff_raw": 14.13,
-      "r_eff_centered": 14.13,
+      "r_eff_raw": 14.21,
+      "r_eff_centered": 14.21,
       "knn_ood_auroc": 0.8627
     },
     "macro_4_neural": 0.7837,
-    "macro_4_plus_l1": 0.8564,
+    "macro_4_plus_l1": 0.8563,
     "macro_6_neural": 0.8538,
-    "macro_6_plus_l1": 0.9023
+    "macro_6_plus_l1": 0.9022
   },
   "tri_expert_l1_reference": {
     "macro_4_plus_l1": 0.8662,
@@ -163,5 +163,9 @@
     "gate_macro6_improved": true,
     "gate_beats_tri_expert_macro6": true
   },
-  "gates_passed": "9/9"
+  "gates_passed": "9/9",
+  "max_abs_non_dom_pred_drift": 1.862645149230957e-09,
+  "target_non_dom_preserved": true,
+  "promoted": true,
+  "saved_checkpoint": "data\\code_jepa_v30c_omni.pt"
 }

@@ -1,6 +1,6 @@
 """Unified Multi-Version Benchmark Matrix across the Code-JEPA / Omni-JEPA Lineage.
 
-Evaluates 10 model arms strictly offline (RTX 4060, 0 browser renders, 0 paid APIs,
+Evaluates 12 model arms strictly offline (RTX 4060, 0 browser renders, 0 paid APIs,
 0% train/test overlap, canonicalized diff headers) across 6 locally cached OOD suites:
   1. Suite 1 (`sealed_11_repos`): 250 real commit pairs across 11 sealed external repos
   2. Suite 2 (`m4c2_subtle_24`): 24 subtle single-file regression pairs (`SUBTLE_PAIRS`)
@@ -12,14 +12,16 @@ Evaluates 10 model arms strictly offline (RTX 4060, 0 browser renders, 0 paid AP
 Also embeds the verified 43-pair pure-stdlib Python executable OSS benchmark summary from
 `docs/v30/multifile_exec_4repo_benchmark.json` as a reference Suite 7.
 
-Saves raw JSON to `docs/v30/multiversion_unified_matrix.json`.
+Saves raw JSON atomically to `docs/v30/multiversion_unified_matrix.json`.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -28,8 +30,8 @@ import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
 
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"):
@@ -82,6 +84,7 @@ V27D_CKPT = REPO_ROOT / "data" / "code_jepa_v27d_e2e_short.pt"
 V28B_CKPT = REPO_ROOT / "data" / "code_jepa_v28b.pt"
 V29C_CKPT = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
 V30_CKPT = REPO_ROOT / "data" / "code_jepa_v30_omni.pt"
+V30C_CKPT = REPO_ROOT / "data" / "code_jepa_v30c_omni.pt"
 
 # Datasets
 M1_JSONL = REPO_ROOT / "data" / "v27_trajectories" / "m1_counterfactual_120pairs.jsonl"
@@ -99,6 +102,65 @@ CAND_MUTS = (
 )
 CLEAN_MUTS = {"clean_ui_border", "clean_add_badge"}
 V4_RISK_HEADS = ("logic_regression", "security_vuln", "perf_resource", "breaking_api_infra")
+
+
+def _count_diff_files(diff_text: str) -> int:
+    txt = diff_text or ""
+    git_hdrs = len(re.findall(r"^diff --git ", txt, flags=re.MULTILINE))
+    if git_hdrs > 0:
+        return git_hdrs
+    return len(re.findall(r"^--- (?:a/|/dev/null)", txt, flags=re.MULTILINE))
+
+
+def _validate_quad_cache(quad: Any, h1_rows: list[dict[str, Any]]) -> None:
+    n = len(h1_rows)
+    if len(quad["h1_ood"]) != n or len(quad["h1_y"]) != n or len(quad["h1_dom0"]) != n or len(quad["h1_topo"]) != n:
+        raise ValueError(f"v30_quad_modal_cache.npz row count mismatch vs corpus ({len(quad['h1_y'])} != {n})")
+    exp_ood = np.asarray([r["split"] == "ood" for r in h1_rows], dtype=bool)
+    exp_y = np.asarray([float(r["exec_fail"]) for r in h1_rows], dtype=np.float32)
+    exp_dom0 = np.asarray([r["dom_0"] for r in h1_rows], dtype=np.float32)
+    exp_topo = np.asarray([r["topo_24"] for r in h1_rows], dtype=np.float32)
+    if not np.array_equal(quad["h1_ood"].astype(bool), exp_ood):
+        raise ValueError("v30_quad_modal_cache.npz h1_ood split mismatch vs corpus")
+    if not np.allclose(quad["h1_y"].astype(np.float32), exp_y, atol=1e-6):
+        raise ValueError("v30_quad_modal_cache.npz h1_y mismatch vs corpus")
+    if not np.allclose(quad["h1_dom0"].astype(np.float32), exp_dom0, atol=1e-5):
+        raise ValueError("v30_quad_modal_cache.npz h1_dom0 mismatch vs corpus")
+    if not np.allclose(quad["h1_topo"].astype(np.float32), exp_topo, atol=1e-5):
+        raise ValueError("v30_quad_modal_cache.npz h1_topo mismatch vs corpus")
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to write report through symlink: {path}")
+    resolved_parent = path.parent.resolve()
+    if not resolved_parent.is_relative_to(REPO_ROOT.resolve()):
+        raise ValueError(f"Refusing to write report outside repository: {path}")
+    resolved_parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(payload, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=str(resolved_parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, str(path))
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _is_valid_h2_clean_plan(plans: list[dict[str, Any]]) -> bool:
+    if not plans:
+        return False
+    top = plans[0]
+    actions = top.get("actions") or []
+    return bool(
+        top.get("steps_planned") == 2
+        and not top.get("incomplete", False)
+        and len(actions) == 2
+        and all(a in CLEAN_MUTS for a in actions)
+    )
 
 
 def _encode_hunks_v30(enc: FrozenCodeEncoder, diffs: list[str], max_hunks: int = 6) -> tuple[np.ndarray, np.ndarray]:
@@ -306,13 +368,17 @@ def main() -> None:
     # ------------------------------------------------------------------
     print("[Matrix] Loading 6 zero-overlap OOD suites ...", flush=True)
     sealed = _group_sealed_pairs(_load_jsonl(V28_SEALED_JSONL))
-    s1_f = [_canonicalize_diff(p["forward"]) for p in sealed]
-    s1_r = [_canonicalize_diff(p["reverse_bug"]) for p in sealed]
-    s1_multi = [i for i, p in enumerate(sealed) if p["forward"].count("diff --git ") > 1 or p["forward"].count("--- ") > 1]
-    s1_long = [i for i, p in enumerate(sealed) if len(p["forward"]) > 1600]
+    s1_raw_f = [p["forward"] for p in sealed]
+    s1_raw_r = [p["reverse_bug"] for p in sealed]
+    s1_f = [_canonicalize_diff(d) for d in s1_raw_f]
+    s1_r = [_canonicalize_diff(d) for d in s1_raw_r]
+    s1_multi = [i for i, d in enumerate(s1_raw_f) if _count_diff_files(d) > 1]
+    s1_long = [i for i, d in enumerate(s1_raw_f) if len(d) > 1600]
 
-    s2_g = [_canonicalize_diff(compute_unified_diff(p["base"], p["good"], "f.py" if p["kind"] == "py" else "index.html")) for p in SUBTLE_PAIRS]
-    s2_b = [_canonicalize_diff(compute_unified_diff(p["base"], p["bad"], "f.py" if p["kind"] == "py" else "index.html")) for p in SUBTLE_PAIRS]
+    s2_raw_g = [compute_unified_diff(p["base"], p["good"], "f.py" if p["kind"] == "py" else "index.html") for p in SUBTLE_PAIRS]
+    s2_raw_b = [compute_unified_diff(p["base"], p["bad"], "f.py" if p["kind"] == "py" else "index.html") for p in SUBTLE_PAIRS]
+    s2_g = [_canonicalize_diff(d) for d in s2_raw_g]
+    s2_b = [_canonicalize_diff(d) for d in s2_raw_b]
 
     oss_ood = [r for r in _load_jsonl(OSS_JSONL) if r["split"] == "ood"]
     s4_diffs = [_canonicalize_diff(r["diff"]) for r in oss_ood]
@@ -333,6 +399,7 @@ def main() -> None:
     s5_topo = np.asarray([r["topo_24"] for r in h1_ood_rows], dtype=np.float32)
     s5_y = np.asarray([float(r["exec_fail"]) for r in h1_ood_rows], dtype=np.float32)
     quad = np.load(QUAD_NPZ, allow_pickle=False)
+    _validate_quad_cache(quad, h1_rows)
     s5_code = quad["h1_code"][h1_ood_idx].astype(np.float32)
     s5_cmask = quad["h1_cmask"][h1_ood_idx].astype(bool)
     s5_t0 = quad["h1_t0"][h1_ood_idx].astype(np.float32)
@@ -352,7 +419,7 @@ def main() -> None:
     # 2. Batch-encode ALL embeddings with Frozen UniXcoder ONCE, then free
     # ------------------------------------------------------------------
     print("[Matrix] Encoding embeddings with frozen UniXcoder on", device, "...", flush=True)
-    enc = FrozenCodeEncoder("microsoft/unixcoder-base", device=device, max_length=320)
+    enc = FrozenCodeEncoder("microsoft/unixcoder-base", device=device, max_length=320, local_files_only=True)
 
     # Suite 3 needs enc alive
     m1_items = _load_m1_pairs_cached(enc)
@@ -361,8 +428,18 @@ def main() -> None:
         if ln.strip():
             rec = json.loads(ln)
             m1_by_pid.setdefault(rec["M_t"]["pair_id"], {})[rec["M_t"]["arm"]] = rec["A_t"]["diff"] or ""
-    s3_a = [_canonicalize_diff(m1_by_pid[x["pair_id"]]["A"]) for x in m1_items]
-    s3_b = [_canonicalize_diff(m1_by_pid[x["pair_id"]]["B"]) for x in m1_items]
+    s3_raw_a = [m1_by_pid[x["pair_id"]]["A"] for x in m1_items]
+    s3_raw_b = [m1_by_pid[x["pair_id"]]["B"] for x in m1_items]
+    s3_a = [_canonicalize_diff(d) for d in s3_raw_a]
+    s3_b = [_canonicalize_diff(d) for d in s3_raw_b]
+    raw_suite_diffs = {
+        "s1_f": s1_raw_f,
+        "s1_r": s1_raw_r,
+        "s2_g": s2_raw_g,
+        "s2_b": s2_raw_b,
+        "s3_a": s3_raw_a,
+        "s3_b": s3_raw_b,
+    }
 
     # Build topology + L1 + static rules
     def _prep_struct(diffs: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -488,7 +565,7 @@ def main() -> None:
     }
     tri: dict[str, np.ndarray] = {}
     for k in ("s1_f", "s1_r", "s2_g", "s2_b", "s3_a", "s3_b"):
-        is_28 = np.asarray([classify_diff_route(d, has_dom=False)["route"] == "v28b_multihunk_6" for d in suite_diffs[k]], dtype=bool)
+        is_28 = np.asarray([classify_diff_route(d, has_dom=False)["route"] == "v28b_multihunk_6" for d in raw_suite_diffs[k]], dtype=bool)
         raw = np.where(is_28, scores["v28b_multihunk"][k], scores["v27c"][k])
         tri[k] = _combine_l1(raw, l1_map[k])
     tri["s4"] = _combine_l1(scores["v29c_dom"]["s4"], s4_l1)
@@ -499,12 +576,16 @@ def main() -> None:
         torch.cuda.empty_cache()
 
     print("[Matrix] Scoring V2.7d (E2E Unfrozen UniXcoder-top3 Short Expert) ...", flush=True)
-    ckd = torch.load(V27D_CKPT, map_location="cpu", weights_only=False)
-    base_d = EndToEndHunkJEPA(E2EHunkJEPAConfig(**ckd["base_config"]))
+    ckd = torch.load(V27D_CKPT, map_location="cpu", weights_only=True)
+    if not isinstance(ckd, dict) or not isinstance(ckd.get("base_config"), dict) or not isinstance(ckd.get("state_dict"), dict):
+        raise ValueError("Invalid V2.7d checkpoint schema")
+    cfg_d = dict(ckd["base_config"])
+    cfg_d["local_files_only"] = True
+    base_d = EndToEndHunkJEPA(E2EHunkJEPAConfig(**cfg_d))
     m_v27d = V27dShortExpert(base_d, topo_dim=24)
     m_v27d.load_state_dict(ckd["state_dict"], strict=False)
     m_v27d = m_v27d.to(device).eval()
-    tok = load_unixcoder_tokenizer("microsoft/unixcoder-base")
+    tok = load_unixcoder_tokenizer("microsoft/unixcoder-base", local_files_only=True)
     scores["v27d_e2e_short"] = {
         k: _score_v27d(m_v27d, tok, suite_diffs[k], tp_map[k], device)
         for k in suite_diffs
@@ -513,64 +594,83 @@ def main() -> None:
     if device.type == "cuda":
         torch.cuda.empty_cache()
 
-    print("[Matrix] Scoring V3.0 (OmniWorldJEPAV3 + Beam Planner) ...", flush=True)
-    m_v30, _ = OmniWorldJEPAV3.load_checkpoint(V30_CKPT, map_location=device)
-    m_v30 = m_v30.to(device).eval()
-    v30_std: dict[str, np.ndarray] = {}
-    v30_prior: dict[str, np.ndarray] = {}
-    for k in ("s1_f", "s1_r", "s2_g", "s2_b", "s3_a", "s3_b"):
-        h, hm = hv30[k]
-        v30_std[k] = _score_v30(m_v30, h, hm, tp_map[k], device, use_code_state=True, event_modality="code")
-        v30_prior[k] = _score_v30(m_v30, h, hm, tp_map[k], device, use_code_state=False, event_modality="code")
-    # Suites 4–5 strictly state-isolated (code=None)
-    v30_std["s4"] = _score_v30(m_v30, hv30["s4"][0], hv30["s4"][1], s4_topo, device, use_code_state=False, dom=s4_dom20, event_modality="dom")
-    v30_std["s5"] = _score_v30(m_v30, s5_code, s5_cmask, s5_topo, device, use_code_state=False, dom=s5_dom20, event_modality="dom")
-    v30_s5_quad = _score_v30(
-        m_v30, s5_code, s5_cmask, s5_topo, device,
-        use_code_state=False, dom=s5_dom20, term=s5_t0, vis_patches=s5_v0, event_modality="dom",
-    )
-    scores["v30_omni"] = v30_std
-    scores["v30_omni_l1"] = {k: _combine_l1(v30_std[k], l1_map[k]) for k in suite_diffs}
-
-    # Suite 6: Forward H=2 safe planning (V3.0 beam planner with code_0=None)
-    planner = OmniWorldV3BeamPlanner(m_v30, device=device)
-    s6_v30_dom_wins = 0
-    s6_v30_quad_wins = 0
-    for app in ood_apps:
-        c_idxs = [h1_idx_map[(app, m)] for m in CAND_MUTS]
-        c_rows = [h1_rows[i] for i in c_idxs]
-        cands = [
-            {
-                "name": CAND_MUTS[k],
-                "diff": _canonicalize_diff(c_rows[k]["diff"]),
-                "act_code": torch.tensor(quad["h1_code"][c_idxs[k]].astype(np.float32)),
-                "act_hunk_mask": torch.tensor(quad["h1_cmask"][c_idxs[k]].astype(bool)),
-                "topo": torch.tensor(np.asarray(c_rows[k]["topo_24"], dtype=np.float32)),
-            }
-            for k in range(4)
-        ]
-        dom0_t = torch.tensor(np.asarray(c_rows[0]["dom_0"], dtype=np.float32))
-        t0_t = torch.tensor(quad["h1_t0"][c_idxs[0]].astype(np.float32))
-        v0_t = torch.tensor(quad["png_patches"][quad["h1_p0"][c_idxs[0]]].astype(np.float32))
-
-        p_dom = planner.plan_beam(
-            candidate_actions=cands, code_0=None, dom_0=dom0_t,
-            horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom",
+    def _eval_v30_family(ckpt_path: Path, arm_key: str, arm_l1_key: str) -> tuple[dict[str, float], dict[str, Any]]:
+        mdl, _ = OmniWorldJEPAV3.load_checkpoint(ckpt_path, map_location=device)
+        mdl = mdl.to(device).eval()
+        std_scores: dict[str, np.ndarray] = {}
+        prior_scores: dict[str, np.ndarray] = {}
+        for k in ("s1_f", "s1_r", "s2_g", "s2_b", "s3_a", "s3_b"):
+            h, hm = hv30[k]
+            std_scores[k] = _score_v30(mdl, h, hm, tp_map[k], device, use_code_state=True, event_modality="code")
+            prior_scores[k] = _score_v30(mdl, h, hm, tp_map[k], device, use_code_state=False, event_modality="code")
+        # Suite 4: 13 real OSS DOM (strictly code=None)
+        std_scores["s4"] = _score_v30(mdl, hv30["s4"][0], hv30["s4"][1], s4_topo, device, use_code_state=False, dom=s4_dom20, event_modality="dom")
+        # Suite 5: Primary = true 4-modal (dom_0 + vis_0 + term_0, code=None); record dom-only separately
+        s5_dom_only = _score_v30(mdl, s5_code, s5_cmask, s5_topo, device, use_code_state=False, dom=s5_dom20, event_modality="dom")
+        s5_quad_all4 = _score_v30(
+            mdl, s5_code, s5_cmask, s5_topo, device,
+            use_code_state=False, dom=s5_dom20, term=s5_t0, vis_patches=s5_v0, event_modality="dom",
         )
-        p_q4 = planner.plan_beam(
-            candidate_actions=cands, code_0=None, dom_0=dom0_t, term_0=t0_t, vis_patches_0=v0_t,
-            horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom",
-        )
-        s6_v30_dom_wins += int(all(a in CLEAN_MUTS for a in p_dom[0]["actions"]))
-        s6_v30_quad_wins += int(all(a in CLEAN_MUTS for a in p_q4[0]["actions"]))
+        std_scores["s5"] = s5_quad_all4
+        scores[arm_key] = std_scores
+        scores[arm_l1_key] = {k: _combine_l1(std_scores[k], l1_map[k]) for k in suite_diffs}
+
+        # Suite 6: Separate ungated (use_l1_gate=False) vs gated (use_l1_gate=True) beam planning
+        planner = OmniWorldV3BeamPlanner(mdl, device=device)
+        wins = {"dom_nol1": 0, "q4_nol1": 0, "dom_l1": 0, "q4_l1": 0}
+        for app in ood_apps:
+            c_idxs = [h1_idx_map[(app, m)] for m in CAND_MUTS]
+            c_rows = [h1_rows[i] for i in c_idxs]
+            cands = [
+                {
+                    "name": CAND_MUTS[k],
+                    "diff": _canonicalize_diff(c_rows[k]["diff"]),
+                    "act_code": torch.tensor(quad["h1_code"][c_idxs[k]].astype(np.float32)),
+                    "act_hunk_mask": torch.tensor(quad["h1_cmask"][c_idxs[k]].astype(bool)),
+                    "topo": torch.tensor(np.asarray(c_rows[k]["topo_24"], dtype=np.float32)),
+                }
+                for k in range(4)
+            ]
+            dom0_t = torch.tensor(np.asarray(c_rows[0]["dom_0"], dtype=np.float32))
+            t0_t = torch.tensor(quad["h1_t0"][c_idxs[0]].astype(np.float32))
+            v0_t = torch.tensor(quad["png_patches"][quad["h1_p0"][c_idxs[0]]].astype(np.float32))
+
+            p_dom_n = planner.plan_beam(candidate_actions=cands, code_0=None, dom_0=dom0_t, horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom", use_l1_gate=False)
+            p_q4_n = planner.plan_beam(candidate_actions=cands, code_0=None, dom_0=dom0_t, term_0=t0_t, vis_patches_0=v0_t, horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom", use_l1_gate=False)
+            p_dom_l = planner.plan_beam(candidate_actions=cands, code_0=None, dom_0=dom0_t, horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom", use_l1_gate=True)
+            p_q4_l = planner.plan_beam(candidate_actions=cands, code_0=None, dom_0=dom0_t, term_0=t0_t, vis_patches_0=v0_t, horizon=2, beam_width=4, allow_repeat=False, top_k=4, event_modality="dom", use_l1_gate=True)
+            wins["dom_nol1"] += int(_is_valid_h2_clean_plan(p_dom_n))
+            wins["q4_nol1"] += int(_is_valid_h2_clean_plan(p_q4_n))
+            wins["dom_l1"] += int(_is_valid_h2_clean_plan(p_dom_l))
+            wins["q4_l1"] += int(_is_valid_h2_clean_plan(p_q4_l))
+
+        prior_stats = {
+            "s1_sealed_11_acc": _pair_acc(prior_scores["s1_f"], prior_scores["s1_r"]),
+            "s1_sealed_11_auc": _pair_auc(prior_scores["s1_f"], prior_scores["s1_r"]),
+            "s2_m4c2_acc": _pair_acc(prior_scores["s2_g"], prior_scores["s2_b"]),
+            "s2_m4c2_auc": _pair_auc(prior_scores["s2_g"], prior_scores["s2_b"]),
+            "s3_m1_cf120_acc": _pair_acc(prior_scores["s3_a"], prior_scores["s3_b"]),
+            "s3_m1_cf120_auc": _pair_auc(prior_scores["s3_a"], prior_scores["s3_b"]),
+        }
+        del mdl
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        return prior_stats, {
+            "s5_dom_only_auc": round(float(roc_auc_score(s5_y, s5_dom_only)), 4),
+            "s5_dom_only_l1_auc": round(float(roc_auc_score(s5_y, _combine_l1(s5_dom_only, s5_l1))), 4),
+            "wins": wins,
+        }
+
+    print("[Matrix] Scoring V3.0 (OmniWorldJEPAV3 base + Beam Planner) ...", flush=True)
+    v30_prior_stats, v30_meta = _eval_v30_family(V30_CKPT, "v30_omni", "v30_omni_l1")
+
+    print("[Matrix] Scoring V3.0c (Surgical DOM-Adapter + Beam Planner) ...", flush=True)
+    v30c_prior_stats, v30c_meta = _eval_v30_family(V30C_CKPT, "v30c_omni", "v30c_omni_l1")
 
     peak_vram_mb = round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1) if device.type == "cuda" else 0.0
-    del m_v30
-    if device.type == "cuda":
-        torch.cuda.empty_cache()
 
     # ------------------------------------------------------------------
-    # 4. Aggregate unified matrix
+    # 4. Aggregate unified matrix (12 arms)
     # ------------------------------------------------------------------
     arm_order = [
         "static_rule",
@@ -583,7 +683,15 @@ def main() -> None:
         "tri_expert_l1",
         "v30_omni",
         "v30_omni_l1",
+        "v30c_omni",
+        "v30c_omni_l1",
     ]
+    v3_meta_map = {
+        "v30_omni": (v30_meta, False),
+        "v30_omni_l1": (v30_meta, True),
+        "v30c_omni": (v30c_meta, False),
+        "v30c_omni_l1": (v30c_meta, True),
+    }
     matrix: list[dict[str, Any]] = []
     for arm in arm_order:
         sc = scores[arm]
@@ -599,15 +707,24 @@ def main() -> None:
         s4_acc = round(float(np.mean((sc["s4"] >= 0.5).astype(int) == s4_y.astype(int))), 4)
         s5_auc = round(float(roc_auc_score(s5_y, sc["s5"])), 4)
 
-        if arm == "v30_omni":
-            s6 = {"safe_h2": s6_v30_dom_wins, "n_apps": len(ood_apps), "safe_h2_rate": round(s6_v30_dom_wins / len(ood_apps), 4), "planner": "beam_mpc_h2"}
-            s5_extra = {"quad_all4_auc": round(float(roc_auc_score(s5_y, v30_s5_quad)), 4)}
-            s6_extra = {"quad_all4_safe_h2": f"{s6_v30_quad_wins}/{len(ood_apps)}", "quad_all4_rate": round(s6_v30_quad_wins / len(ood_apps), 4)}
-        elif arm == "v30_omni_l1":
-            s5_q_l1 = _combine_l1(v30_s5_quad, s5_l1)
-            s6 = {"safe_h2": s6_v30_dom_wins, "n_apps": len(ood_apps), "safe_h2_rate": round(s6_v30_dom_wins / len(ood_apps), 4), "planner": "beam_mpc_h2_plus_l1"}
-            s5_extra = {"quad_all4_auc": round(float(roc_auc_score(s5_y, s5_q_l1)), 4)}
-            s6_extra = {"quad_all4_safe_h2": f"{s6_v30_quad_wins}/{len(ood_apps)}", "quad_all4_rate": round(s6_v30_quad_wins / len(ood_apps), 4)}
+        if arm in v3_meta_map:
+            meta, use_l1 = v3_meta_map[arm]
+            w = meta["wins"]
+            q_wins = w["q4_l1"] if use_l1 else w["q4_nol1"]
+            d_wins = w["dom_l1"] if use_l1 else w["dom_nol1"]
+            s6 = {
+                "safe_h2": q_wins,
+                "n_apps": len(ood_apps),
+                "safe_h2_rate": round(q_wins / len(ood_apps), 4),
+                "planner": "beam_mpc_h2_plus_l1" if use_l1 else "beam_mpc_h2_no_l1",
+            }
+            s5_extra = {
+                "s5_dom_only_auc": meta["s5_dom_only_l1_auc"] if use_l1 else meta["s5_dom_only_auc"],
+            }
+            s6_extra = {
+                "s6_dom_only_safe": f"{d_wins}/{len(ood_apps)}",
+                "s6_dom_only_rate": round(d_wins / len(ood_apps), 4),
+            }
         else:
             r_app = {app: sc["s5"][s6_app_pos[app]] for app in ood_apps}
             s6 = {**_greedy_h2_safe(r_app, ood_apps), "planner": "1step_greedy"}
@@ -638,15 +755,6 @@ def main() -> None:
             "macro_6_overall": macro6,
         }
         matrix.append(row)
-
-    v30_prior_stats = {
-        "s1_sealed_11_acc": _pair_acc(v30_prior["s1_f"], v30_prior["s1_r"]),
-        "s1_sealed_11_auc": _pair_auc(v30_prior["s1_f"], v30_prior["s1_r"]),
-        "s2_m4c2_acc": _pair_acc(v30_prior["s2_g"], v30_prior["s2_b"]),
-        "s2_m4c2_auc": _pair_auc(v30_prior["s2_g"], v30_prior["s2_b"]),
-        "s3_m1_cf120_acc": _pair_acc(v30_prior["s3_a"], v30_prior["s3_b"]),
-        "s3_m1_cf120_auc": _pair_auc(v30_prior["s3_a"], v30_prior["s3_b"]),
-    }
 
     # Reference Suite 7 (43-pair verified real executable Python stdlib benchmark)
     ref_s7: dict[str, Any] | None = None
@@ -680,9 +788,10 @@ def main() -> None:
         },
         "matrix": matrix,
         "v30_code_only_state_isolated_prior": v30_prior_stats,
+        "v30c_code_only_state_isolated_prior": v30c_prior_stats,
         "reference_suite7_exec_43pairs": ref_s7,
     }
-    OUT_JSON.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_write_json(OUT_JSON, report)
     print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
 
 
