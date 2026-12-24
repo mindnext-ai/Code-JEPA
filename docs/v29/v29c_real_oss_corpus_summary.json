@@ -1,0 +1,77 @@
+{
+  "elapsed_sec": 205.6,
+  "n_apps_train": 16,
+  "n_apps_ood": 13,
+  "n_total_transitions": 232,
+  "n_train_transitions": 128,
+  "n_ood_transitions": 104,
+  "train_fail_rate": 0.5078,
+  "ood_fail_rate": 0.5481,
+  "by_mutation_real_exec_outcome": {
+    "bug_css_clip_overflow": {
+      "pass": 6,
+      "fail": 23
+    },
+    "bug_css_strip_stylesheet": {
+      "pass": 0,
+      "fail": 29
+    },
+    "bug_js_drop_click_listener": {
+      "pass": 18,
+      "fail": 11
+    },
+    "bug_js_runtime_error": {
+      "pass": 0,
+      "fail": 29
+    },
+    "bug_js_syntax_error": {
+      "pass": 0,
+      "fail": 29
+    },
+    "clean_css_comment": {
+      "pass": 29,
+      "fail": 0
+    },
+    "clean_html_meta_attr": {
+      "pass": 29,
+      "fail": 0
+    },
+    "clean_js_refactor_note": {
+      "pass": 28,
+      "fail": 1
+    }
+  },
+  "train_apps": [
+    "50p:animated-countdown",
+    "50p:auto-text-effect",
+    "50p:button-ripple-effect",
+    "50p:custom-range-slider",
+    "50p:double-click-heart",
+    "50p:drink-water",
+    "50p:expanding-cards",
+    "50p:faq-collapse",
+    "50p:feedback-ui-design",
+    "50p:good-cheap-fast",
+    "50p:hidden-search",
+    "50p:incrementing-counter",
+    "50p:mobile-tab-navigation",
+    "50p:notes-app",
+    "50p:password-generator",
+    "50p:progress-steps"
+  ],
+  "ood_apps": [
+    "2048:game",
+    "50p:random-image-generator",
+    "50p:rotating-nav-animation",
+    "50p:scroll-animation",
+    "50p:simple-timer",
+    "50p:sound-board",
+    "50p:split-landing-page",
+    "50p:sticky-navigation",
+    "50p:testimonial-box-switcher",
+    "50p:theme-clock",
+    "50p:toast-notification",
+    "50p:todo-list",
+    "50p:verify-account-ui"
+  ]
+}

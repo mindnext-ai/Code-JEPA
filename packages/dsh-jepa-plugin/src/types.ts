@@ -234,6 +234,34 @@ export interface GuardDiffRankResponse {
   readonly ranked: GuardDiffResult[]
 }
 
+export interface RoutedGuardDiffResult {
+  readonly ok?: boolean
+  readonly skipped?: boolean
+  readonly reason?: string
+  readonly name: string
+  readonly model_version: string
+  readonly expert_used: 'v2.9c_dom_calibrated' | 'v2.8b_multihunk_6' | 'v2.7c_short_single'
+  readonly has_dom: boolean
+  readonly n_files: number
+  readonly diff_len: number
+  readonly neural_risk_raw: number
+  readonly neural_risk: number
+  readonly temperature_applied: number
+  readonly l1_penalty: number
+  readonly l1_flags: string[]
+  readonly hard_block: boolean
+  readonly combined_risk: number
+  readonly epi_std: number
+  readonly decision: 'allow' | 'ask' | 'deny'
+  readonly latency_ms: number
+  readonly rank?: number
+}
+
+export interface RoutedGuardDiffRankResponse {
+  readonly ok: boolean
+  readonly ranked: RoutedGuardDiffResult[]
+}
+
 export interface AgentLike {
   readonly id?: string
   readonly session: {

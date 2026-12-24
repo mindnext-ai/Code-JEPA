@@ -1,0 +1,43 @@
+{
+  "elapsed_sec": 16.6,
+  "route_policy": "has_dom_0 -> v29c_dom_calibrated (T=2.5475) | short_single -> v27c | multi_or_long -> v28b_mh6 | outer Ortho L1",
+  "real_oss_ood_13apps_dom": {
+    "n_rows": 104,
+    "routed_to_v29c": "104/104",
+    "temperature": 2.5475,
+    "raw_auc": 0.9616,
+    "calibrated_auc": 0.9616,
+    "calibrated_acc_at_0.5": 0.9135,
+    "calibrated_ece": 0.0791,
+    "calibrated_nll": 0.244,
+    "calibrated_brier": 0.0687,
+    "plus_l1_auc": 0.9698,
+    "plus_l1_acc_at_0.5": 0.9423
+  },
+  "sealed_11repos_no_dom": {
+    "n_pairs": 250,
+    "routed_to_v28b": "436/500",
+    "routed_neural_acc": 0.888,
+    "routed_neural_auc": 0.9335,
+    "routed_plus_l1_acc": 0.888,
+    "routed_plus_l1_auc": 0.9265
+  },
+  "m4c2_subtle_no_dom": {
+    "n_pairs": 24,
+    "routed_to_v28b": "0/48",
+    "routed_neural_acc": 0.75,
+    "routed_neural_auc": 0.5799,
+    "routed_plus_l1_acc": 0.7917,
+    "routed_plus_l1_auc": 0.7005
+  },
+  "m1_cf120_no_dom": {
+    "n_pairs": 120,
+    "routed_to_v28b": "80/240",
+    "routed_neural_acc": 0.65,
+    "routed_neural_auc": 0.554,
+    "routed_plus_l1_acc": 0.9,
+    "routed_plus_l1_auc": 0.6863
+  },
+  "code_3suite_macro_acc_plus_l1": 0.8599,
+  "all_4suite_macro_acc_plus_l1": 0.8805
+}

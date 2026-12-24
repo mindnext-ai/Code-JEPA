@@ -11,7 +11,96 @@
 
 > **Ordering convention**: Newest results always go at the **top** of this section; older benchmarks follow below in reverse chronological order. Section 2 (Phases 0–5) remains untouched as the historical chronicle.
 
-### 1.1 (Latest) V2.9b Generalization Evaluation (CDP Vertical-Clip Fix + 5-Fold LOBFO + 746-Test OSS Replay)
+### 1.1 (Latest) V3.0 Quad-Modal World Model (`OmniWorldJEPAV3`), V2.7d Leak-Free Short Expert & 43-Pair Real Executable OSS Benchmark
+
+Executed Directions 1 → 2 → 3 end-to-end (zero paid APIs, zero Docker):
+
+1. **Direction 1: `OmniWorldJEPAV3` unified 4-modal training** (`14.93M` params, **`806.9 MiB`** peak VRAM, [code_jepa_v30_omni.pt](data/code_jepa_v30_omni.pt) `88.69 MiB`, [v30_ablation_report.json](docs/v30/v30_ablation_report.json) · [v30_external_audit.json](docs/v30/v30_external_audit.json)):
+   - **Synchronized 4-modal OOD (6 unseen apps / 78 H1 + 18 H2, `t=0` only)**: `code_only 0.9932` → `code+dom 0.9940` → `code+vis 0.9940` → **`quad_modal_all4 0.9947` (monotonic gain)**; `H=2` rollout **`1.0000`**; latent cosines `z_dom 0.9874 / z_vis 0.9964 / z_term 0.9968 / z_shared 0.7866`; `r_eff = 13.63`; `kNN OOD = 0.8627`. Corpus audit noted `bug_fe_empty_handler` `4/16` passing (all `layout=grid` multi-button/dynamic DOM) and `clean_ui_border` `1/16` failing (`CourseQueue` single CDP 600ms timing flake).
+   - **Cross-modal retention & zero-shot transfer**: `visual V2.6b (363)` **`1.0000`**; `code 4-repo (7,761)` `AUC 0.8254 / 0.8215`; **zero-shot 13 real OSS DOM apps (0 real OSS DOM in train) `0.8787`** (`+0.1945` vs `V2.9` synthetic-only `0.6842`); `11` sealed external repos **`0.9080 / AUC 0.9400` (multi-file `0.9626`, long `>1600c` `0.9620`)**.
+   - **Preregistered gates (`6/9` PASS, `3` F1 misses reported)**: Passed `F1_vis`, `F1_sealed11`, `F2`, `F3_reff`, `F3_ece`, `F4_vram`; missed `F1_m4c2` (`0.7083` vs `0.7500`), `F1_m1_l1` (`0.8333` vs `0.9000`), and `F1_term` (bare BGE `0.6288` vs `TB 4.1 P2 0.8164`, mismatched telemetry schema).
+
+2. **Direction 2: `V2.7d` unfrozen `UniXcoder` top-3 short expert & header-shortcut fix** (`23.93M` trainable params, slimmed [code_jepa_v27d_e2e_short.pt](data/code_jepa_v27d_e2e_short.pt) `47.68 MiB`, [v27d_e2e_short_report.json](docs/v30/v27d_e2e_short_report.json)):
+   - **Root-cause leak caught & fixed**: Initial `V2.7d` hit suspicious `1.0000 / 1.0000` on `4-repo OOD`, traced to a legacy **`+++ a/` before `--- b/` header swap** in `github_commits_corpus/*.jsonl` `reverse_bug` rows (verified **`0` leaks** in `v28_sealed_diffs.jsonl`, `v28_train_diffs.jsonl`, and all executable OSS benchmarks). After adding `_canonicalize_diff()` and retraining:
+     - **11 sealed external repos (250 real pairs)**: jumped from `0.8480 / AUC 0.6235` to **`0.9400 / AUC 0.9507` (`235/250`, new all-time high)** (`+L1 0.9360`);
+     - `4-repo OOD (962 pairs)` returned to realistic **`0.9127 / AUC 0.9183`**; `M4-C2` neural **`0.7500`** (`+L1 0.7083`); `M1 CF-120` `0.6042 / +L1 0.7708`.
+
+3. **Direction 3: 43-pair multi-repo real executable Python stdlib OSS benchmark (`good_rc==0 && bad_rc!=0`)** ([eval_v30_multifile_exec_bench.py](scripts/eval_v30_multifile_exec_bench.py) · [multifile_exec_4repo_benchmark.json](docs/v30/multifile_exec_4repo_benchmark.json)):
+   - Passing repos: `more-itertools/more-itertools` (`26/33`, `full_ci=17.8s`), `jmespath/jmespath.py` (`8/17`, `4` multi-file, `3` long), `hukkin/tomli` (`9/16`, `2` long); `yaml/pyyaml` (`0/19`, uses custom test runner rather than `unittest discover`, recorded honestly).
+
+| Arm (canonical source-only diffs, 0 test peek, 0 paid APIs) | PairAcc | AUC | `short_single` (`n=33`) | `multi_or_long` (`n=10`) | Est. Full-CI Saved vs Blind | vs Both | Infer/Pair |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `static_rule` | `0.7326` | `0.7326` | `0.7727` | `0.6000` | `+15.5%` | `+36.6%` | `0.2 ms` |
+| `l1_gate_only` | `0.5116` | `0.5116` | — | — | `+0.8%` | `+25.6%` | `0.3 ms` |
+| `v28b_multihunk_only` | `0.6744` | `0.7317` | — | — | `+11.6%` | `+33.7%` | `10.5 ms` |
+| `v27d_e2e_short` (unfrozen top-3) | `0.7093` | `0.6341` | `0.7424` | `0.6000` | `+13.9%` | `+35.4%` | `11.6 ms` |
+| `v29c_no_dom_only` | `0.7209` | `0.7426` | — | — | `+14.6%` | `+36.0%` | `17.6 ms` |
+| `tri_expert_plus_l1` (live `/guard-diff-v29`) | `0.8372` | `0.8118` | `0.8485` | `0.8000` | `+22.4%` | `+41.8%` | `16.2 ms` |
+| `v27c_only` | `0.8605` | `0.8102` | — | — | `+23.9%` | `+42.9%` | `17.6 ms` |
+| `v30_omni_plus_l1` | `0.8721` | `0.8459` | — | — | `+24.7%` | `+43.5%` | `12.6 ms` |
+| **`v30_omni_multihunk` (`OmniWorldJEPAV3`)** | **`0.8837` (`38/43`)** | **`0.8529`** | **`0.8788` (`0.8320`)** | **`0.9000` (`0.9300`)** | **`+25.5%`** | **`+44.1%`** | **`12.3 ms`** |
+
+- **Per-repo (`V3.0` vs `static_rule`)**: `hukkin/tomli` **`1.0000` (`AUC 0.9506`)** vs `0.7222` · `jmespath/jmespath.py` **`0.8750` (`AUC 0.8594`)** vs `0.6875` · `more-itertools` **`0.8462` (`AUC 0.8417`)** vs `0.7500`. `V3.0` outperformed `static_rule` and every single-modal / single-hunk arm on all 3 executable repos, while `V2.7d` leads static sealed pairwise ranking (`0.9400 / 0.9507`).
+
+### 1.2 Route 3: Real Executable OSS Regression Benchmark (`more-itertools`, Zero Paid APIs / Zero Docker)
+
+Inside an isolated `E:`-drive copy of the sealed external repository `more-itertools/more-itertools` (`0%` overlap with all training corpora), we scanned `24` recent source+test historical commits and executed their targeted Python stdlib `unittest` `TestCase` suites—retaining only **`16/24` pairs strictly proven by real execution (`good_rc == 0` AND `bad_rc != 0` after reverting source files only to `c^`)**. `15` pairs are short single-file algorithmic fixes and `1` pair (`2b8d5cd`) exceeds `1600c` (strictly source-only diffs, zero test-file peeking, zero paid APIs):
+
+| Arm (source-only `more_itertools/` diff, no DOM) | PairAcc | AUC | 1st-Shot Pass | Avg Test Runs | Time Saved vs Blind | Time Saved vs Run-Both |
+|---|---:|---:|---:|---:|---:|---:|
+| **`static_rule` (guard heuristic)** | **`0.7500`** | **`0.7500`** | **`0.7500`** | **`1.25`** | **`+13.98%`** | **`+34.12%`** |
+| `l1_gate_only` (orthogonal L1) | `0.5000` | `0.5000` | `0.5000` | `1.50` | `-0.04%` | `+23.38%` |
+| `v27c_only` (`diff[:1600]`) | `0.6875` | `0.7383` | `0.6875` | `1.31` | `-1.26%` | `+22.45%` |
+| `v28b_multihunk_only` | `0.5625` | `0.6523` | `0.5625` | `1.44` | `+0.73%` | `+23.97%` |
+| `v29c_no_dom_only` | `0.6250` | `0.6367` | `0.6250` | `1.38` | `-1.38%` | `+22.36%` |
+| **`tri_expert_neural / +L1` (live route)** | **`0.6875`** | **`0.7422`** | **`0.6875`** | **`1.31`** | `-0.73%` | `+22.85%` |
+
+- **Slice breakdown & boundary findings**:
+  - `short_single` (`15` pairs: falsy keys, slicing, reverse iteration, edge guards): `static_rule 0.7667` outperformed `tri_expert 0.6667`, `v28b 0.5333`, and `l1_gate 0.5000` (pure algorithmic fixes rarely trigger hard-contract L1 flags and often add defensive checks favored by `static_rule`).
+  - `multi_or_long` (`1` pair `2b8d5cd`, `1928c`): `tri_expert / v27c / v28b` scored `1.0000` vs `static_rule / l1_gate` tied at `0.5000`.
+  - **Latency boundary**: Targeted `TestCase` execution takes `~400–780 ms` (comparable to neural encoding), yielding `-0.73%` vs blind here; neural pre-ranking yields meaningful wall-clock savings primarily on slower verification loops (e.g., full `11s` CI suites or browser rendering).
+  - **M5 gate status**: Remains deferred until larger executable multi-file benchmarks show clear neural headroom beyond outer rules.
+- Script & raw log: [eval_v29c_real_oss_exec_benchmark.py](scripts/eval_v29c_real_oss_exec_benchmark.py) · [real_oss_exec_benchmark.json](docs/v29/real_oss_exec_benchmark.json).
+
+### 1.3 Tri-Expert Conditional Router (`POST /guard-diff-v29`) & TypeScript Plugin Integration
+
+Integrated `V2.9c` (`dom_branch` + temperature scaling `T=2.5475`) as the **`has_dom_0`-conditional third expert** in [v27_world_model.py](packages/world-model/src/jepa_world_model/v27_world_model.py) (`classify_diff_route(..., has_dom=...)` + `apply_temperature_scaling()`) and [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) (`POST /guard-diff-v29` single/batch ranking + `/health` telemetry), and upgraded the TypeScript client [client.ts](packages/dsh-jepa-plugin/src/client.ts) / [types.ts](packages/dsh-jepa-plugin/src/types.ts) (`guardDiffRouted()` and `rankPatchesRouted()`, keeping `/guard-diff`, `/guard-diff-v27c`, `/guard-diff-v28` backward-compatible).
+
+- **Routing policy**: `has_dom_0 == true` (16-dim pre-execution `dom_0`) → **`v2.9c_dom_calibrated` (`T=2.5475`)**; no DOM, short single-file (`n_files <= 1 && len <= 1600`) → **`v2.7c_short_single`**; no DOM, multi-file or long diff → **`v2.8b_multihunk_6`**; always paired with the orthogonal outer **L1 hard-contract gate**.
+
+| Zero-Overlap Suite (evaluated along exact production route path) | Route Split | Neural Acc / AUC | **`Tri-Expert + Ortho L1`** | Calibration / Notes |
+|---|---|---:|---:|---|
+| **13 Real OSS OOD Apps (104 rows, `dom_0`)** | `104/104 → v2.9c` | `0.9135` (`@0.5`) / `0.9616` | **`0.9423` (`@0.5`) / `0.9698`** | `ECE 0.0791 · NLL 0.2440 · Brier 0.0687` |
+| **11 Sealed External Repos (250 pairs, no DOM)** | `436/500 → v2.8b` | `0.8880 /` **`0.9335`** | `0.8880 / 0.9265` | Matches dual-expert router bit-for-bit |
+| **M4-C2 Short Subtle (24 pairs, no DOM)** | `0/48 → v2.8b` | **`0.7500`** `/ 0.5799` | **`0.7917 / 0.7005`** | Zero regression vs `V2.7c + L1` |
+| **M1 `CF-120` Counterfactuals (120 pairs, no DOM)** | `80/240 → v2.8b` | `0.6500 / 0.5540` | **`0.9000 / 0.6863`** | Uses real `multihunk_6` encoding (see audit note) |
+| **4-Suite Macro-Average Accuracy (+ Ortho L1)** | — | — | **`0.8805`** | Code 3-suite macro `0.8599` |
+
+- **Audit discrepancy noted**: [eval_v29c_tri_expert_router.py](scripts/eval_v29c_tri_expert_router.py) runs the exact live `split_diff_into_multi_hunks(max_hunks=6)` encoder on `M1 CF-120`, measuring **`0.6500` neural / `0.9000` +L1**. The earlier [eval_v28_dual_expert_router.py](scripts/eval_v28_dual_expert_router.py) reused cached `pre_emb_g` on `M1` without multi-hunk splitting (`0.7083 / 0.9583`). Historical JSON logs remain unchanged; live-equivalent figures above reflect production inference.
+- Report & tests: [tri_expert_router_report.json](docs/v29/tri_expert_router_report.json) · Python **`99/99 PASS`** · TypeScript **`6/6 PASS`**.
+
+### 1.4 Code-JEPA V2.9c (CDP-Fixed Corpus + Real OSS DOM Trajectories + Leakage-Free Temperature Calibration)
+
+Built on the fixed element-level vertical-clip probe in [v27_cdp_probe.mjs](scripts/v27_cdp_probe.mjs) while keeping historical `V2.9` artifacts intact ([build_v29c_real_oss_dom_corpus.py](scripts/build_v29c_real_oss_dom_corpus.py) · [train_v29c_dom_calibrated.py](scripts/train_v29c_dom_calibrated.py) · [v29c_dom_calibrated_report.json](docs/v29/v29c_dom_calibrated_report.json)):
+1. **CDP-fixed 12 full-stack app rebuild** ([v29c_corpus_summary.json](docs/v29/v29c_corpus_summary.json), `156.7s`, `156` transitions): `bug_fe_css_clip_overflow` corrected from `pass=12 / fail=0` to **`pass=0 / fail=12` (`clip_fix_verified: true`)**, `train_fail_rate == ood_fail_rate == 0.6923`.
+2. **29 real open-source interactive web apps via Edge CDP** ([v29c_real_oss_corpus_summary.json](docs/v29/v29c_real_oss_corpus_summary.json), `205.6s`, `232` transitions, zero Docker / zero Playwright): `16` train apps from the first 37 dirs of `bradtraversy/50projects50days` (`128` rows, `fail_rate=0.5078`) and **`13` strictly zero-overlap OOD apps** (canonical last 12 dirs + `gabrielecirulli/2048`, `104` rows, `fail_rate=0.5481`). Every label comes from real pre- vs post-edit CDP delta.
+3. **3-stream training (`622.6 MiB` peak VRAM, `dom_branch_weight_l1_delta = 99.5533`) & zero-leakage calibration** ([code_jepa_v29c_dom.pt](data/code_jepa_v29c_dom.pt), `59.72 MiB`):
+
+| Pre-Execution Benchmark (`code + dom_0` only, zero `dom_1` peeking) | `static_rule` | `l1_gate_only` | `V2.7c` (no / untrained `dom`) | `V2.9` (old synthetic) | **`V2.9c`** | **`V2.9c + Ortho L1`** |
+|---|---:|---:|---:|---:|---:|---:|
+| **13 Real OSS OOD Apps (104 rows AUC)** | `0.6278` | `0.6174` | `0.6361 / 0.6331` | `0.6842` | **`0.9616` (`+0.2774` vs `V2.9`)** | **`0.9698` (Best)** |
+| **13 OSS DOM Latent Cosine (`ẑ_1` vs `dom_1`)** | — | — | `0.8530` | `0.9796` | **`0.9871`** | — |
+| **4 CDP-Fixed Full-Stack OOD Apps (52 rows AUC)** | `0.7778` | `0.7222` | `0.4132 / 0.4427` | `0.9514` (`css_clip=0.0004`) | **`1.0000` (`css_clip=1.0000`)** | **`1.0000`** |
+| **4 Full-Stack DOM Latent Cosine (`ẑ_1` vs `dom_1`)** | — | — | `0.8746` | `0.9893` | **`0.9905`** | — |
+| **No-DOM Retention: 11 Sealed / `M4-C2` / `M1 CF-120`** | — | — | `0.8960 (AUC 0.8783)` / `0.7500` / `0.6833` | `0.8920 (AUC 0.8860)` / `0.5833` / `0.6583` | `0.8640 (AUC` **`0.8929`**`)` / `0.5833` / **`0.7083`** | `—` / `0.6250` / `0.8250` |
+
+- **Real OSS per-mutation breakdown**: `bug_js_runtime_error` (`0.9969`), `bug_css_strip_stylesheet` (`0.9382`), `bug_js_syntax_error` (`0.8939`), `bug_css_clip_overflow` (`0.8906`), clean edits (`0.0004–0.0019`); subtle JS listener rewrites `bug_js_drop_click_listener` (`exec_fail_rate=0.4615`) scored `0.3323` mean risk. One external-CDN timing flake was recorded in `1/104` OOD rows (`50p:simple-timer`, `clean_js_refactor_note`, `lost_style=true`; `V2.9c` predicted `0.0007`).
+- **Out-of-sample calibration (fitted strictly via 2-fold app-disjoint OOF inside `oss_train` or old 4-repo OOD, never test)**:
+  - **13 Real OSS OOD (`T=2.5475`)**: raw `ECE 0.0869 / Brier 0.0725 / NLL 0.3208` → **Temperature `ECE 0.0791 / Brier 0.0687 / NLL 0.2440 (-23.9%)`** (`acc@0.5=0.9135`, `TPR@FPR<=10%=0.8947`); Platt: `ECE 0.0823 / NLL 0.2518`.
+  - **11 Sealed No-DOM Repos (`T=1.4033`)**: raw `ECE 0.1626 / Brier 0.1790 / NLL 0.5734` → **Temperature `ECE 0.1409 / Brier 0.1661 / NLL 0.4944 (-13.8%)`**; 2-parameter Platt overfit shift bias (`b=-0.8973`), degrading to `ECE 0.2339 / NLL 0.6236`. **Finding**: 1-parameter temperature scaling generalizes more reliably under distribution shift.
+- **Targeted LOBFO & routing implication**: Completely unseen `bug_be_silent_except_pass` (absent from both `fs_tr` and `oss_tr`) reached **`AUC 0.9688`**, mean risk `0.0021 -> 0.0315` (`temp: 0.0492 -> 0.1788`), yet **`recall@0.5 = 0.0`**; `bug_fe_css_clip_overflow` (held out from `fs_tr` only; CSS clip pattern still present in `oss_tr`) reached `AUC 0.9375`, `recall@0.5 = 0.0`. Orthogonal L1 gating remains necessary, and because no-DOM `M4-C2` trails `V2.7c`, `V2.9c` should be deployed as a **third `has_dom_0`-conditional expert** rather than replacing `V2.7c`/`V2.8b`.
+
+### 1.5 V2.9b Generalization Evaluation (CDP Vertical-Clip Fix + 5-Fold LOBFO + 746-Test OSS Replay)
 
 Addressing the probe coverage gap and shared-mutation-family limitation identified in V2.9 ([eval_v29b_lobfo.py](scripts/eval_v29b_lobfo.py) · [v29b_lobfo_audit.json](docs/v29/v29b_lobfo_audit.json)):
 1. **Edge CDP element-level vertical clip detection (`fix_verified: true`)**: Added `clipped_element_count` (OR'd into `overflow_clipped`) in [v27_cdp_probe.mjs](scripts/v27_cdp_probe.mjs). Clean card: `0 / false`; `.card { max-height:22px; overflow:hidden }`: **`1 / true`**.
@@ -29,7 +118,7 @@ Addressing the probe coverage gap and shared-mutation-family limitation identifi
 3. **OSS zero-Docker `unittest` replay**: `more-itertools/more-itertools` passed **`Ran 746 tests in 11.042s — OK` (`returncode=0`)**.
 - **Key finding**: `4/5` unseen defect families achieved both `0.9875–1.0000` AUC and large risk margins (`+0.5855` to `+0.9881`). `bug_be_silent_except_pass` achieved `AUC=0.9500` but low absolute risk (`0.0122`), confirming that neural JEPA ranking remains complementary to the orthogonal L1 `silent_except` deterministic gate.
 
-### 1.2 Code-JEPA V2.9 — Training `dom_branch` on Runtime Full-Stack Trajectories
+### 1.6 Code-JEPA V2.9 — Training `dom_branch` on Runtime Full-Stack Trajectories
 
 Using a **zero-Docker, zero-Playwright** corpus of **12 Python/SQLite + multi-line HTML/JS applications × 13 mutations = `156` executed transitions** (`8` train apps = `104` / `4` unseen OOD apps = `52`, `train_fail_rate == ood_fail_rate == 0.6154`), **`dom_branch`** was trained end-to-end for the first time (`dom_branch_weight_l1_delta = 89.29`, peak VRAM `622.6 MiB`, with replay over `29,380` real GitHub commits to mitigate catastrophic forgetting):
 
@@ -44,7 +133,7 @@ Using a **zero-Docker, zero-Playwright** corpus of **12 Python/SQLite + multi-li
 - **Limitations**: Although the `4` OOD apps share **0% app overlap** with training, both splits use the same `13` mutation templates (distinct names, palettes, SQLite fields, and values), and `bug_fe_css_clip_overflow` passed under the prior horizontal-only Edge CDP overflow check (`V2.9` output `0.0004`). Accordingly, **`1.0000` validates `dom_branch` trainability, cross-modal alignment, and external retention** rather than general open-world defect coverage.
 - Scripts & logs: [build_v29_exec_fullstack_corpus.py](scripts/build_v29_exec_fullstack_corpus.py) · [train_v29_dom_aligned.py](scripts/train_v29_dom_aligned.py) · [corpus_summary.json](docs/v29/corpus_summary.json) · [v29_dom_aligned_report.json](docs/v29/v29_dom_aligned_report.json) · checkpoint [code_jepa_v29_dom.pt](data/code_jepa_v29_dom.pt) (`59.72 MiB`).
 
-### 1.3 Dual-Expert Auto-Router (`POST /guard-diff-v28`) — 3-Suite Pareto Dominance
+### 1.7 Dual-Expert Auto-Router (`POST /guard-diff-v28`) — 3-Suite Pareto Dominance
 
 Grounded in the V2.8b 5-point Pareto curve, we added `classify_diff_route()` to [v27_world_model.py](packages/world-model/src/jepa_world_model/v27_world_model.py) and wired **`POST /guard-diff-v28`** (single diff + candidate ranking + `/health` status) into [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py):
 - **Rule**: Short single-file (`n_files <= 1` and `len <= 1600`) → **`V2.7c`** (`diff[:1600]`); multi-file or long (`n_files > 1` or `len > 1600`) → **`V2.8b (multihunk_6)`**; always paired with the orthogonal outer **L1 hard-contract gate**.
@@ -58,7 +147,7 @@ Grounded in the V2.8b 5-point Pareto curve, we added `classify_diff_route()` to 
 
 - Logs & script: [dual_expert_router_report.json](docs/v28/dual_expert_router_report.json) · [eval_v28_dual_expert_router.py](scripts/eval_v28_dual_expert_router.py) (verified: Python **`93/93 PASS`**, TS **`5/5 PASS`**).
 
-### 1.4 Code-JEPA V2.8b Balanced Sampling Sweep (5-Point Pareto Frontier)
+### 1.8 Code-JEPA V2.8b Balanced Sampling Sweep (5-Point Pareto Frontier)
 
 Holding seed `42`, identical zero-truncation multi-hunk embeddings, and all `0%`-overlap benchmarks fixed, we swept the broad full-stack/FE/BE batch ratio `p_new` (`0.08 / 0.12 / 0.18` vs `V2.7c 0.00` and `V2.8 0.40`):
 
@@ -73,7 +162,7 @@ Holding seed `42`, identical zero-truncation multi-hunk embeddings, and all `0%`
 - Logs & script: [v28b_balanced_sweep.json](docs/v28/v28b_balanced_sweep.json) · [train_v28b_balanced.py](scripts/train_v28b_balanced.py) · checkpoint [code_jepa_v28b.pt](data/code_jepa_v28b.pt) (`p_new=0.08`, Pareto `0.7982`).
 - **Key finding**: Cutting oversampling to `2.9×` recovered `more-itertools` (`+12.5pp` to `0.7917`), set new highs on `>1600c` long-diff AUC (`0.9497`), `kNN OOD` (`0.9030`), `r_eff` (`18.20`), and pure-neural `M1 CF-120` (`0.8083`, `0.8167` at `p=0.12`, beating `static_rule 0.7708` by `+4.6pp`). Yet `M4-C2` stayed at `0.5000` (vs `V2.7c 0.7500`), confirming a **scope/encoding mismatch** between short 1-file diffs and multi-hunk PRs. Routing policy: **`V2.7c + Ortho L1` for short single-file patches**, **`V2.8b (multihunk_6)` for multi-file / long `>1600c` diffs**.
 
-### 1.5 Code-JEPA V2.8 Broad Full-Stack Expansion (12 Train + 11 Sealed Repos) & Zero-Truncation Multi-Hunk Eval
+### 1.9 Code-JEPA V2.8 Broad Full-Stack Expansion (12 Train + 11 Sealed Repos) & Zero-Truncation Multi-Hunk Eval
 
 Expanded beyond frontend to **Full-Stack, Python ORM/Auth, TS/Node/Go/Rust backends** — **23/23 repos cloned & harvested in 34.7s** (`0%` overlap w/ all 30 existing excluded repos; all 11 sealed SHAs pinned in [sealed_manifest.json](docs/v27/sealed_manifest.json)):
 - **12 Broad Train Repos** (`446` pairs / `892` rows, `80.9%` multi-file, `73.8%` `>1600c`): `simonw/datasette`, `trpc/trpc`, `louislam/uptime-kuma`, `preactjs/preact`, `tanstack/table`, `sveltejs/svelte`, `sqlalchemy/sqlalchemy`, `jpadilla/pyjwt`, `marshmallow-code/marshmallow`, `fastify/fastify`, `drizzle-team/drizzle-orm`, `go-chi/chi`.
@@ -91,7 +180,7 @@ Expanded beyond frontend to **Full-Stack, Python ORM/Auth, TS/Node/Go/Rust backe
 - **Per-repo highlights (`v28_mh`)**: `alpinejs/alpine` **`1.0000` (`AUC 1.0000`)** · `usememos/memos` **`1.0000` (`AUC 1.0000`)** · `markedjs/marked` **`0.9615` (`AUC 0.9926`)** · `simonw/sqlite-utils` **`0.9643` (`AUC 0.9707`)** · `radix-ui/primitives` **`0.9565` (`AUC 0.9716`)** · `floating-ui` **`0.9167` (`AUC 0.9045`)** · `tokio-rs/axum` **`0.9130` (`AUC 0.9811`)**.
 - **Regression analysis & root cause**: Upsampling `892` long multi-file rows to `40%` of every batch (**`~22×` oversample**) drove record multi-file PR generalization (`AUC 0.9534`) while shifting calibration away from short single-function edits (`M4-C2: 0.7500 → 0.3750`, `more-itertools: 0.8750 → 0.6667`, old 4-repo `0.8233 → 0.8068`). Default routing stays **`V2.7c + Ortho L1`** for short patches while **`V2.8`** is retained as the multi-file/long-diff model (addressed in `V2.8b` by reducing sampling ratio). Manifest: [harvest_manifest.json](docs/v28/harvest_manifest.json).
 
-### 1.6 M4-D Sealed External Multi-File Repo Benchmark & Guard Wiring (`V2.7c` Clean Core + Orthogonal L1 Gate)
+### 1.10 M4-D Sealed External Multi-File Repo Benchmark & Guard Wiring (`V2.7c` Clean Core + Orthogonal L1 Gate)
 
 Integrated the **unpolluted neural core (`UniXcoder + topo_24`, without `contract_12` input) + orthogonal outer L1 deterministic gate** into [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) (`POST /guard-diff-v27c` + `/health` telemetry), and validated complementarity across **4 newly added zero-overlap external GitHub repos** (`alpinejs/alpine`, `simonw/sqlite-utils`, `more-itertools/more-itertools`, `tiangolo/typer`; SHAs pinned in [sealed_manifest.json](docs/v27/sealed_manifest.json)):
 
@@ -104,7 +193,7 @@ Integrated the **unpolluted neural core (`UniXcoder + topo_24`, without `contrac
 - **Per-repo sealed `v27c_clean` PairAcc**: `alpinejs/alpine` **`1.0000`** (`17/17`, AUC `0.9896`) · `simonw/sqlite-utils` **`0.9600`** (`24/25`, AUC `0.9328`) · `more-itertools` **`0.8696`** (`20/23`, AUC `0.8355`) · `tiangolo/typer` **`1.0000`** (`2/2`, AUC `1.0000`).
 - **Complementarity analysis**: `l1_gate_only` scores high on structured synthetic `CF-120` (`0.8333`) but drops to **`0.5522`** on real unstructured external commits (`M4-D1`), where clean neural `v27c_clean` reaches **`0.9403` (`+38.8pp`)**. Combining them orthogonally addresses the `destructive_op` coverage gap while preserving real-world generalization (only 1 legitimate `sqlite-utils` commit triggered an L1 flag).
 
-### 1.7 Code-JEPA V2.7c 3-Stream Real Training & M4-C Subtle-Regression Patch Benchmark (M3c + M4-C)
+### 1.11 Code-JEPA V2.7c 3-Stream Real Training & M4-C Subtle-Regression Patch Benchmark (M3c + M4-C)
 
 Directly addressing M3b's untrained-input root cause, **M3c (`CodeJEPAV27c`, `10.20M`, `592.2 MiB` VRAM, `0%` M1 leakage)** trains `code_event_head` + `visual_event_head` + `terminal_event_head` jointly using `37,141` real GitHub/Infra commits (`29,380` train / **`7,761` unseen 4-repo OOD: `werkzeug/serde/gin/zod`**) and evaluates on zero-truncation **M4-C**:
 
@@ -114,7 +203,7 @@ Directly addressing M3b's untrained-input root cause, **M3c (`CodeJEPAV27c`, `10
 | **M4-C2 · 24 Subtle Pairs** | Syntactically valid, zero truncation, `0%` M1/train overlap (12 Python + 12 HTML) | `persistence 0.5000` · `static_rule 0.6250` · `v27b 0.7083` · **`v27c_zero_ct` `0.7500` (`+12.5pp` vs rule; `1.00` on `event_dropped`/`silent_except`/`silent_fallback`/`style_strip`)** · `v27c_real_ct 0.5833` | **Design conclusion**: ultra-sparse heuristic `contract_12` features (`event_dropped=0.04%`, `destructive_op=0.19%` nonzero in real backend commits) overfit rare commit-direction noise inside `act_enc` (`-0.1667`). Keep neural core clean (`UniXcoder+topo_24`) and enforce rare hard constraints orthogonally at L1. Known limitation: `destructive_op=0.00` | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 | **M4-C1 · Live 8 Patches** | `DeepSeek-V4.1-Flash` (4 Python + 4 HTML/CDP, `11,721` tokens) | **`finish_reason=stop`: `16/16 (100%)`** · `A=8/8` · `A2_rule=8/8` · `D_v27c=8/8` · `oracle@2=8/8` | Zero-truncation check confirmed; single-function edits saturate Flash, so real separation appears on `M4-C2` & multi-file repo tasks | [m4c_real_patch_report.json](docs/v27/m4c_real_patch_report.json) |
 
-### 1.8 Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
+### 1.12 Code-JEPA V2.7 Pre-Registered Audit, Decomposable 5-Branch Model & Equal-Budget Blind Evaluation (M0–M4 + M3b + M4-B Live 10)
 
 Following pre-registered protocol [preregistration.yaml](docs/v27/preregistration.yaml) (`commit 831642c`, seeds `[42, 137, 2026]` & falsification criteria locked before running experiments) and [sealed_manifest.json](docs/v27/sealed_manifest.json), we completed the V2.7 suite under strict zero-leakage and falsification-first discipline:
 
@@ -134,7 +223,7 @@ Following pre-registered protocol [preregistration.yaml](docs/v27/preregistratio
 
 ![V2.7 M4 Equal-Budget Ablation Card](docs/v27/m4_agent_ablation_card.png)
 
-### 1.9 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
+### 1.13 Unified 6-Version Zero-Leakage Benchmark (Arm 6 `V2.6b`)
 
 Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` + Pushforward + Raw/Centered hybrid `SIGReg` + `20×27.9 KB` zero-overlap long-SPA corpus)**:
 
@@ -153,7 +242,7 @@ Adds **Arm 6 (`Spatial-Hunk True-JEPA V2.6b`: `Top-k/Max` pooling + `step_emb` +
 - **Matched-state `r_eff` (same 160 states)**: `V2` `5.59 / 4.20` → `V2.5` `6.30 / 4.97` → **`V2.6` `6.87 / 5.70`** → **`V2.6b` `6.63 / 5.14`** (train avg `10.80` vs V2.5 `10.05`).
 - **Ablation results & remaining gaps**: Initial `V2.6` (`2×` long-SPA upsample + centered-only `SIGReg`) reached SaaS `0.9595` and SaaS `k=3` R@3 `95.83%`, but dipped GH-168 to `0.9495 (10/11)`. Balanced `V2.6b` restored `18/18` (`11/11` GH) and achieved **FULL PASS** on live 29 KB console `H=2` at native `lambda_peak=0.0` (`C1_polish_card -> C1_polish_top: -0.2142`, `C1_polish_top -> C1_polish_card: -0.2060` vs `C4` `-0.1589 / -0.1526`, margin `> +0.053`), though GH-168 single-step (`0.9552`) still trails `V2` (`0.9630`) by `0.0078`.
 
-### 1.10 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
+### 1.14 Unified 5-Version Zero-Leakage Benchmark (Arm 5 `V2.5` Rollout + MPC)
 
 Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `H=2` sequences + `72` unseen SaaS `H=3` sequences + `109` `H=2` planning tasks):
 
@@ -169,7 +258,7 @@ Adds **Arm 5 (`V2.5` Rollout + MPC)** and **Benchmark D** (`443` unseen GitHub `
 
 - Raw summary: [five_arm_unified_summary.json](docs/three_arm_ablation/five_arm_unified_summary.json) | Repro script: [eval_5arm_unified_benchmark.py](scripts/eval_5arm_unified_benchmark.py)
 
-### 1.11 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
+### 1.15 Unified 4-Version Zero-Leakage Benchmark (Arm 1–4 / Earlier Single-Step Snapshot)
 
 To quantitatively compare **Vanilla, JEPA-Like, 100% Self-Supervised True-JEPA V1, and Spatial-Hunk True-JEPA V2**, we ran a single controlled evaluation on RTX 4060 across **3 strictly unseen OOD benchmarks** (`18` 5-way candidate decisions + `228` real transitions, `0%` overlap with training):
 
@@ -231,7 +320,7 @@ Early in the project, we briefly evaluated using a **sub-flagship external LLM a
 
 ### Phase 5: End-to-End Loop, V2.6b & Phase 3 (`PUCT-MCTS` + `Omni-H-JEPA`) Prototype
 - **Phase 1 (`48e378a`)**: Added `topo[23]` mutual-exclusion gating and line-aligned `[-<style> deleted]` hunk tags in `spatial_true_jepa.py` (raising 29 KB `C4` energy `-0.0279 -> +0.0028` with 0 retrain); shared 9 frozen bottom `UniXcoder` layers in `jepa_patch_guard.py` (**saving `504.1 MiB` VRAM**); added full-file diffing & `defect_prompt`/`lambda_peak` passthrough in `rtx4060_jepa_guard_server.py`; wired `/imagine-visual`, `/plan-visual`, `base_png` lazy caching, on-demand `/guard-visual`, and **atomic file rollback** into `packages/dsh-jepa-plugin/` (`visual_loop.ts`, `5/5` tests passing).
-- **Phase 2 (`791b9b6`)**: `Spatial-Hunk True-JEPA V2.6 / V2.6b` on expanded `20×27.9 KB` zero-overlap long-SPA corpus (`865` states / `1,460` edges / `2,631` `H=2` seqs) — see **§1.9** above.
+- **Phase 2 (`791b9b6`)**: `Spatial-Hunk True-JEPA V2.6 / V2.6b` on expanded `20×27.9 KB` zero-overlap long-SPA corpus (`865` states / `1,460` edges / `2,631` `H=2` seqs) — see **§1.13** above.
 - **Phase 3 (`b96aafc`)**:
   - `packages/world-model/src/jepa_world_model/puct_mcts.py`: Persistent cross-round `PUCT-MCTS` with JEPA priors & `cross_world.admit_cross_probe()` mutation-kill gating. On 20 misleading-test tasks: `depth1_greedy` `0/20 (0.0%)`, `uniform_mcts` & `jepa_puct_mcts` both `20/20 (100.0%)` (`3.50` vs `3.55` avg verifications; `jepa_puct_mcts` additionally pruned `19` low-score branches).
   - `packages/world-model/src/jepa_world_model/omni_h_jepa.py` & `scripts/train_omni_h_jepa_proto.py` ([last_phase3_omni_puct.json](data/last_phase3_omni_puct.json)): Unified `Code (768)` + `Terminal (384)` + `Visual (512)` latent world model (`9.93M` params, **`238.5 MiB` peak VRAM**, `28.3s`, $r_{\text{eff}}=13.88$). OOD `(Code+Visual)` fast cos **`0.9316`** / TD AUC **`0.9809`**; missing-modality `Visual-only` cos **`0.8895`** / TD AUC **`0.9736`**; slow `H=2` macro cos **`0.9431`**. *Known limitation*: trained with alternating modalities (no cloud Docker tri-modal pairs yet); bare BGE-384 Terminal TD AUC without `a_num` structural telemetry is `0.5094`.
@@ -239,7 +328,7 @@ Early in the project, we briefly evaluated using a **sub-flagship external LLM a
 ---
 
 ## 3. Repository Structure & Reproduction
-- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`, `puct_mcts.py`, `omni_h_jepa.py`, `v27_observer.py`, `uncertainty.py`, `v27_world_model.py`) & **`93/93` passing unit tests**.
-- `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin with Tier 0–3 visual loop & atomic rollback (`5/5` tests passing).
+- `packages/world-model/` — Core Python JEPA engines (`true_jepa.py`, `spatial_true_jepa.py`, `omni_code_jepa.py`, `visual_ui_jepa.py`, `torch_terminal_jepa.py`, `puct_mcts.py`, `omni_h_jepa.py`, `v27_observer.py`, `uncertainty.py`, `v27_world_model.py`) & **`99/99` passing unit tests**.
+- `packages/dsh-jepa-plugin/` — TypeScript DeepSeek Harness Cordis plugin with Tier 0–3 visual loop & atomic rollback (`6/6` tests passing).
 - `scripts/` — Training, corpus builders, `eval_4arm_unified_benchmark.py`, `eval_5arm_unified_benchmark.py`, `build_spatial_v26_corpus.py`, `train_spatial_v26.py`, `train_omni_h_jepa_proto.py`, `v27_cdp_probe.mjs`, `eval_v27_*.py`, `train_v27_m3*.py`, and `rtx4060_jepa_guard_server.py`.
-- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `docs/v27/*.json` / `docs/v28/*.json` / `docs/v29/*.json` / `*.jsonl` logs, and **all 26 trained JEPA checkpoints** (`23` `data/*.pt` + `3` `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).
+- `docs/` & `data/` — Full empirical reports (Markdown + PDF), screenshots, lightweight `last_*.json` / `docs/v27/*.json` / `docs/v28/*.json` / `docs/v29/*.json` / `*.jsonl` logs, and **all 29 trained JEPA checkpoints** (`26` `data/*.pt` + `3` `data/code_jepa_v*.npz`, all `< 95 MiB`; only `.env`, `vendor/`, and the 577 MB public `openai/clip-vit-base-patch32` base cache are excluded).

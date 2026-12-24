@@ -1,0 +1,162 @@
+"""Unit tests for V3.0 Unified Multimodal World Model (`OmniWorldJEPAV3`)."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+
+from jepa_world_model.v30_omni_world_model import (
+    OmniWorldJEPAV3,
+    OmniWorldV3Config,
+    pad_or_truncate_dom,
+    score_with_orthogonal_l1,
+)
+
+
+class TestOmniWorldJEPAV3(unittest.TestCase):
+    def setUp(self) -> None:
+        torch.manual_seed(42)
+        self.cfg = OmniWorldV3Config()
+        self.model = OmniWorldJEPAV3(self.cfg)
+
+    def test_trainable_parameter_budget(self) -> None:
+        n_params = self.model.count_trainable_parameters()
+        # Preregistered RTX 4060 8GB budget: 12M - 24M trainable parameters
+        self.assertGreaterEqual(n_params, 12_000_000)
+        self.assertLessEqual(n_params, 24_000_000)
+
+    def test_dom_pad_and_truncate_legacy_compatibility(self) -> None:
+        legacy_16 = torch.ones((4, 16))
+        adapted = pad_or_truncate_dom(legacy_16, 20)
+        self.assertEqual(tuple(adapted.shape), (4, 20))
+        self.assertTrue(torch.all(adapted[:, :16] == 1.0))
+        self.assertTrue(torch.all(adapted[:, 16:] == 0.0))
+
+        wide_24 = torch.ones((4, 24))
+        self.assertEqual(tuple(pad_or_truncate_dom(wide_24, 20).shape), (4, 20))
+
+    def test_arbitrary_missing_modality_subsets_and_fallbacks(self) -> None:
+        B = 4
+        act_multi = torch.randn(B, 6, 768)
+        act_mask = torch.tensor([[1, 1, 1, 0, 0, 0]] * B, dtype=torch.bool)
+        topo = torch.randn(B, 24)
+
+        # 1. Code-only (multi-hunk)
+        out_code = self.model.predict(
+            code=torch.randn(B, 5, 768),
+            act_code=act_multi,
+            act_hunk_mask=act_mask,
+            topo=topo,
+            event_modality="code",
+        )
+        self.assertEqual(tuple(out_code["z_shared"].shape), (B, 512))
+        self.assertEqual(tuple(out_code["event_risk"].shape), (B,))
+
+        # 2. Visual 7x7 spatial patches only
+        out_vis_spatial = self.model.predict(
+            vis_patches=torch.randn(B, 49, 768),
+            act_code=torch.randn(B, 768),
+            topo=topo,
+            event_modality="visual",
+        )
+        self.assertEqual(tuple(out_vis_spatial["z_vis_tokens"].shape), (B, 8, 512))
+        self.assertEqual(tuple(out_vis_spatial["z_vis"].shape), (B, 256))
+
+        # 3. Visual global 512d fallback + legacy 16d DOM
+        out_fallback = self.model.predict(
+            dom=torch.randn(B, 16),
+            vis_global=torch.randn(B, 512),
+            act_code=torch.randn(B, 768),
+            topo=topo,
+            event_modality="dom",
+        )
+        self.assertEqual(tuple(out_fallback["z_dom"].shape), (B, 256))
+        self.assertEqual(tuple(out_fallback["z_vis_tokens"].shape), (B, 8, 512))
+
+        # 4. Terminal-only
+        out_term = self.model.predict(
+            term=torch.randn(B, 384),
+            act_code=torch.randn(B, 768),
+            topo=topo,
+            event_modality="terminal",
+        )
+        self.assertEqual(tuple(out_term["z_term"].shape), (B, 256))
+
+    def test_full_quad_modal_loss_backward_and_ema(self) -> None:
+        self.model.train()
+        B = 8
+        stats = self.model.compute_loss(
+            code_0=torch.randn(B, 4, 768),
+            term_0=torch.randn(B, 384),
+            dom_0=torch.randn(B, 20),
+            vis_patches_0=torch.randn(B, 49, 768),
+            code_1=torch.randn(B, 4, 768),
+            term_1=torch.randn(B, 384),
+            dom_1=torch.randn(B, 20),
+            vis_patches_1=torch.randn(B, 49, 768),
+            act_code=torch.randn(B, 4, 768),
+            topo=torch.randn(B, 24),
+            event_label=torch.randint(0, 2, (B,)).float(),
+            reward=torch.rand(B),
+            done=torch.zeros(B),
+            event_modality="shared",
+            apply_modality_dropout=True,
+        )
+        loss = stats["loss"]
+        self.assertTrue(torch.isfinite(loss).item())
+        self.assertGreater(stats["branch_loss"], 0.0)
+        self.assertGreater(stats["td_loss"], 0.0)
+        self.assertGreater(stats["r_eff_raw"], 0.0)
+        loss.backward()
+
+        # Verify gradients flow to online encoder & event head, NOT to target encoder
+        online_grads = [p.grad for p in self.model.online_enc.parameters() if p.grad is not None]
+        self.assertGreater(len(online_grads), 0)
+        for p in self.model.target_enc.parameters():
+            self.assertIsNone(p.grad)
+
+        tau = self.model.update_ema(0.5)
+        self.assertGreater(tau, 0.99)
+
+    def test_multi_step_rollout_h4(self) -> None:
+        self.model.eval()
+        B, H = 3, 4
+        res = self.model.rollout(
+            code_0=torch.randn(B, 768),
+            dom_0=torch.randn(B, 20),
+            vis_patches_0=torch.randn(B, 49, 768),
+            act_codes=[torch.randn(B, 3, 768) for _ in range(H)],
+            topos=[torch.randn(B, 24) for _ in range(H)],
+            event_modality="dom",
+        )
+        self.assertEqual(len(res["steps"]), H)
+        self.assertEqual(tuple(res["risk_trajectory"].shape), (B, H))
+        self.assertEqual(tuple(res["value_trajectory"].shape), (B, H))
+        self.assertEqual(tuple(res["plan_score"].shape), (B,))
+
+    def test_checkpoint_roundtrip_and_orthogonal_l1(self) -> None:
+        self.model.eval()
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_path = Path(td) / "v30_test.pt"
+            self.model.save_checkpoint(ckpt_path, extra={"tag": "m30_0"})
+            loaded, extra = OmniWorldJEPAV3.load_checkpoint(ckpt_path, map_location="cpu")
+            loaded.eval()
+            self.assertEqual(extra["tag"], "m30_0")
+            x = torch.randn(2, 768)
+            tp = torch.randn(2, 24)
+            with torch.no_grad():
+                r1 = self.model.predict(code=x, act_code=x, topo=tp)["event_risk"]
+                r2 = loaded.predict(code=x, act_code=x, topo=tp)["event_risk"]
+            self.assertTrue(torch.allclose(r1, r2, atol=1e-5))
+
+        destructive_diff = "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,3 @@\n def f():\n+    db.clear()\n     return 1\n"
+        res = score_with_orthogonal_l1(0.05, destructive_diff)
+        self.assertTrue(res["l1_gate"]["hard_block"])
+        self.assertEqual(res["combined_risk"], 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

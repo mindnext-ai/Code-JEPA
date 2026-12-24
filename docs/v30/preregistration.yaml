@@ -1,0 +1,99 @@
+# Code-JEPA V3.0 Preregistration Specification (Frozen Before Training & Evaluation)
+version: "3.0.0"
+branch: "feat/v3.0"
+baseline_branch: "main"
+baseline_commit: "ec354c5"
+created_at: "2026-12-20T18:18:00+09:00"
+integrity_mode: "strict_zero_leakage"
+hardware_target: "NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)"
+
+principles:
+  - "Zero hidden-test leakage, zero label shortcuts, strict 0% repo/app/template overlap."
+  - "Retain all V2.6b / V2.7c / V2.8b / V2.9b frozen artifacts and benchmarks intact."
+  - "Keep sparse structural hard-contract flags (contract_12) OUTSIDE the neural action encoder (orthogonal L1 gate)."
+  - "No post-hoc hyperparameter tuning on sealed OOD test sets."
+  - "Report all primary metrics, confidence intervals, negative transfer checks, failures, and limitations honestly."
+
+seeds: [42, 137, 2026]
+
+statistical_protocol:
+  unit_of_analysis: "repo_or_app_paired"
+  bootstrap_resamples: 2000
+  confidence_level: 0.95
+  paired_tests:
+    - "wilcoxon_signed_rank"
+    - "mcnemar_exact"
+
+frozen_baselines_to_match_or_beat:
+  spatial_visual_v26b:
+    checkpoint: "data/spatial_true_jepa_v26b.pt"
+    metrics:
+      five_way_18: 1.0000
+      gh168_auc: 0.9552
+      saas60_auc: 0.9537
+      h2_mpc_125: 1.0000
+  dual_expert_v28:
+    checkpoints: ["data/code_jepa_v27c.pt", "data/code_jepa_v28b.pt"]
+    metrics:
+      sealed_11repos_auc: 0.9335
+      m4c2_acc_l1: 0.7917
+      m1_cf120_acc_l1: 0.9583
+      three_suite_macro_acc_l1: 0.8793
+  dom_aligned_v29b:
+    checkpoint: "data/code_jepa_v29_dom.pt"
+    metrics:
+      lobfo_5fold_mean_auc: 0.9875
+      dom_transition_cos: 0.9894
+  terminal_p2:
+    metrics:
+      step_auc_5fold: 0.8164
+
+v30_architecture_spec:
+  model_class: "OmniWorldJEPAV3"
+  module: "jepa_world_model.v30_omni_world_model"
+  trainable_param_budget: "12M - 24M"
+  peak_train_vram_budget_mib: 4096
+  modalities:
+    code: "UniXcoder-768 multi-hunk attention pooling (zero truncation)"
+    visual: "CLIP ViT-B/32 7x7 spatial patches compressed to K=8 learned spatial tokens (+ 512d global fallback)"
+    dom: "Runtime Edge CDP DOM vector (dom_dim=20 incl. clipped_element_count, auto-compatible with 16d V2.9)"
+    terminal: "BGE-small-384 + terminal numeric telemetry"
+    shared: "512d cross-modal Transformer with modality [MASK] dropout"
+  dynamics:
+    horizons: [1, 2, 3, 4]
+    mechanism: "step_emb + M=3 ensemble residual delta heads + Pushforward rollout + per-modality next-branch heads"
+  heads:
+    event_heads: "Decoupled per-modality heads (shared/code/dom/visual/terminal) with learnable temperature scaling"
+    value_head: "TD-MPC2 style V(z_shared) with EMA target value head for H=2..4 planning"
+    regularization: "FP32 Raw + Centered hybrid SIGReg + kNN/Mahalanobis OOD detector"
+
+milestones:
+  M30_0_architecture_and_prereg:
+    deliverables:
+      - "docs/v30/preregistration.yaml"
+      - "packages/world-model/src/jepa_world_model/v30_omni_world_model.py"
+      - "packages/world-model/tests/test_v30_omni_world_model.py"
+    gate: "All unit tests pass (existing suite + V3.0 missing-modality, spatial, multi-hunk, H=1..4 rollout, EMA, checkpoint tests)."
+  M30_1_quad_modal_corpus:
+    deliverables:
+      - "Synchronized 4-modal full-stack execution corpus (code_diff, dom_0->1, vis_0->1, term_0->1) with fixed CDP vertical clip probe"
+      - "Zero-overlap non-template OSS replay benchmark"
+      - "Asynchronous multi-modal replay pool (29k GitHub + TB 4.1 + V2.6b spatial visual)"
+    gate: "0% repo/app overlap verified; 100% 4-modal alignment; vertical clip labels audited."
+  M30_2_training_and_non_negative_transfer:
+    deliverables:
+      - "scripts/train_v30_omni_world_model.py"
+      - "data/code_jepa_v30_omni.pt"
+      - "docs/v30/v30_ablation_report.json"
+    gate: "Zero negative transfer vs V2.6b/V2.8b/V2.9b/P2 within tolerance; multimodal beats every unimodal ablation on 4-modal OOD and H=2..4."
+  M30_3_unified_service_and_planning:
+    deliverables:
+      - "POST /world-v3/predict and POST /world-v3/plan in scripts/rtx4060_jepa_guard_server.py"
+      - "End-to-end 0-browser multi-step planning benchmark"
+    gate: "Sub-200ms inference on RTX 4060; beats split legacy endpoints on multi-step full-stack planning."
+
+falsification_criteria:
+  F1_negative_transfer: "Unified V3.0 drops > 2.0pp on any unimodal sealed OOD benchmark compared to its dedicated V2.x baseline."
+  F2_no_cross_modal_gain: "Adding DOM + Visual + Terminal fails to improve OOD AUC or H=2..4 rollout accuracy over Code-only on synchronized full-stack tasks."
+  F3_collapse_or_miscalibration: "Effective rank r_eff drops below 12.0 OR temperature-calibrated ECE worsens relative to uncalibrated logits."
+  F4_vram_exceeded: "Training or inference exceeds 8 GB VRAM on RTX 4060 Laptop GPU."

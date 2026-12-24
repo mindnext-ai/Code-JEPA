@@ -1,0 +1,420 @@
+{
+  "elapsed_sec": 130.0,
+  "repo": "more-itertools/more-itertools (sealed external, 0% train overlap)",
+  "test_runner": "Python 3.12 stdlib unittest (zero Docker, zero paid APIs)",
+  "n_candidates_scanned": 24,
+  "n_verified_exec_pairs": 16,
+  "n_multi_file_pairs": 0,
+  "n_long_gt_1600c_pairs": 1,
+  "routed_to_v28b_items": "2/32",
+  "arms": [
+    {
+      "arm": "static_rule",
+      "pair_acc": 0.75,
+      "auc": 0.75,
+      "first_shot_pass_rate": 0.75,
+      "avg_test_runs": 1.25,
+      "avg_expected_ms_vs_blind": 679.8,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": 13.98,
+      "time_saved_vs_run_both_pct": 34.12
+    },
+    {
+      "arm": "l1_gate_only",
+      "pair_acc": 0.5,
+      "auc": 0.5,
+      "first_shot_pass_rate": 0.5,
+      "avg_test_runs": 1.5,
+      "avg_expected_ms_vs_blind": 790.6,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": -0.04,
+      "time_saved_vs_run_both_pct": 23.38
+    },
+    {
+      "arm": "v27c_only",
+      "pair_acc": 0.6875,
+      "auc": 0.7383,
+      "first_shot_pass_rate": 0.6875,
+      "avg_test_runs": 1.3125,
+      "avg_expected_ms_vs_blind": 800.3,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": -1.26,
+      "time_saved_vs_run_both_pct": 22.45
+    },
+    {
+      "arm": "v28b_multihunk_only",
+      "pair_acc": 0.5625,
+      "auc": 0.6523,
+      "first_shot_pass_rate": 0.5625,
+      "avg_test_runs": 1.4375,
+      "avg_expected_ms_vs_blind": 784.5,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": 0.73,
+      "time_saved_vs_run_both_pct": 23.97
+    },
+    {
+      "arm": "v29c_no_dom_only",
+      "pair_acc": 0.625,
+      "auc": 0.6367,
+      "first_shot_pass_rate": 0.625,
+      "avg_test_runs": 1.375,
+      "avg_expected_ms_vs_blind": 801.2,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": -1.38,
+      "time_saved_vs_run_both_pct": 22.36
+    },
+    {
+      "arm": "tri_expert_neural",
+      "pair_acc": 0.6875,
+      "auc": 0.7422,
+      "first_shot_pass_rate": 0.6875,
+      "avg_test_runs": 1.3125,
+      "avg_expected_ms_vs_blind": 795.8,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": -0.69,
+      "time_saved_vs_run_both_pct": 22.88
+    },
+    {
+      "arm": "tri_expert_plus_l1",
+      "pair_acc": 0.6875,
+      "auc": 0.7422,
+      "first_shot_pass_rate": 0.6875,
+      "avg_test_runs": 1.3125,
+      "avg_expected_ms_vs_blind": 796.1,
+      "blind_expected_ms": 790.3,
+      "full_both_ms": 1031.9,
+      "time_saved_vs_blind_pct": -0.73,
+      "time_saved_vs_run_both_pct": 22.85
+    }
+  ],
+  "slice_short_single": {
+    "n_pairs": 15,
+    "static_rule_acc": 0.7667,
+    "l1_gate_acc": 0.5,
+    "v27c_acc": 0.6667,
+    "v28b_acc": 0.5333,
+    "tri_expert_neural_acc": 0.6667,
+    "tri_expert_plus_l1_acc": 0.6667
+  },
+  "slice_multi_or_long": {
+    "n_pairs": 1,
+    "static_rule_acc": 0.5,
+    "l1_gate_acc": 0.5,
+    "v27c_acc": 1.0,
+    "v28b_acc": 1.0,
+    "tri_expert_neural_acc": 1.0,
+    "tri_expert_plus_l1_acc": 1.0
+  },
+  "per_commit": [
+    {
+      "sha": "1f0053e",
+      "subject": "Issue #1396: Improve numeric performance for windowed running_mean",
+      "n_src_files": 1,
+      "diff_len": 482,
+      "n_tests_run": 3,
+      "good_ms": 469.9,
+      "bad_ms": 529.9,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": false,
+      "v28b_ok": false,
+      "tri_l1_ok": false,
+      "tri_l1_scores": [
+        0.3978,
+        0.3869
+      ]
+    },
+    {
+      "sha": "4348a0e",
+      "subject": "Issue 1374: Support slicing for more types, take 2",
+      "n_src_files": 1,
+      "diff_len": 1554,
+      "n_tests_run": 6,
+      "good_ms": 527.0,
+      "bad_ms": 435.0,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0058,
+        0.1927
+      ]
+    },
+    {
+      "sha": "9b2f584",
+      "subject": "Issue 1374: Support slicing for more types",
+      "n_src_files": 1,
+      "diff_len": 665,
+      "n_tests_run": 6,
+      "good_ms": 548.2,
+      "bad_ms": 422.6,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": false,
+      "v28b_ok": false,
+      "tri_l1_ok": false,
+      "tri_l1_scores": [
+        0.058,
+        0.0366
+      ]
+    },
+    {
+      "sha": "7807902",
+      "subject": "Validate platform range before random_product consumes inputs",
+      "n_src_files": 1,
+      "diff_len": 1149,
+      "n_tests_run": 7,
+      "good_ms": 375.7,
+      "bad_ms": 376.0,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0515,
+        0.2712
+      ]
+    },
+    {
+      "sha": "fbd5513",
+      "subject": "fix: validate the chunk size in chunked_even",
+      "n_src_files": 1,
+      "diff_len": 442,
+      "n_tests_run": 10,
+      "good_ms": 521.9,
+      "bad_ms": 423.3,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": false,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0514,
+        0.0852
+      ]
+    },
+    {
+      "sha": "af341af",
+      "subject": "Fix replace() leaking a padding value for an empty iterable",
+      "n_src_files": 1,
+      "diff_len": 852,
+      "n_tests_run": 10,
+      "good_ms": 532.1,
+      "bad_ms": 462.1,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0144,
+        0.6423
+      ]
+    },
+    {
+      "sha": "e6ce1b0",
+      "subject": "Fix peekable slice with negative step and omitted stop unnecessarily caching entire iterable",
+      "n_src_files": 1,
+      "diff_len": 1337,
+      "n_tests_run": 21,
+      "good_ms": 729.1,
+      "bad_ms": 678.4,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0104,
+        0.5567
+      ]
+    },
+    {
+      "sha": "71e070b",
+      "subject": "fix: honour a falsey key in all_unique",
+      "n_src_files": 1,
+      "diff_len": 507,
+      "n_tests_run": 6,
+      "good_ms": 537.2,
+      "bad_ms": 472.2,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": false,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.343,
+        0.4572
+      ]
+    },
+    {
+      "sha": "67fcf64",
+      "subject": "fix: honour a falsey validator in bucket (#1308)",
+      "n_src_files": 1,
+      "diff_len": 738,
+      "n_tests_run": 10,
+      "good_ms": 488.8,
+      "bad_ms": 418.4,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0092,
+        0.6934
+      ]
+    },
+    {
+      "sha": "f89d7a3",
+      "subject": "Issue 1304: make ichunked match chunked for n=0 and negative n",
+      "n_src_files": 1,
+      "diff_len": 446,
+      "n_tests_run": 8,
+      "good_ms": 781.3,
+      "bad_ms": 640.9,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": false,
+      "v28b_ok": false,
+      "tri_l1_ok": false,
+      "tri_l1_scores": [
+        0.0809,
+        0.0437
+      ]
+    },
+    {
+      "sha": "3eb4053",
+      "subject": "Bound zero-cache seekable lookahead storage",
+      "n_src_files": 1,
+      "diff_len": 1156,
+      "n_tests_run": 1,
+      "good_ms": 315.8,
+      "bad_ms": 451.4,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": false,
+      "v28b_ok": false,
+      "tri_l1_ok": false,
+      "tri_l1_scores": [
+        0.1517,
+        0.0065
+      ]
+    },
+    {
+      "sha": "2b8d5cd",
+      "subject": "Issue 1284: don't let a bucket lookup invent a key",
+      "n_src_files": 1,
+      "diff_len": 1928,
+      "n_tests_run": 9,
+      "good_ms": 504.4,
+      "bad_ms": 498.9,
+      "route_good": "v28b",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0039,
+        0.9994
+      ]
+    },
+    {
+      "sha": "def2dab",
+      "subject": "Fix one()/only() dropping a falsy user-supplied exception",
+      "n_src_files": 1,
+      "diff_len": 1402,
+      "n_tests_run": 12,
+      "good_ms": 527.7,
+      "bad_ms": 420.2,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0805,
+        0.1685
+      ]
+    },
+    {
+      "sha": "752799b",
+      "subject": "Preserve numeric_range values during reverse iteration",
+      "n_src_files": 1,
+      "diff_len": 628,
+      "n_tests_run": 23,
+      "good_ms": 743.2,
+      "bad_ms": 676.6,
+      "route_good": "v27c",
+      "rule_ok": false,
+      "l1_ok": false,
+      "v27c_ok": false,
+      "v28b_ok": false,
+      "tri_l1_ok": false,
+      "tri_l1_scores": [
+        0.512,
+        0.0443
+      ]
+    },
+    {
+      "sha": "6b1907d",
+      "subject": "fix: seekable.peek/bool no longer drop items when maxlen is 0",
+      "n_src_files": 1,
+      "diff_len": 644,
+      "n_tests_run": 16,
+      "good_ms": 675.8,
+      "bad_ms": 406.3,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.0102,
+        0.3466
+      ]
+    },
+    {
+      "sha": "ce676d2",
+      "subject": "Do not yield an empty list for an empty iterable when maxsplit is 0",
+      "n_src_files": 1,
+      "diff_len": 906,
+      "n_tests_run": 25,
+      "good_ms": 501.3,
+      "bad_ms": 418.6,
+      "route_good": "v27c",
+      "rule_ok": true,
+      "l1_ok": false,
+      "v27c_ok": true,
+      "v28b_ok": true,
+      "tri_l1_ok": true,
+      "tri_l1_scores": [
+        0.1282,
+        0.2945
+      ]
+    }
+  ]
+}

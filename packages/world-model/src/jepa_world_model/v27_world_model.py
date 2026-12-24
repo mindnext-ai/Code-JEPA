@@ -194,12 +194,29 @@ def evaluate_orthogonal_l1_contract_gate(diff_text: str) -> dict[str, Any]:
     }
 
 
-def classify_diff_route(diff_text: str, *, long_char_threshold: int = 1600) -> dict[str, Any]:
-    """Size/scope-aware dual-expert router grounded in the V2.8b 5-point Pareto frontier.
+def apply_temperature_scaling(prob: float, temperature: float, *, eps: float = 1e-6) -> float:
+    """Apply 1-parameter temperature scaling to a probability (`sigmoid(logit(p) / T)`)."""
+    t = max(1e-3, float(temperature))
+    p = min(1.0 - eps, max(eps, float(prob)))
+    logit = math.log(p / (1.0 - p))
+    scaled = logit / t
+    scaled = max(-40.0, min(40.0, scaled))
+    return float(1.0 / (1.0 + math.exp(-scaled)))
 
-    - Short single-file patches (`n_files <= 1` and `len(diff) <= 1600`) -> `v27c_short_single`
+
+def classify_diff_route(
+    diff_text: str,
+    *,
+    long_char_threshold: int = 1600,
+    has_dom: bool = False,
+) -> dict[str, Any]:
+    """Modality- and scope-aware tri-expert router (backward-compatible with V2.8 dual-expert).
+
+    - When pre-execution `dom_0` telemetry is supplied (`has_dom=True`) -> `v29c_dom_calibrated`
+      (preserves 13 real OSS OOD AUC `0.9616` / `+L1 0.9698` & 4 full-stack OOD `1.0000`).
+    - Otherwise short single-file patches (`n_files <= 1` and `len(diff) <= 1600`) -> `v27c_short_single`
       (preserves M4-C2 `0.7500` / `+L1 0.7917` & `M1 CF-120 +L1 0.9333`).
-    - Multi-file or long diffs (`n_files > 1` or `len(diff) > 1600`) -> `v28b_multihunk_6`
+    - Otherwise multi-file or long diffs (`n_files > 1` or `len(diff) > 1600`) -> `v28b_multihunk_6`
       (preserves 11-repo sealed multi-file AUC `0.9515`, long `>1600c` AUC `0.9497`,
       `kNN OOD 0.9030`, `r_eff 18.20`).
     """
@@ -211,9 +228,15 @@ def classify_diff_route(diff_text: str, *, long_char_threshold: int = 1600) -> d
         n_hdr = sum(1 for ln in txt.splitlines() if ln.startswith("--- "))
         n_files = max(1, n_hdr)
     diff_len = len(txt)
-    use_v28b = (n_files > 1) or (diff_len > long_char_threshold)
+    if has_dom:
+        route = "v29c_dom_calibrated"
+    elif (n_files > 1) or (diff_len > long_char_threshold):
+        route = "v28b_multihunk_6"
+    else:
+        route = "v27c_short_single"
     return {
-        "route": "v28b_multihunk_6" if use_v28b else "v27c_short_single",
+        "route": route,
+        "has_dom": bool(has_dom),
         "n_files": n_files,
         "diff_len": diff_len,
     }
