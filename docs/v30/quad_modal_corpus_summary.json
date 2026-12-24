@@ -1,0 +1,98 @@
+{
+  "elapsed_sec": 434.0,
+  "total_records": 256,
+  "h1_records": 208,
+  "h2_records": 48,
+  "train_apps": [
+    "AlertRules",
+    "BookingSlots",
+    "BudgetLedger",
+    "FeatureFlags",
+    "HabitTracker",
+    "InventoryPOS",
+    "MetricAlerts",
+    "ReleasePipeline",
+    "SupportTickets",
+    "TaskBoard"
+  ],
+  "ood_apps": [
+    "AuditLog",
+    "CourseQueue",
+    "DeployQueue",
+    "ExpenseSplit",
+    "IncidentPager",
+    "QuotaMonitor"
+  ],
+  "train_ood_overlap": [],
+  "quad_modal_alignment_rate": 1.0,
+  "dom_dim": 20,
+  "clip_bug_exec_fail_rate": 1.0,
+  "train_fail_rate": 0.6125,
+  "ood_fail_rate": 0.6146,
+  "by_mutation": {
+    "bug_be_api_key_rename": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_be_drop_guard": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_be_silent_except_pass": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_fe_css_clip_overflow": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_fe_drop_click_listener": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_fe_empty_handler": {
+      "pass": 4,
+      "fail": 12
+    },
+    "bug_fe_js_reference_error": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_fe_strip_style": {
+      "pass": 0,
+      "fail": 16
+    },
+    "bug_fe_wrong_dom_id": {
+      "pass": 0,
+      "fail": 16
+    },
+    "clean_add_badge": {
+      "pass": 16,
+      "fail": 0
+    },
+    "clean_be_upper_guard": {
+      "pass": 16,
+      "fail": 0
+    },
+    "clean_ui_and_be": {
+      "pass": 16,
+      "fail": 0
+    },
+    "clean_ui_border": {
+      "pass": 15,
+      "fail": 1
+    },
+    "h2_clean_to_clean": {
+      "pass": 16,
+      "fail": 0
+    },
+    "h2_clean_to_clip_bug": {
+      "pass": 0,
+      "fail": 16
+    },
+    "h2_clip_bug_to_repair": {
+      "pass": 16,
+      "fail": 0
+    }
+  }
+}

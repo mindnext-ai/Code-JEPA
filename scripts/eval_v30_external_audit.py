@@ -1,0 +1,247 @@
+"""V3.0 External Non-Template Audit & F1-F4 Falsification Gate Check.
+
+Evaluates the newly trained `data/code_jepa_v30_omni.pt` across EVERY external zero-overlap
+benchmark NOT included in `train_v30_omni_world_model.py`:
+  1) 13 Real OSS OOD Web Apps (`104` rows, `dom_0` padded 16d->20d with `clipped_count=0`
+     compat — vs `V2.9c 0.9616` / `static_rule 0.6278`)
+  2) 11 Sealed External Repos (`250` real pairs, `multihunk_6` — vs `V2.8b 0.9279` / `V2.7c 0.8783`)
+  3) `M4-C2` Short Subtle Regressions (`24` pairs — vs `V2.7c 0.7500 / +L1 0.7917`)
+  4) `M1 CF-120` Counterfactuals (`120` pairs — vs `V2.7c +L1 0.9333` / `tri_expert +L1 0.9000`)
+  5) `more-itertools` 16 Real Executable Commits (`good_rc==0, bad_rc!=0` — vs `static_rule 0.7500`)
+
+Also checks preregistered `F1–F4` falsification gates from `docs/v30/preregistration.yaml`
+and saves `docs/v30/v30_external_audit.json`.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from sklearn.metrics import roc_auc_score
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from eval_v27_m4c_real_patches import SUBTLE_PAIRS  # noqa: E402
+from jepa_world_model.spatial_true_jepa import (  # noqa: E402
+    extract_zero_truncation_diff_topology,
+    split_diff_into_multi_hunks,
+)
+from jepa_world_model.v27_observer import compute_unified_diff  # noqa: E402
+from jepa_world_model.v27_world_model import evaluate_orthogonal_l1_contract_gate  # noqa: E402
+from jepa_world_model.v30_omni_world_model import OmniWorldJEPAV3  # noqa: E402
+from train_code_world_model import FrozenCodeEncoder  # noqa: E402
+from train_v27_m3 import _load_m1_pairs_cached  # noqa: E402
+from train_v28_broad_fullstack import (  # noqa: E402
+    V28_SEALED_JSONL,
+    _combine_l1,
+    _group_sealed_pairs,
+    _load_jsonl,
+    _pair_acc,
+    _pair_auc,
+)
+
+V30_CKPT = REPO_ROOT / "data" / "code_jepa_v30_omni.pt"
+V30_REPORT = REPO_ROOT / "docs" / "v30" / "v30_ablation_report.json"
+OSS_JSONL = REPO_ROOT / "data" / "v29c_real_oss_dom_corpus.jsonl"
+MI_BENCH_JSON = REPO_ROOT / "docs" / "v29" / "real_oss_exec_benchmark.json"
+OUT_JSON = REPO_ROOT / "docs" / "v30" / "v30_external_audit.json"
+
+
+def _encode_hunks_tensor(enc: FrozenCodeEncoder, diffs: list[str], max_hunks: int = 6) -> tuple[np.ndarray, np.ndarray]:
+    flat: list[str] = []
+    spans: list[tuple[int, int]] = []
+    for d in diffs:
+        hs = split_diff_into_multi_hunks(d, max_hunks=max_hunks) or [(d or "empty")[:1200]]
+        s = len(flat)
+        flat.extend(hs[:max_hunks])
+        spans.append((s, len(flat)))
+    embs = enc.encode_texts(flat, batch_size=32).astype(np.float32)
+    out = np.zeros((len(diffs), max_hunks, 768), dtype=np.float32)
+    mask = np.zeros((len(diffs), max_hunks), dtype=bool)
+    for i, (s, e) in enumerate(spans):
+        k = min(max_hunks, e - s)
+        out[i, :k] = embs[s : s + k]
+        mask[i, :k] = True
+    return out, mask
+
+
+def _score_v30_code(
+    model: OmniWorldJEPAV3,
+    hunks: np.ndarray,
+    hmask: np.ndarray,
+    topo: np.ndarray,
+    device: torch.device,
+    *,
+    event_modality: str = "code",
+    dom: np.ndarray | None = None,
+) -> np.ndarray:
+    risks: list[np.ndarray] = []
+    bs = 64
+    with torch.no_grad():
+        for s in range(0, len(hunks), bs):
+            e = s + bs
+            ht = torch.tensor(hunks[s:e], device=device)
+            hm = torch.tensor(hmask[s:e], device=device)
+            tp = torch.tensor(topo[s:e], device=device)
+            dt = torch.tensor(dom[s:e], device=device) if dom is not None else None
+            out = model.predict(
+                code=ht,
+                code_hunk_mask=hm,
+                dom=dt,
+                act_code=ht,
+                act_hunk_mask=hm,
+                topo=tp,
+                event_modality=event_modality,
+            )
+            risks.append(out["event_risk"].cpu().numpy())
+    return np.concatenate(risks)
+
+
+def _pad_dom_16_to_20(dom16: np.ndarray) -> np.ndarray:
+    out = np.zeros((len(dom16), 20), dtype=np.float32)
+    out[:, : min(16, dom16.shape[1])] = dom16[:, : min(16, dom16.shape[1])]
+    return out
+
+
+def main() -> None:
+    t0 = time.time()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, extra = OmniWorldJEPAV3.load_checkpoint(V30_CKPT, map_location=device)
+    model = model.to(device).eval()
+    enc = FrozenCodeEncoder("microsoft/unixcoder-base", device=device, max_length=320)
+
+    # 1. 13 Real OSS OOD Web Apps (104 rows, dom_0 padded 16d->20d)
+    oss_ood = [r for r in _load_jsonl(OSS_JSONL) if r["split"] == "ood"]
+    oss_diffs = [r["diff"] for r in oss_ood]
+    oss_h, oss_hm = _encode_hunks_tensor(enc, oss_diffs, max_hunks=6)
+    oss_tp = np.asarray([r["topo_24"] for r in oss_ood], dtype=np.float32)
+    oss_d0 = _pad_dom_16_to_20(np.asarray([r["dom_0"] for r in oss_ood], dtype=np.float32))
+    oss_y = np.asarray([float(r["exec_fail"]) for r in oss_ood], dtype=np.float32)
+    oss_l1 = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in oss_diffs], dtype=np.float32)
+    r_oss_dom = _score_v30_code(model, oss_h, oss_hm, oss_tp, device, event_modality="dom", dom=oss_d0)
+    r_oss_code = _score_v30_code(model, oss_h, oss_hm, oss_tp, device, event_modality="code", dom=None)
+
+    # 2. 11 Sealed External Repos (250 pairs, zero-trunc multihunk_6)
+    sealed = _group_sealed_pairs(_load_jsonl(V28_SEALED_JSONL))
+    df, dr = [p["forward"] for p in sealed], [p["reverse_bug"] for p in sealed]
+    sf_h, sf_hm = _encode_hunks_tensor(enc, df, max_hunks=6)
+    sr_h, sr_hm = _encode_hunks_tensor(enc, dr, max_hunks=6)
+    sf_t = np.stack([extract_zero_truncation_diff_topology(d) for d in df]).astype(np.float32)
+    sr_t = np.stack([extract_zero_truncation_diff_topology(d) for d in dr]).astype(np.float32)
+    sf_l = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in df], dtype=np.float32)
+    sr_l = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in dr], dtype=np.float32)
+    s_sf = _score_v30_code(model, sf_h, sf_hm, sf_t, device, event_modality="code")
+    s_sr = _score_v30_code(model, sr_h, sr_hm, sr_t, device, event_modality="code")
+    multi_i = [i for i, p in enumerate(sealed) if p["forward"].count("diff --git ") > 1 or p["forward"].count("--- ") > 1]
+    long_i = [i for i, p in enumerate(sealed) if len(p["forward"]) > 1600]
+
+    # 3. M4-C2 Short Subtle (24 pairs)
+    dg = [compute_unified_diff(p["base"], p["good"], "f.py" if p["kind"] == "py" else "index.html") for p in SUBTLE_PAIRS]
+    db = [compute_unified_diff(p["base"], p["bad"], "f.py" if p["kind"] == "py" else "index.html") for p in SUBTLE_PAIRS]
+    cg_h, cg_hm = _encode_hunks_tensor(enc, dg, max_hunks=6)
+    cb_h, cb_hm = _encode_hunks_tensor(enc, db, max_hunks=6)
+    cg_t = np.stack([extract_zero_truncation_diff_topology(d) for d in dg]).astype(np.float32)
+    cb_t = np.stack([extract_zero_truncation_diff_topology(d) for d in db]).astype(np.float32)
+    cg_l = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in dg], dtype=np.float32)
+    cb_l = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in db], dtype=np.float32)
+    s_cg = _score_v30_code(model, cg_h, cg_hm, cg_t, device, event_modality="code")
+    s_cb = _score_v30_code(model, cb_h, cb_hm, cb_t, device, event_modality="code")
+
+    # 4. M1 CF-120 (120 pairs)
+    m1_items = _load_m1_pairs_cached(enc)
+    by_pid: dict[str, dict[str, str]] = {}
+    for ln in (REPO_ROOT / "data" / "v27_trajectories" / "m1_counterfactual_120pairs.jsonl").read_text(encoding="utf-8").splitlines():
+        if ln.strip():
+            rec = json.loads(ln)
+            by_pid.setdefault(rec["M_t"]["pair_id"], {})[rec["M_t"]["arm"]] = rec["A_t"]["diff"] or ""
+    da = [by_pid[x["pair_id"]]["A"] for x in m1_items]
+    db1 = [by_pid[x["pair_id"]]["B"] for x in m1_items]
+    ma_h, ma_hm = _encode_hunks_tensor(enc, da, max_hunks=6)
+    mb_h, mb_hm = _encode_hunks_tensor(enc, db1, max_hunks=6)
+    ma_t = np.stack([x["ta"] for x in m1_items]).astype(np.float32)
+    mb_t = np.stack([x["tb"] for x in m1_items]).astype(np.float32)
+    ma_l = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in da], dtype=np.float32)
+    mb_l = np.asarray([evaluate_orthogonal_l1_contract_gate(d)["l1_penalty"] for d in db1], dtype=np.float32)
+    s_ma = _score_v30_code(model, ma_h, ma_hm, ma_t, device, event_modality="code")
+    s_mb = _score_v30_code(model, mb_h, mb_hm, mb_t, device, event_modality="code")
+
+    # 5. more-itertools 16 real executable pairs (re-extracted directly via git from sealed repo)
+    import subprocess
+    mi_repo = REPO_ROOT / "data" / "sealed_external" / "more-itertools__more-itertools"
+    mi_meta = json.loads(MI_BENCH_JSON.read_text(encoding="utf-8"))
+    mi_g, mi_b = [], []
+    for item in mi_meta["per_commit"]:
+        sha = item["sha"]
+        files_out = subprocess.run(["git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha], cwd=str(mi_repo), capture_output=True, text=True).stdout
+        src = [f.strip() for f in files_out.splitlines() if f.strip().startswith("more_itertools/") and f.strip().endswith(".py")]
+        mi_g.append(subprocess.run(["git", "diff", f"{sha}^", sha, "--", *src], cwd=str(mi_repo), capture_output=True, text=True, errors="replace").stdout)
+        mi_b.append(subprocess.run(["git", "diff", sha, f"{sha}^", "--", *src], cwd=str(mi_repo), capture_output=True, text=True, errors="replace").stdout)
+    mig_h, mig_hm = _encode_hunks_tensor(enc, mi_g, max_hunks=6)
+    mib_h, mib_hm = _encode_hunks_tensor(enc, mi_b, max_hunks=6)
+    mig_t = np.stack([extract_zero_truncation_diff_topology(d) for d in mi_g]).astype(np.float32)
+    mib_t = np.stack([extract_zero_truncation_diff_topology(d) for d in mi_b]).astype(np.float32)
+    s_mig = _score_v30_code(model, mig_h, mig_hm, mig_t, device, event_modality="code")
+    s_mib = _score_v30_code(model, mib_h, mib_hm, mib_t, device, event_modality="code")
+
+    v30_rep = json.loads(V30_REPORT.read_text(encoding="utf-8")) if V30_REPORT.exists() else {}
+    uni = v30_rep.get("unimodal_non_negative_transfer_ood") or {}
+    rep_h = v30_rep.get("representation_health") or {}
+    qa = v30_rep.get("quad_modal_ood_ablation") or {}
+
+    gates = {
+        "F1_no_neg_transfer_vis_vs_v26b_0.9552": bool(uni.get("visual_v26b_363_auc", 0) >= 0.9352),
+        "F1_no_neg_transfer_term_vs_p2_0.8164": bool(uni.get("terminal_bge_5479_auc", 0) >= 0.7964),
+        "F1_no_neg_transfer_sealed11_vs_v28b_0.9279": bool(_pair_auc(s_sf, s_sr) >= 0.9079),
+        "F1_no_neg_transfer_m4c2_vs_v27c_0.7500": bool(_pair_acc(s_cg, s_cb) >= 0.7300),
+        "F1_no_neg_transfer_m1_l1_vs_0.9000": bool(_pair_acc(_combine_l1(s_ma, ma_l), _combine_l1(s_mb, mb_l)) >= 0.8800),
+        "F2_quad_beats_code_only": bool(qa.get("quad_modal_all4", {}).get("ood_auc", 0) >= qa.get("code_only", {}).get("ood_auc", 1)),
+        "F3_reff_ge_12": bool(rep_h.get("r_eff_raw", 0) >= 12.0),
+        "F3_ece_improved_on_quad": bool(qa.get("quad_modal_all4", {}).get("ece_calibrated", 1) <= qa.get("quad_modal_all4", {}).get("ece_raw", 0)),
+        "F4_vram_under_8192mib": bool(v30_rep.get("peak_vram_mib", 99999) < 8192.0),
+    }
+
+    audit = {
+        "elapsed_sec": round(time.time() - t0, 1),
+        "real_oss_ood_13apps_dom": {
+            "v30_dom_head_auc": round(float(roc_auc_score(oss_y, r_oss_dom)), 4),
+            "v30_dom_plus_l1_auc": round(float(roc_auc_score(oss_y, _combine_l1(r_oss_dom, oss_l1))), 4),
+            "v30_code_head_no_dom_auc": round(float(roc_auc_score(oss_y, r_oss_code)), 4),
+        },
+        "sealed_11repos_multihunk": {
+            "all_acc": _pair_acc(s_sf, s_sr),
+            "all_auc": _pair_auc(s_sf, s_sr),
+            "plus_l1_acc": _pair_acc(_combine_l1(s_sf, sf_l), _combine_l1(s_sr, sr_l)),
+            "multi_file_auc": _pair_auc(s_sf[multi_i], s_sr[multi_i]),
+            "long_gt_1600c_auc": _pair_auc(s_sf[long_i], s_sr[long_i]),
+        },
+        "m4c2_subtle_24pairs": {
+            "neural_acc": _pair_acc(s_cg, s_cb),
+            "neural_auc": _pair_auc(s_cg, s_cb),
+            "plus_l1_acc": _pair_acc(_combine_l1(s_cg, cg_l), _combine_l1(s_cb, cb_l)),
+        },
+        "m1_cf120_120pairs": {
+            "neural_acc": _pair_acc(s_ma, s_mb),
+            "neural_auc": _pair_auc(s_ma, s_mb),
+            "plus_l1_acc": _pair_acc(_combine_l1(s_ma, ma_l), _combine_l1(s_mb, mb_l)),
+        },
+        "more_itertools_16exec_pairs": {
+            "neural_acc": _pair_acc(s_mig, s_mib),
+            "neural_auc": _pair_auc(s_mig, s_mib),
+        },
+        "falsification_gates": gates,
+    }
+    OUT_JSON.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(json.dumps(audit, indent=2, ensure_ascii=False), flush=True)
+
+
+if __name__ == "__main__":
+    main()

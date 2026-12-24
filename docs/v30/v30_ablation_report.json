@@ -1,0 +1,57 @@
+{
+  "elapsed_sec": 309.8,
+  "device": "cuda",
+  "seed": 42,
+  "trainable_params": 14925544,
+  "peak_vram_mib": 806.9,
+  "calibrated_temperatures": {
+    "dom": 1.0,
+    "visual": 0.9988,
+    "code": 0.9932,
+    "terminal": 0.8794
+  },
+  "quad_modal_ood_ablation": {
+    "code_only": {
+      "ood_auc": 0.9932,
+      "ece_raw": 0.0128,
+      "ece_calibrated": 0.0128
+    },
+    "code_plus_dom": {
+      "ood_auc": 0.994,
+      "ece_raw": 0.0128,
+      "ece_calibrated": 0.0128
+    },
+    "code_plus_vis": {
+      "ood_auc": 0.994,
+      "ece_raw": 0.0128,
+      "ece_calibrated": 0.0128
+    },
+    "quad_modal_all4": {
+      "ood_auc": 0.9947,
+      "ece_raw": 0.0128,
+      "ece_calibrated": 0.0128
+    }
+  },
+  "quad_modal_h2_rollout_ood": {
+    "n_chains": 18,
+    "h2_risk_auc": 1.0,
+    "h2_plan_score_auc": 1.0
+  },
+  "cross_modal_latent_cosines_ood": {
+    "z_shared": 0.7866,
+    "z_dom": 0.9874,
+    "z_vis": 0.9964,
+    "z_term": 0.9968
+  },
+  "unimodal_non_negative_transfer_ood": {
+    "visual_v26b_363_auc": 1.0,
+    "code_4repo_7761_auc": 0.8254,
+    "code_4repo_7761_pair_acc": 0.8215,
+    "terminal_bge_5479_auc": 0.6288
+  },
+  "representation_health": {
+    "r_eff_raw": 13.63,
+    "r_eff_centered": 13.63,
+    "knn_ood_auroc": 0.8627
+  }
+}

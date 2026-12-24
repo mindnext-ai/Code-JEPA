@@ -1,0 +1,39 @@
+{
+  "elapsed_sec": 61.8,
+  "peak_vram_mib": 1599.5,
+  "trainable_params": 23931699,
+  "checkpoint": "data\\code_jepa_v27d_e2e_short.pt",
+  "checkpoint_mib": 125.64,
+  "pretrain_v3_1tok": {
+    "more_itertools_acc": 0.1562,
+    "more_itertools_auc": 0.4531,
+    "m4c2_acc": 0.6667
+  },
+  "v27d_e2e_short": {
+    "more_itertools_16exec": {
+      "acc": 0.6875,
+      "auc": 0.5938
+    },
+    "m4c2_24pairs": {
+      "neural_acc": 0.75,
+      "neural_auc": 0.5347,
+      "plus_l1_acc": 0.7083
+    },
+    "m1_cf120_120pairs": {
+      "neural_acc": 0.6042,
+      "neural_auc": 0.508,
+      "plus_l1_acc": 0.7708
+    },
+    "sealed_11repos_250pairs": {
+      "neural_acc": 0.94,
+      "neural_auc": 0.9507,
+      "plus_l1_acc": 0.936
+    },
+    "code_4repo_ood": {
+      "n_pairs": 962,
+      "pair_acc": 0.9127,
+      "auc": 0.9183
+    }
+  },
+  "header_shortcut_sanitized": true
+}
