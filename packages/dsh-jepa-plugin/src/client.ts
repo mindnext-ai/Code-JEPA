@@ -17,7 +17,7 @@ import type {
   VisualPlanCandidate,
   WorldV3PlanResponse,
   WorldV3PredictRankResponse,
-  WorldV3PredictResult,
+  WorldV3PredictResponse,
 } from './types.ts'
 
 export interface JepaClientOptions {
@@ -176,19 +176,23 @@ export class JepaWorldModelClient {
 
   async worldV3Predict(params: {
     readonly diff: string
+    readonly currentCode?: string
     readonly name?: string
     readonly dom0?: readonly number[]
     readonly term0?: string
     readonly currentImagePath?: string
+    readonly currentImageBase64?: string
     readonly visGlobal?: readonly number[]
     readonly eventModality?: string
-  }): Promise<WorldV3PredictResult> {
-    return this.post<WorldV3PredictResult>('/world-v3/predict', {
+  }): Promise<WorldV3PredictResponse> {
+    return this.post<WorldV3PredictResponse>('/world-v3/predict', {
       diff: params.diff,
       name: params.name ?? 'diff',
+      ...(params.currentCode ? { current_code: params.currentCode } : {}),
       ...(params.dom0 ? { dom_0: params.dom0 } : {}),
       ...(params.term0 ? { term_0: params.term0 } : {}),
       ...(params.currentImagePath ? { current_image_path: params.currentImagePath } : {}),
+      ...(params.currentImageBase64 ? { current_image_base64: params.currentImageBase64 } : {}),
       ...(params.visGlobal ? { vis_global: params.visGlobal } : {}),
       ...(params.eventModality ? { event_modality: params.eventModality } : {}),
     })
@@ -198,25 +202,31 @@ export class JepaWorldModelClient {
     patches: ReadonlyArray<{
       readonly name: string
       readonly diff: string
+      readonly current_code?: string
       readonly dom_0?: readonly number[]
       readonly term_0?: string
       readonly current_image_path?: string
+      readonly current_image_base64?: string
       readonly vis_global?: readonly number[]
       readonly event_modality?: string
     }>,
     sharedContext?: {
+      readonly currentCode?: string
       readonly dom0?: readonly number[]
       readonly term0?: string
       readonly currentImagePath?: string
+      readonly currentImageBase64?: string
       readonly visGlobal?: readonly number[]
       readonly eventModality?: string
     },
   ): Promise<WorldV3PredictRankResponse> {
     return this.post<WorldV3PredictRankResponse>('/world-v3/predict', {
       patches,
+      ...(sharedContext?.currentCode ? { current_code: sharedContext.currentCode } : {}),
       ...(sharedContext?.dom0 ? { dom_0: sharedContext.dom0 } : {}),
       ...(sharedContext?.term0 ? { term_0: sharedContext.term0 } : {}),
       ...(sharedContext?.currentImagePath ? { current_image_path: sharedContext.currentImagePath } : {}),
+      ...(sharedContext?.currentImageBase64 ? { current_image_base64: sharedContext.currentImageBase64 } : {}),
       ...(sharedContext?.visGlobal ? { vis_global: sharedContext.visGlobal } : {}),
       ...(sharedContext?.eventModality ? { event_modality: sharedContext.eventModality } : {}),
     })
@@ -224,9 +234,11 @@ export class JepaWorldModelClient {
 
   async worldV3Plan(params: {
     readonly candidateDiffs: ReadonlyArray<VisualPlanCandidate>
+    readonly currentCode?: string
     readonly dom0?: readonly number[]
     readonly term0?: string
     readonly currentImagePath?: string
+    readonly currentImageBase64?: string
     readonly visGlobal?: readonly number[]
     readonly horizon?: number
     readonly beamWidth?: number
@@ -240,9 +252,11 @@ export class JepaWorldModelClient {
       beam_width: params.beamWidth ?? 4,
       allow_repeat: params.allowRepeat ?? false,
       top_k: params.topK ?? 5,
+      ...(params.currentCode ? { current_code: params.currentCode } : {}),
       ...(params.dom0 ? { dom_0: params.dom0 } : {}),
       ...(params.term0 ? { term_0: params.term0 } : {}),
       ...(params.currentImagePath ? { current_image_path: params.currentImagePath } : {}),
+      ...(params.currentImageBase64 ? { current_image_base64: params.currentImageBase64 } : {}),
       ...(params.visGlobal ? { vis_global: params.visGlobal } : {}),
       ...(params.eventModality ? { event_modality: params.eventModality } : {}),
     })

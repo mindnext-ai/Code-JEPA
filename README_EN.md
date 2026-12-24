@@ -22,13 +22,14 @@ Completed milestone **`M30.3`** from [preregistration.yaml](docs/v30/preregistra
 
 | RTX 4060 Service Latency (3 warm-up + 20 timed calls, gate `p95 < 200 ms`) | `mean_ms` | `p50_ms` | **`p95_ms`** | `max_ms` | Gate |
 |---|---:|---:|---:|---:|---|
-| `world_v3_predict` (`code + dom_0`) | `11.92` | `11.62` | **`14.02`** | `15.65` | PASS |
-| `world_v3_predict` (full 4-modal + local PNG CLIP) | `41.74` | `41.50` | **`45.24`** | `47.16` | PASS |
-| `world_v3_plan` (`H=2` / 4 cands / `beam=4`, `code + dom_0`) | `25.02` | `24.77` | **`27.20`** | `27.79` | PASS |
-| `world_v3_plan` (`H=2` / 4 cands / `beam=4`, full 4-modal + PNG) | `55.13` | `54.73` | **`57.42`** | `60.53` | PASS |
+| `world_v3_predict` (`code + dom_0`) | `11.66` | `11.46` | **`13.64`** | `14.31` | PASS |
+| `world_v3_predict` (full 4-modal + local PNG CLIP) | `39.47` | `38.89` | **`42.22`** | `43.95` | PASS |
+| `world_v3_plan` (`H=2` / 4 cands / `beam=4`, `code + dom_0`) | `24.30` | `23.79` | **`26.71`** | `30.84` | PASS |
+| `world_v3_plan` (`H=2` / 4 cands / `beam=4`, full 4-modal + PNG) | `51.43` | `51.37` | **`54.26`** | `54.34` | PASS |
 
-- **Scope note**: Suite 1 and Suite 2 use the `6` unseen OOD apps from the `V3.0` quad-modal corpus (`0%` app overlap, shared mutation templates); this benchmark validates end-to-end multi-step service correctness, trajectory ranking relative to legacy 1-step endpoints, and `< 60 ms` 4-modal latency on RTX 4060.
-- **Verification**: Live localhost HTTP roundtrip (`GET /health`, `POST /world-v3/predict` single/batch, `POST /world-v3/plan` `26.34 ms`) passed; Python **`100/100 PASS`**; TypeScript **`7/7 PASS`**.
+- **Scope note**: Suite 1 and Suite 2 use the `6` unseen OOD apps from the `V3.0` quad-modal corpus (`0%` app overlap, shared mutation templates); this benchmark validates end-to-end multi-step service correctness, trajectory ranking relative to legacy 1-step endpoints, and `< 55 ms` 4-modal latency on RTX 4060.
+- **State isolation, deduplication & hardening**: Initial code state (`current_code`) is encoded separately from proposed diffs (when omitted, a neutral masked prior is used instead of candidate-set averaging, with exact real-hunk validity masks); `allow_repeat=False` deduplicates by canonical diff content, marks early-stopped plans `incomplete=true`, and returns clamped search limits and `steps_planned`; HTTP handlers enforce body/batch/diff size caps, authorized directory allowlisting for `current_image_path` (`403` outside allowlist, plus `current_image_base64` upload support), and optional Bearer auth (`JEPA_GUARD_API_TOKEN`).
+- **Verification**: Live localhost HTTP roundtrip (`GET /health`, `POST /world-v3/predict` single & scrambled-batch ascending-risk verification, `POST /world-v3/plan` `22.75 ms` including `horizon=9→4` clamp check), unauthorized image path (`403`), and oversized batch (`400`) all passed; Python **`100/100 PASS`**; TypeScript **`7/7 PASS`**.
 - Script & raw log: [eval_v30_m30_3_planning.py](scripts/eval_v30_m30_3_planning.py) · [m30_3_planning_report.json](docs/v30/m30_3_planning_report.json).
 
 ### 1.2 V3.0 Quad-Modal World Model (`OmniWorldJEPAV3`), V2.7d Leak-Free Short Expert & 43-Pair Real Executable OSS Benchmark

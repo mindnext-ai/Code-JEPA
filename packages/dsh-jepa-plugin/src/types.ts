@@ -262,9 +262,15 @@ export interface RoutedGuardDiffRankResponse {
   readonly ranked: RoutedGuardDiffResult[]
 }
 
+export interface WorldV3PredictSkippedResult {
+  readonly ok: boolean
+  readonly skipped: true
+  readonly reason: string
+}
+
 export interface WorldV3PredictResult {
   readonly ok?: boolean
-  readonly skipped?: boolean
+  readonly skipped?: false
   readonly reason?: string
   readonly name: string
   readonly model_version: string
@@ -285,6 +291,8 @@ export interface WorldV3PredictResult {
   readonly rank?: number
 }
 
+export type WorldV3PredictResponse = WorldV3PredictResult | WorldV3PredictSkippedResult
+
 export interface WorldV3PredictRankResponse {
   readonly ok: boolean
   readonly ranked: WorldV3PredictResult[]
@@ -293,6 +301,10 @@ export interface WorldV3PredictRankResponse {
 export interface WorldV3PlanItem {
   readonly actions: string[]
   readonly action_indices: number[]
+  readonly steps_planned?: number
+  readonly requested_horizon?: number
+  readonly effective_horizon?: number
+  readonly incomplete?: boolean
   readonly plan_score: number
   readonly final_value: number
   readonly max_risk: number
@@ -313,6 +325,10 @@ export interface WorldV3PlanResponse {
   readonly modalities_present: string[]
   readonly horizon: number
   readonly beam_width: number
+  readonly requested_horizon?: number
+  readonly requested_beam_width?: number
+  readonly steps_planned?: number
+  readonly incomplete?: boolean
   readonly n_candidates: number
   readonly best_plan: WorldV3PlanItem | null
   readonly plans: WorldV3PlanItem[]

@@ -23,13 +23,14 @@
 
 | RTX 4060 实测服务延迟（预热 3 次 + 计时 20 次，门禁 `p95 < 200 ms`） | `mean_ms` | `p50_ms` | **`p95_ms`** | `max_ms` | 门禁结果 |
 |---|---:|---:|---:|---:|---|
-| `world_v3_predict`（`code + dom_0`） | `11.92` | `11.62` | **`14.02`** | `15.65` | PASS |
-| `world_v3_predict`（四模态全量 + 本地 PNG CLIP 编码） | `41.74` | `41.50` | **`45.24`** | `47.16` | PASS |
-| `world_v3_plan`（`H=2` / 4 候选 / `beam=4`, `code + dom_0`） | `25.02` | `24.77` | **`27.20`** | `27.79` | PASS |
-| `world_v3_plan`（`H=2` / 4 候选 / `beam=4`, 四模态全量 + PNG） | `55.13` | `54.73` | **`57.42`** | `60.53` | PASS |
+| `world_v3_predict`（`code + dom_0`） | `11.66` | `11.46` | **`13.64`** | `14.31` | PASS |
+| `world_v3_predict`（四模态全量 + 本地 PNG CLIP 编码） | `39.47` | `38.89` | **`42.22`** | `43.95` | PASS |
+| `world_v3_plan`（`H=2` / 4 候选 / `beam=4`, `code + dom_0`） | `24.30` | `23.79` | **`26.71`** | `30.84` | PASS |
+| `world_v3_plan`（`H=2` / 4 候选 / `beam=4`, 四模态全量 + PNG） | `51.43` | `51.37` | **`54.26`** | `54.34` | PASS |
 
-- **局限性说明**：Suite 1 与 Suite 2 采用 `V3.0` 四模态语料中的 `6` 个未见应用（与训练集 `0%` 应用重叠，但共享变更模板）；本实验主要验证统一多步规划接口的端到端正确性、相对旧单步接口的序列排序优势以及 `< 60 ms` 四模态推理延迟。
-- **HTTP 回环冒烟与测试验证**：`GET /health`、`POST /world-v3/predict`（单条/批量）、`POST /world-v3/plan`（`26.34 ms`）均返回 `200 OK`；Python 单元测试 **`100/100 PASS`**；TypeScript 插件测试 **`7/7 PASS`**。
+- **局限性说明**：Suite 1 与 Suite 2 采用 `V3.0` 四模态语料中的 `6` 个未见应用（与训练集 `0%` 应用重叠，但共享变更模板）；本实验主要验证统一多步规划接口的端到端正确性、相对旧单步接口的序列排序优势以及 `< 55 ms` 四模态推理延迟。
+- **状态隔离、去重与安全加固**：初始代码态（`current_code`）与候选动作 diff 严格分离编码（未传 `current_code` 时采用掩码先验而非候选均值，且仅对真实 hunk 置有效掩码）；`allow_repeat=False` 按规范化 diff 内容去重，提前终止方案标记 `incomplete=true` 并回传实际裁剪后的搜索上限与 `steps_planned`；服务端强制校验请求体/批量/单条 diff 长度上限、`current_image_path` 授权目录白名单（越权返回 `403`，支持 `current_image_base64` 上传）与可选 Bearer 鉴权（`JEPA_GUARD_API_TOKEN`）。
+- **HTTP 回环冒烟与测试验证**：`GET /health`、`POST /world-v3/predict`（单条/乱序批量风险升序校验）、`POST /world-v3/plan`（`22.75 ms`，含 `horizon=9→4` 裁剪校验）、越权图片路径（`403`）与超限批量（`400`）均通过；Python 单元测试 **`100/100 PASS`**；TypeScript 插件测试 **`7/7 PASS`**。
 - 脚本与原始日志：[eval_v30_m30_3_planning.py](scripts/eval_v30_m30_3_planning.py) · [m30_3_planning_report.json](docs/v30/m30_3_planning_report.json)。
 
 ### 1.2 V3.0 四模态统一世界模型（`OmniWorldJEPAV3`）、V2.7d 去泄漏短专家与 43 对真实开源可执行回归基准

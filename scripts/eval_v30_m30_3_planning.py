@@ -26,6 +26,7 @@ import os
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -92,6 +93,21 @@ def _http_json(url: str, payload: dict[str, Any] | None = None) -> dict[str, Any
     with urllib.request.urlopen(req, timeout=30) as resp:
         assert resp.status == 200, f"HTTP {resp.status} for {url}"
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _http_status(url: str, payload: dict[str, Any]) -> int:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return int(resp.status)
+    except urllib.error.HTTPError as exc:
+        return int(exc.code)
 
 
 def _encode_hunks_np(enc: FrozenCodeEncoder, diffs: list[str], max_hunks: int = 6) -> tuple[np.ndarray, np.ndarray]:
@@ -185,13 +201,10 @@ def main() -> None:
             }
             for k in range(4)
         ]
-        code0_t = torch.stack([c["act_code"] for c in cand_actions], dim=0).mean(dim=0)
-        cm0_t = torch.ones((code0_t.shape[0],), dtype=torch.bool)
-
         p_cd = planner.plan_beam(
             candidate_actions=cand_actions,
-            code_0=code0_t,
-            code_hunk_mask_0=cm0_t,
+            code_0=None,
+            code_hunk_mask_0=None,
             dom_0=torch.tensor(dom0_20),
             horizon=2,
             beam_width=4,
@@ -205,8 +218,8 @@ def main() -> None:
 
         p_q4 = planner.plan_beam(
             candidate_actions=cand_actions,
-            code_0=code0_t,
-            code_hunk_mask_0=cm0_t,
+            code_0=None,
+            code_hunk_mask_0=None,
             term_0=torch.tensor(t0_vec),
             dom_0=torch.tensor(dom0_20),
             vis_patches_0=torch.tensor(v0_patches),
@@ -355,18 +368,41 @@ def main() -> None:
         p_single = _http_json(f"{base_url}/world-v3/predict", {"name": "border", "diff": s_cands[0]["diff"], "dom_0": s_dom0})
         assert p_single["ok"] is True and p_single["model_version"] == "v3.0_omni_world_model"
 
-        p_batch = _http_json(f"{base_url}/world-v3/predict", {"patches": s_cands, "dom_0": s_dom0})
-        assert p_batch["ok"] is True and len(p_batch["ranked"]) == 4 and p_batch["ranked"][0]["rank"] == 1
+        s_cands_scrambled = [s_cands[2], s_cands[3], s_cands[0], s_cands[1]]
+        p_batch = _http_json(f"{base_url}/world-v3/predict", {"patches": s_cands_scrambled, "dom_0": s_dom0})
+        assert p_batch["ok"] is True and len(p_batch["ranked"]) == 4
+        assert [x["rank"] for x in p_batch["ranked"]] == [1, 2, 3, 4]
+        batch_risks = [float(x["combined_risk"]) for x in p_batch["ranked"]]
+        assert batch_risks == sorted(batch_risks), f"Batch not sorted by combined_risk: {batch_risks}"
+        assert p_batch["ranked"][0]["name"] in CLEAN_MUTS, f"Unexpected top1: {p_batch['ranked'][0]['name']}"
+        assert p_batch["ranked"][-1]["name"] not in CLEAN_MUTS, f"Unexpected worst: {p_batch['ranked'][-1]['name']}"
 
         pl_resp = _http_json(f"{base_url}/world-v3/plan", {"candidate_diffs": s_cands, "dom_0": s_dom0, "horizon": 2, "beam_width": 4})
         assert pl_resp["ok"] is True and pl_resp["mode"] == "zero_browser_omni_v3_beam_mpc" and pl_resp["best_plan"] is not None
+        assert pl_resp["horizon"] == 2 and pl_resp["beam_width"] == 4
+        assert pl_resp["steps_planned"] == 2 and pl_resp["incomplete"] is False
+
+        pl_clamped = _http_json(f"{base_url}/world-v3/plan", {"candidate_diffs": s_cands, "dom_0": s_dom0, "horizon": 9, "beam_width": 4})
+        assert pl_clamped["horizon"] == 4 and pl_clamped["requested_horizon"] == 9 and pl_clamped["incomplete"] is True
+
+        outside_img = str(Path(os.environ.get("SystemRoot", "C:\\Windows")) / "win.ini")
+        outside_img_status = _http_status(f"{base_url}/world-v3/predict", {"diff": s_cands[0]["diff"], "current_image_path": outside_img})
+        assert outside_img_status == 403, f"Expected 403 for unauthorized image path, got {outside_img_status}"
+
+        oversized_batch_status = _http_status(f"{base_url}/world-v3/plan", {"candidate_diffs": [s_cands[0]] * 33, "dom_0": s_dom0})
+        assert oversized_batch_status == 400, f"Expected 400 for >32 candidates, got {oversized_batch_status}"
 
         http_smoke = {
             "ok": True,
             "health_v30_loaded": h_resp["rtx4060_guard"]["v30_loaded"],
             "single_decision": p_single["decision"],
             "batch_top1": p_batch["ranked"][0]["name"],
+            "batch_risk_sorted": True,
             "plan_best_actions": pl_resp["best_plan"]["actions"],
+            "plan_steps_planned": pl_resp["steps_planned"],
+            "plan_clamped_horizon_ok": True,
+            "unauthorized_image_status": outside_img_status,
+            "oversized_batch_status": oversized_batch_status,
             "plan_latency_ms": pl_resp["latency_ms"],
         }
     finally:

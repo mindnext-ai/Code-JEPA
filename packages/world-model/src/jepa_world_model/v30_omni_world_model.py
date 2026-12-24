@@ -281,11 +281,17 @@ class _DecomposableOmniEncoderV3(nn.Module):
         vis_patches: torch.Tensor | None = None,
         vis_global: torch.Tensor | None = None,
         apply_modality_dropout: bool = False,
+        batch_size: int | None = None,
     ) -> dict[str, torch.Tensor]:
         ref = next((t for t in (code, term, dom, vis_patches, vis_global) if t is not None), None)
         if ref is None:
-            raise ValueError("At least one modality input must be provided to OmniWorldJEPAV3.")
-        Bsz, dev, dt = ref.shape[0], ref.device, ref.dtype
+            if batch_size is None:
+                raise ValueError("At least one modality input must be provided to OmniWorldJEPAV3.")
+            Bsz = int(batch_size)
+            dev = self.cls_token.device
+            dt = self.cls_token.dtype
+        else:
+            Bsz, dev, dt = ref.shape[0], ref.device, ref.dtype
         B_dim, K, S = self.cfg.branch_dim, self.cfg.num_vis_tokens, self.cfg.shared_dim
 
         has_vis = (vis_patches is not None) or (vis_global is not None)
@@ -549,6 +555,8 @@ class OmniWorldJEPAV3(nn.Module):
         event_modality: str = "shared",
         apply_modality_dropout: bool = False,
     ) -> dict[str, Any]:
+        no_state_inputs = all(t is None for t in (code, term, dom, vis_patches, vis_global))
+        inferred_bsz = int(act_code.shape[0]) if no_state_inputs else None
         z0 = self.online_enc(
             code=code,
             code_hunk_mask=code_hunk_mask,
@@ -557,6 +565,7 @@ class OmniWorldJEPAV3(nn.Module):
             vis_patches=vis_patches,
             vis_global=vis_global,
             apply_modality_dropout=apply_modality_dropout,
+            batch_size=inferred_bsz,
         )
         act_emb = self.encode_action(act_code, topo, act_hunk_mask=act_hunk_mask)
         step_out = self.predict_from_latent(
@@ -810,7 +819,8 @@ class OmniWorldV3BeamPlanner:
 
         self.model.eval()
         dev = self.device
-        H = max(1, min(int(self.model.cfg.max_horizon), int(horizon)))
+        requested_horizon = int(horizon)
+        H = max(1, min(int(self.model.cfg.max_horizon), requested_horizon))
         B_w = max(1, int(beam_width))
         k_out = max(1, int(top_k))
 
@@ -836,6 +846,7 @@ class OmniWorldV3BeamPlanner:
         if vg0 is not None and vg0.ndim == 1:
             vg0 = vg0.unsqueeze(0)
 
+        no_state_inputs = all(t is None for t in (c0, t0, d0, vp0, vg0))
         z0 = self.model.online_enc(
             code=c0,
             code_hunk_mask=cm0,
@@ -844,18 +855,21 @@ class OmniWorldV3BeamPlanner:
             vis_patches=vp0,
             vis_global=vg0,
             apply_modality_dropout=False,
+            batch_size=1 if no_state_inputs else None,
         )["z_shared"]  # (1, S)
 
         # Pre-encode candidate action embeddings and orthogonal L1 gates ONCE
         n_cands = len(candidate_actions)
         names: list[str] = []
         diffs: list[str] = []
+        patch_keys: list[str] = []
         act_embs: list[torch.Tensor] = []
         l1_gates: list[dict[str, Any]] = []
         for idx, cand in enumerate(candidate_actions):
             names.append(str(cand.get("name") or f"action_{idx}"))
             diff_txt = str(cand.get("diff") or "")
             diffs.append(diff_txt)
+            patch_keys.append(diff_txt.strip() if diff_txt.strip() else f"__idx_{idx}")
             ac = cand["act_code"].to(dev)
             if ac.ndim == 1:
                 ac = ac.unsqueeze(0)
@@ -878,6 +892,7 @@ class OmniWorldV3BeamPlanner:
             {
                 "z": z0.squeeze(0),
                 "action_indices": [],
+                "used_patch_keys": set(),
                 "step_risks": [],
                 "step_neural_risks": [],
                 "step_values": [],
@@ -892,7 +907,9 @@ class OmniWorldV3BeamPlanner:
             pairs: list[tuple[int, int]] = []
             for bi, beam in enumerate(beams):
                 for ci in range(n_cands):
-                    if (not allow_repeat) and (ci in beam["action_indices"]):
+                    if (not allow_repeat) and (
+                        (ci in beam["action_indices"]) or (patch_keys[ci] in beam["used_patch_keys"])
+                    ):
                         continue
                     pairs.append((bi, ci))
             if not pairs:
@@ -945,6 +962,7 @@ class OmniWorldV3BeamPlanner:
                     {
                         "z": z_next_all[k],
                         "action_indices": [*prev["action_indices"], ci],
+                        "used_patch_keys": prev["used_patch_keys"] | {patch_keys[ci]},
                         "step_risks": s_risks,
                         "step_neural_risks": s_nrisks,
                         "step_values": s_vals,
@@ -961,10 +979,15 @@ class OmniWorldV3BeamPlanner:
         results: list[dict[str, Any]] = []
         for beam in beams[:k_out]:
             s_r = beam["step_risks"]
+            steps_planned = len(beam["action_indices"])
             results.append(
                 {
                     "actions": [names[i] for i in beam["action_indices"]],
                     "action_indices": list(beam["action_indices"]),
+                    "steps_planned": steps_planned,
+                    "requested_horizon": requested_horizon,
+                    "effective_horizon": H,
+                    "incomplete": bool(steps_planned < requested_horizon),
                     "plan_score": round(float(beam["plan_score"]), 4),
                     "final_value": round(float(beam["step_values"][-1]), 4) if beam["step_values"] else 0.0,
                     "max_risk": round(float(max(s_r)), 4) if s_r else 0.0,
