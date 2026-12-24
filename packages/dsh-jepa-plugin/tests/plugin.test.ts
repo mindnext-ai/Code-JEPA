@@ -628,6 +628,7 @@ test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async 
         }
         res.end(JSON.stringify({
           ok: true, name: body.name ?? 'diff', model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.0c_dom_adapter',
           event_modality: 'dom', modalities_present: ['code', 'dom'],
           neural_risk: 0.04, combined_risk: 0.04, value_cur: 0.65, value_next: 0.82,
           epi_std: 0.02, pred_err: 0.09, event_temp: 1.0,
@@ -638,6 +639,7 @@ test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async 
       if (req.url === '/world-v3/plan') {
         res.end(JSON.stringify({
           ok: true, mode: 'zero_browser_omni_v3_beam_mpc', model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.0c_dom_adapter',
           event_modality: 'dom', modalities_present: ['code', 'dom'],
           horizon: Number(body.horizon ?? 2), beam_width: Number(body.beam_width ?? 4),
           requested_horizon: Number(body.horizon ?? 2), requested_beam_width: Number(body.beam_width ?? 4),
@@ -673,6 +675,7 @@ test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async 
     })
     assert.ok(!('skipped' in single && single.skipped))
     assert.equal(single.model_version, 'v3.0_omni_world_model')
+    assert.equal(single.checkpoint_version, 'v3.0c_dom_adapter')
     assert.equal(single.event_modality, 'dom')
     assert.equal(single.decision, 'allow')
     assert.equal(captured[0].url, '/world-v3/predict')
@@ -714,6 +717,7 @@ test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async 
       topK: 3,
     })
     assert.equal(plan.mode, 'zero_browser_omni_v3_beam_mpc')
+    assert.equal(plan.checkpoint_version, 'v3.0c_dom_adapter')
     assert.deepEqual(plan.best_plan?.actions, ['clean_border', 'clean_badge'])
     assert.equal(plan.best_plan?.any_hard_block, false)
     assert.equal(plan.incomplete, false)

@@ -287,6 +287,38 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.online_enc()
 
+        # use_l1_gate=False must skip L1 hard-block flags even on destructive diffs
+        plans_no_l1 = planner.plan_beam(
+            candidate_actions=[cands[3]],
+            dom_0=torch.randn(20),
+            horizon=1,
+            beam_width=1,
+            top_k=1,
+            event_modality="dom",
+            use_l1_gate=False,
+        )
+        self.assertFalse(plans_no_l1[0]["any_hard_block"])
+        self.assertEqual(plans_no_l1[0]["l1_flags"], [])
+
+    def test_dom_only_ema_preserves_non_dom_targets(self) -> None:
+        code_tgt_before = {k: v.detach().clone() for k, v in self.model.target_enc.code_branch.state_dict().items()}
+        val_tgt_before = {k: v.detach().clone() for k, v in self.model.target_value_head.state_dict().items()}
+        dom_tgt_before = {k: v.detach().clone() for k, v in self.model.target_enc.dom_branch.state_dict().items()}
+        with torch.no_grad():
+            for p in self.model.online_enc.code_branch.parameters():
+                p.add_(0.25)
+            for p in self.model.value_head.parameters():
+                p.add_(0.25)
+            for p in self.model.online_enc.dom_branch.parameters():
+                p.add_(0.25)
+        self.model.update_ema(0.5, dom_only=True)
+        for k, v in self.model.target_enc.code_branch.state_dict().items():
+            self.assertTrue(torch.equal(v, code_tgt_before[k]), f"code_branch target drifted: {k}")
+        for k, v in self.model.target_value_head.state_dict().items():
+            self.assertTrue(torch.equal(v, val_tgt_before[k]), f"value_head target drifted: {k}")
+        dom_changed = any(not torch.equal(v, dom_tgt_before[k]) for k, v in self.model.target_enc.dom_branch.state_dict().items())
+        self.assertTrue(dom_changed)
+
 
 if __name__ == "__main__":
     unittest.main()

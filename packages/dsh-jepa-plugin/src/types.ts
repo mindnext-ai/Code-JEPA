@@ -274,6 +274,7 @@ export interface WorldV3PredictResult {
   readonly reason?: string
   readonly name: string
   readonly model_version: string
+  readonly checkpoint_version?: string
   readonly event_modality: string
   readonly modalities_present: string[]
   readonly neural_risk: number
@@ -321,6 +322,7 @@ export interface WorldV3PlanResponse {
   readonly ok?: boolean
   readonly mode: string
   readonly model_version: string
+  readonly checkpoint_version?: string
   readonly event_modality: string
   readonly modalities_present: string[]
   readonly horizon: number

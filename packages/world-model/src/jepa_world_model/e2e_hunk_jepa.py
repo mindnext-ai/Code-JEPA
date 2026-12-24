@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -39,9 +40,18 @@ class E2EHunkJEPAConfig:
     lambda_bce: float = 0.8
     lambda_pair: float = 2.0
     margin: float = 0.8
+    local_files_only: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _is_offline_forced(local_files_only: bool) -> bool:
+    return bool(
+        local_files_only
+        or os.environ.get("HF_HUB_OFFLINE") == "1"
+        or os.environ.get("TRANSFORMERS_OFFLINE") == "1"
+    )
 
 
 class TokenAttentionPool(nn.Module):
@@ -69,10 +79,13 @@ class EndToEndHunkJEPA(nn.Module):
     def __init__(self, cfg: E2EHunkJEPAConfig | None = None) -> None:
         super().__init__()
         self.cfg = cfg or E2EHunkJEPAConfig()
-        try:
+        if _is_offline_forced(self.cfg.local_files_only):
             self.encoder = AutoModel.from_pretrained(self.cfg.encoder_name, local_files_only=True)
-        except Exception:
-            self.encoder = AutoModel.from_pretrained(self.cfg.encoder_name)
+        else:
+            try:
+                self.encoder = AutoModel.from_pretrained(self.cfg.encoder_name, local_files_only=True)
+            except Exception:
+                self.encoder = AutoModel.from_pretrained(self.cfg.encoder_name)
 
         # Freeze entire backbone first, then selectively unfreeze top N Transformer layers
         for p in self.encoder.parameters():
@@ -219,14 +232,19 @@ class EndToEndHunkJEPA(nn.Module):
         path: str | Path,
         map_location: str | torch.device = "cpu",
     ) -> tuple[EndToEndHunkJEPA, dict[str, Any]]:
-        ckpt = torch.load(Path(path), map_location=map_location, weights_only=False)
+        ckpt = torch.load(Path(path), map_location=map_location, weights_only=True)
+        if not isinstance(ckpt, dict) or not isinstance(ckpt.get("config"), dict) or not isinstance(ckpt.get("trainable_state_dict"), dict):
+            raise ValueError("Invalid EndToEndHunkJEPA checkpoint schema")
         model = cls(E2EHunkJEPAConfig(**ckpt["config"]))
         missing, unexpected = model.load_state_dict(ckpt["trainable_state_dict"], strict=False)
         _ = (missing, unexpected)
-        return model, dict(ckpt.get("extra_meta") or {})
+        extra = ckpt.get("extra_meta") or {}
+        return model, dict(extra) if isinstance(extra, dict) else {}
 
 
-def load_unixcoder_tokenizer(model_name: str = "microsoft/unixcoder-base"):
+def load_unixcoder_tokenizer(model_name: str = "microsoft/unixcoder-base", *, local_files_only: bool = False):
+    if _is_offline_forced(local_files_only):
+        return AutoTokenizer.from_pretrained(model_name, local_files_only=True)
     try:
         return AutoTokenizer.from_pretrained(model_name, local_files_only=True)
     except Exception:

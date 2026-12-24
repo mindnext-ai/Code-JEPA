@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import copy
 import math
+import os
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -471,9 +473,15 @@ class OmniWorldJEPAV3(nn.Module):
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
     @torch.no_grad()
-    def update_ema(self, progress: float) -> float:
+    def update_ema(self, progress: float, *, dom_only: bool = False) -> float:
         p = max(0.0, min(1.0, float(progress)))
         tau = self.cfg.ema_tau_end - 0.5 * (self.cfg.ema_tau_end - self.cfg.ema_tau_start) * (1.0 + math.cos(math.pi * p))
+        if dom_only:
+            for ps, pt in zip(self.online_enc.dom_branch.parameters(), self.target_enc.dom_branch.parameters()):
+                pt.data.mul_(tau).add_(ps.data, alpha=1.0 - tau)
+            for ps, pt in zip(self.online_enc.to_shared["dom"].parameters(), self.target_enc.to_shared["dom"].parameters()):
+                pt.data.mul_(tau).add_(ps.data, alpha=1.0 - tau)
+            return tau
         for ps, pt in zip(self.online_enc.parameters(), self.target_enc.parameters()):
             pt.data.mul_(tau).add_(ps.data, alpha=1.0 - tau)
         for ps, pt in zip(self.value_head.parameters(), self.target_value_head.parameters()):
@@ -765,8 +773,20 @@ class OmniWorldJEPAV3(nn.Module):
         }
 
     def save_checkpoint(self, path: Path, extra: dict[str, Any] | None = None) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"config": self.cfg.to_dict(), "state_dict": self.state_dict(), "extra": extra or {}}, path)
+        out = Path(path)
+        if out.is_symlink():
+            raise ValueError(f"Refusing to write checkpoint through symlink: {out}")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(out.parent), prefix=f".{out.name}.", suffix=".tmp")
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            torch.save({"config": self.cfg.to_dict(), "state_dict": self.state_dict(), "extra": extra or {}}, tmp_path)
+            os.replace(tmp_path, out)
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise
 
     @classmethod
     def load_checkpoint(
@@ -774,10 +794,13 @@ class OmniWorldJEPAV3(nn.Module):
         path: Path,
         map_location: str | torch.device = "cpu",
     ) -> tuple["OmniWorldJEPAV3", dict[str, Any]]:
-        ckpt = torch.load(path, map_location=map_location, weights_only=False)
+        ckpt = torch.load(Path(path), map_location=map_location, weights_only=True)
+        if not isinstance(ckpt, dict) or not isinstance(ckpt.get("config"), dict) or not isinstance(ckpt.get("state_dict"), dict):
+            raise ValueError("Invalid OmniWorldJEPAV3 checkpoint schema")
         model = cls(OmniWorldV3Config(**ckpt["config"]))
         model.load_state_dict(ckpt["state_dict"], strict=True)
-        return model, ckpt.get("extra", {})
+        extra = ckpt.get("extra", {})
+        return model, extra if isinstance(extra, dict) else {}
 
 
 class OmniWorldV3BeamPlanner:
@@ -813,6 +836,7 @@ class OmniWorldV3BeamPlanner:
         top_k: int = 5,
         event_modality: str = "shared",
         lambda_epi: float = 0.10,
+        use_l1_gate: bool = True,
     ) -> list[dict[str, Any]]:
         if not candidate_actions:
             return []
@@ -932,20 +956,25 @@ class OmniWorldV3BeamPlanner:
             for k, (bi, ci) in enumerate(pairs):
                 prev = beams[bi]
                 nr = float(risks_all[k])
-                l1_g = l1_gates[ci]
-                l1_pen = float(l1_g["l1_penalty"])
-                hard_blk = bool(l1_g["hard_block"])
-                comb = 1.0 if hard_blk else min(1.0, max(nr, 0.55 * nr + 0.45 * l1_pen))
+                if use_l1_gate:
+                    l1_g = l1_gates[ci]
+                    l1_pen = float(l1_g["l1_penalty"])
+                    hard_blk = bool(l1_g["hard_block"])
+                    comb = 1.0 if hard_blk else min(1.0, max(nr, 0.55 * nr + 0.45 * l1_pen))
+                    flags = list(prev["l1_flags"])
+                    for fl in l1_g["flags"]:
+                        if fl not in flags:
+                            flags.append(fl)
+                    any_hb = bool(prev["any_hard_block"] or hard_blk)
+                else:
+                    comb = nr
+                    flags = list(prev["l1_flags"])
+                    any_hb = False
 
                 s_risks = [*prev["step_risks"], comb]
                 s_nrisks = [*prev["step_neural_risks"], nr]
                 s_vals = [*prev["step_values"], float(vals_all[k])]
                 s_epis = [*prev["step_epis"], float(epis_all[k])]
-                flags = list(prev["l1_flags"])
-                for fl in l1_g["flags"]:
-                    if fl not in flags:
-                        flags.append(fl)
-                any_hb = bool(prev["any_hard_block"] or hard_blk)
 
                 max_r = max(s_risks)
                 mean_r = sum(s_risks) / len(s_risks)
