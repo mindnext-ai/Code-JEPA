@@ -1,0 +1,167 @@
+{
+  "elapsed_sec": 95.4,
+  "device": "cuda",
+  "seed": 42,
+  "peak_vram_mib": 622.2,
+  "browser_renders_used": 0,
+  "paid_api_calls": 0,
+  "base_checkpoint": "data\\code_jepa_v30_omni.pt",
+  "out_checkpoint": "data\\code_jepa_v30c_omni.pt",
+  "total_params": 23220882,
+  "trainable_params": 930345,
+  "frozen_submodules_note": "Only dom_branch, to_shared['dom'], next_branch_heads['dom'], event_heads['dom'] trained; event_log_temps['dom'] calibrated post-hoc on train logits.",
+  "training": {
+    "epochs": 16,
+    "steps_per_epoch": 35,
+    "lr": 0.0003,
+    "oss_dom_train_rows": 128,
+    "oss_dom_train_apps": 16,
+    "oss_dom_ood_rows": 104,
+    "oss_dom_ood_apps": 13,
+    "app_overlap": 0
+  },
+  "calibrated_temperatures": {
+    "dom": 0.441,
+    "visual": 0.9988,
+    "code": 0.9932,
+    "terminal": 0.8794
+  },
+  "dom_temp_fitted": 0.441,
+  "v30_before": {
+    "s1_sealed_11": {
+      "acc": 0.908,
+      "auc": 0.9364,
+      "multi_acc": 0.9397,
+      "long_acc": 0.911,
+      "plus_l1_acc": 0.888,
+      "prior_acc": 0.916,
+      "prior_auc": 0.9457
+    },
+    "s2_m4c2_24": {
+      "acc": 0.7083,
+      "auc": 0.6233,
+      "plus_l1_acc": 0.75,
+      "plus_l1_auc": 0.7092
+    },
+    "s3_m1_cf120": {
+      "acc": 0.5667,
+      "auc": 0.5695,
+      "plus_l1_acc": 0.8333,
+      "plus_l1_auc": 0.7849
+    },
+    "s4_oss_dom_13": {
+      "roc_auc": 0.8626,
+      "acc_at_0_5": 0.7019,
+      "ece": 0.2284,
+      "plus_l1_roc_auc": 0.8626
+    },
+    "s5_quad_h1": {
+      "dom_only_auc": 0.9962,
+      "quad_all4_auc": 0.9962,
+      "plus_l1_quad_all4_auc": 0.9962,
+      "ece_calibrated": 0.0127,
+      "cos_z_shared": 0.7866,
+      "cos_z_dom": 0.9874,
+      "cos_z_vis": 0.9964,
+      "cos_z_term": 0.9968
+    },
+    "s6_forward_h2": {
+      "dom_safe_h2": "6/6",
+      "dom_safe_h2_rate": 1.0,
+      "quad_all4_safe_h2": "6/6",
+      "quad_all4_safe_h2_rate": 1.0,
+      "h2_rollout_risk_auc": 1.0,
+      "h2_rollout_plan_score_auc": 1.0
+    },
+    "retention": {
+      "visual_v26b_363_auc": 1.0,
+      "code_4repo_7761_auc": 0.8254,
+      "code_4repo_7761_pair_acc": 0.8215,
+      "terminal_bge_5479_auc": 0.6288,
+      "r_eff_raw": 13.63,
+      "r_eff_centered": 13.63,
+      "knn_ood_auroc": 0.8627
+    },
+    "macro_4_neural": 0.7614,
+    "macro_4_plus_l1": 0.8335,
+    "macro_6_neural": 0.8403,
+    "macro_6_plus_l1": 0.8883
+  },
+  "v30c_after": {
+    "s1_sealed_11": {
+      "acc": 0.908,
+      "auc": 0.9364,
+      "multi_acc": 0.9397,
+      "long_acc": 0.911,
+      "plus_l1_acc": 0.888,
+      "prior_acc": 0.916,
+      "prior_auc": 0.9457
+    },
+    "s2_m4c2_24": {
+      "acc": 0.7083,
+      "auc": 0.6233,
+      "plus_l1_acc": 0.75,
+      "plus_l1_auc": 0.7092
+    },
+    "s3_m1_cf120": {
+      "acc": 0.5667,
+      "auc": 0.5695,
+      "plus_l1_acc": 0.8333,
+      "plus_l1_auc": 0.7849
+    },
+    "s4_oss_dom_13": {
+      "roc_auc": 0.9518,
+      "acc_at_0_5": 0.9135,
+      "ece": 0.0828,
+      "plus_l1_roc_auc": 0.9545
+    },
+    "s5_quad_h1": {
+      "dom_only_auc": 0.9879,
+      "quad_all4_auc": 0.9879,
+      "plus_l1_quad_all4_auc": 0.9879,
+      "ece_calibrated": 0.0186,
+      "cos_z_shared": 0.828,
+      "cos_z_dom": 0.9853,
+      "cos_z_vis": 0.9945,
+      "cos_z_term": 0.9956
+    },
+    "s6_forward_h2": {
+      "dom_safe_h2": "6/6",
+      "dom_safe_h2_rate": 1.0,
+      "quad_all4_safe_h2": "6/6",
+      "quad_all4_safe_h2_rate": 1.0,
+      "h2_rollout_risk_auc": 1.0,
+      "h2_rollout_plan_score_auc": 1.0
+    },
+    "retention": {
+      "visual_v26b_363_auc": 1.0,
+      "code_4repo_7761_auc": 0.8254,
+      "code_4repo_7761_pair_acc": 0.8215,
+      "terminal_bge_5479_auc": 0.6288,
+      "r_eff_raw": 14.13,
+      "r_eff_centered": 14.13,
+      "knn_ood_auroc": 0.8627
+    },
+    "macro_4_neural": 0.7837,
+    "macro_4_plus_l1": 0.8564,
+    "macro_6_neural": 0.8538,
+    "macro_6_plus_l1": 0.9023
+  },
+  "tri_expert_l1_reference": {
+    "macro_4_plus_l1": 0.8662,
+    "macro_6_plus_l1": 0.9009,
+    "s4_oss_dom_auc": 0.9686
+  },
+  "gates": {
+    "gate_s4_oss_dom": true,
+    "gate_s1_no_forget": true,
+    "gate_zero_code_forgetting": true,
+    "gate_s5_quad": true,
+    "gate_s6_h2_plan": true,
+    "gate_vis_no_forget": true,
+    "gate_reff_healthy": true,
+    "gate_macro6_improved": true,
+    "gate_beats_tri_expert_macro6": true
+  },
+  "gates_passed": "9/9"
+}
