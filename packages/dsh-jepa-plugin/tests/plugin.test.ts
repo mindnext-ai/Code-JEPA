@@ -435,6 +435,7 @@ test('dsh-jepa-plugin visual loop: /imagine-visual gate, /plan-visual, Tier-2 ve
     apply(ctx, {
       serverUrl,
       snapshotDir: path.join(tmpDir, 'snaps'),
+      allowedImageRoots: [tmpDir],
       renderBasePng: async (_fp, outPng) => {
         fs.mkdirSync(path.dirname(outPng), { recursive: true })
         fs.writeFileSync(outPng, Buffer.from('fake-png'))
@@ -833,6 +834,7 @@ test('dsh-jepa-plugin default V3.0c write gate routes code/UI, skips legacy patc
     apply(ctx, {
       serverUrl,
       snapshotDir: path.join(tmpDir, 'snaps'),
+      allowedImageRoots: [tmpDir],
       probeDom0: async () => dom0,
       onDecisionTelemetry: ev => collector.record(ev),
       renderBasePng: async (_fp, outPng) => {
@@ -1052,6 +1054,281 @@ test('dsh-jepa-plugin rankAndSelectPatchWithV3, planSequenceWithV3, and Bearer a
     assert.ok(authHeaders.length >= 5)
     assert.ok(authHeaders.every(h => h === 'Bearer test-secret-token'))
   } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
+
+test('dsh-jepa-plugin Sourcery hardening: closed mode, dual-gate fallback, oversized PNG, telemetry isolation, allowed roots, timeout, ask cleanup, concurrent rollback, and thresholds', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const {
+    DecisionTelemetryCollector,
+    evaluateWorldV3WriteDecision,
+    planSequenceWithV3,
+    JepaWorldModelClient,
+  } = await import('../src/index.ts')
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jepa-hardening-'))
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jepa-outside-'))
+  const pyFile = path.join(tmpDir, 'app.py')
+  const htmlFile = path.join(tmpDir, 'view.html')
+  const outsideHtml = path.join(outsideDir, 'secret.html')
+  const snapDir = path.join(tmpDir, 'snaps')
+  const origHtml = '<html><body>initial</body></html>'
+  fs.writeFileSync(pyFile, 'def f():\n    return 1\n', 'utf8')
+  fs.writeFileSync(htmlFile, origHtml, 'utf8')
+  fs.writeFileSync(outsideHtml, '<html><body>outside</body></html>', 'utf8')
+
+  let v3Mode: 'error' | 'skipped' | 'deny' | 'ask' | 'allow_ood' = 'error'
+  let guardDiffBlocked = true
+  const cancelledIds: string[] = []
+  const seenPredictPayloads: Array<Record<string, unknown>> = []
+  const seenV3Payloads: Array<Record<string, unknown>> = []
+  let guardDiffHits = 0
+  let renderCalls = 0
+  let pngSizeBytes = 64
+
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/predict') {
+        seenPredictPayloads.push(body)
+        res.end(JSON.stringify({
+          action: {}, prediction: {},
+          decision: { decision: 'allow', energy: 0.1, components: {}, reason: 'ok', suggested_probe: null, selected_action_id: 'a', candidates: [] },
+        }))
+        return
+      }
+      if (req.url === '/cancel-prediction') {
+        cancelledIds.push(String(body.action_id ?? ''))
+        res.end(JSON.stringify({ ok: true, cancelled: true, action_id: body.action_id }))
+        return
+      }
+      if (req.url === '/guard-diff') {
+        guardDiffHits += 1
+        res.end(JSON.stringify({
+          ok: true, name: body.name ?? 'diff', verdict: guardDiffBlocked ? 'HIGH_RISK' : 'SAFE',
+          regression_risk: guardDiffBlocked ? 0.92 : 0.05, struct_risk: 0.1, semantic_1tok_risk: 0.1,
+          latent_delta_norm: 1.0, language: 'python', files: ['app.py'], added: 1, deleted: 1,
+          structural_flags: guardDiffBlocked ? ['silent_except'] : [], latency_ms: 5, blocked: guardDiffBlocked,
+        }))
+        return
+      }
+      if (req.url === '/world-v3/predict') {
+        seenV3Payloads.push(body)
+        if (v3Mode === 'error') {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: 'v3 down' }))
+          return
+        }
+        if (v3Mode === 'skipped') {
+          res.end(JSON.stringify({ ok: true, skipped: true, reason: 'empty_inputs' }))
+          return
+        }
+        const base = {
+          ok: true, name: body.name ?? 'diff', model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.0c_dom_adapter', event_modality: body.event_modality ?? 'code',
+          modalities_present: ['code'], value_cur: 0.5, value_next: 0.5, pred_err: 0.1,
+          event_temp: 1.0, l1_penalty: 0, l1_flags: [], hard_block: false, latency_ms: 8.5,
+        }
+        if (v3Mode === 'deny') {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.9, combined_risk: 0.9, epi_std: 1.5, decision: 'deny' }))
+        } else if (v3Mode === 'ask') {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.6, combined_risk: 0.6, epi_std: 1.5, decision: 'ask' }))
+        } else {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.1, combined_risk: 0.1, epi_std: 3.6, decision: 'allow' }))
+        }
+        return
+      }
+      if (req.url === '/guard-visual') {
+        res.end(JSON.stringify({
+          ok: true, verdict: 'POOR_VISUAL', visual_score: 0.1, visual_risk: 0.9,
+          prompt_alignment: 0.1, prompt_cosine: 0.1, visual_aesthetics: 0.1, visual_integrity: 0.1,
+          visual_critiques: ['broken'], latency_ms: 10,
+        }))
+        return
+      }
+      if (req.url === '/calibrate') {
+        res.end(JSON.stringify({
+          surprise: { action_id: body.action_id, surprise_score: 0.0, surprise_type: 'NONE', recommended_action: 'continue', discrepancies: [], lesson_learned: null },
+          memory_entry: null,
+        }))
+        return
+      }
+      if (req.url === '/world-v3/plan') {
+        res.end(JSON.stringify({
+          ok: true, mode: 'zero_browser_omni_v3_beam_mpc', model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.0c_dom_adapter', event_modality: 'dom', modalities_present: ['dom'],
+          horizon: 2, beam_width: 4, requested_horizon: 2, requested_beam_width: 4,
+          steps_planned: 2, incomplete: false, n_candidates: 2,
+          best_plan: {
+            actions: ['a', 'b'], action_indices: [0, 1], steps_planned: 2, requested_horizon: 2,
+            effective_horizon: 2, incomplete: false, plan_score: 0.1, final_value: 0.8,
+            max_risk: 0.1, mean_risk: 0.08, step_risks: [0.05, 0.1], step_neural_risks: [0.05, 0.1],
+            step_values: [0.7, 0.8], step_epis: [1.5, 1.6], l1_flags: ['silent_except'], any_hard_block: false,
+          },
+          plans: [], latency_ms: 12,
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+  })
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  const serverUrl = `http://127.0.0.1:${addr.port}`
+  const { agent } = makeAgent()
+
+  try {
+    // 1. failMode='closed' denies on V3 failure even when worldV3FallbackToLegacyVisual=true & cancels prediction
+    const ctxClosed = new MockCordisContext()
+    apply(ctxClosed, {
+      serverUrl, failMode: 'closed', worldV3FallbackToLegacyVisual: true,
+      snapshotDir: snapDir, allowedImageRoots: [tmpDir],
+      renderBasePng: async (_fp, out) => { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, Buffer.alloc(64, 1)); return true },
+    })
+    v3Mode = 'error'
+    const closedPy = await ctxClosed.runPreExecute({
+      callId: 'closed-py', name: 'write_file', arguments: { path: pyFile, content: 'def f():\n    return 2\n' },
+      agent, signal: new AbortController().signal,
+    })
+    assert.equal(closedPy.kind, 'deny')
+    if (closedPy.kind === 'deny') assert.equal(closedPy.info?.code, 'JEPA_UNAVAILABLE')
+    assert.ok(cancelledIds.includes('closed-py'))
+
+    // 2. Empty diff does NOT send skip_legacy_patch_guard=true; V3 skipped falls back to /guard-diff
+    const ctxFallback = new MockCordisContext()
+    apply(ctxFallback, { serverUrl, failMode: 'open', snapshotDir: snapDir, allowedImageRoots: [tmpDir] })
+    await ctxFallback.runPreExecute({
+      callId: 'empty-diff', name: 'write_file', arguments: { path: pyFile },
+      agent, signal: new AbortController().signal,
+    })
+    assert.equal(seenPredictPayloads[seenPredictPayloads.length - 1].skip_legacy_patch_guard, undefined)
+
+    v3Mode = 'skipped'
+    guardDiffBlocked = true
+    const fbDeny = await ctxFallback.runPreExecute({
+      callId: 'skip-fb', name: 'write_file', arguments: { path: pyFile, content: 'def f():\n    return 3\n' },
+      agent, signal: new AbortController().signal,
+    })
+    assert.equal(fbDeny.kind, 'deny')
+    if (fbDeny.kind === 'deny') assert.equal(fbDeny.info?.code, 'JEPA_LEGACY_GUARD_DENIED')
+    assert.ok(guardDiffHits >= 1)
+    assert.ok(cancelledIds.includes('skip-fb'))
+
+    // 3. Telemetry callback throwing cannot turn V3 deny/ask into allow
+    const ctxThrowTel = new MockCordisContext()
+    apply(ctxThrowTel, {
+      serverUrl, failMode: 'open', snapshotDir: snapDir, allowedImageRoots: [tmpDir],
+      onDecisionTelemetry: () => { throw new Error('telemetry boom') },
+    })
+    v3Mode = 'deny'
+    const denyDespiteTel = await ctxThrowTel.runPreExecute({
+      callId: 'tel-deny', name: 'write_file', arguments: { path: pyFile, content: 'def f():\n    return 4\n' },
+      agent, signal: new AbortController().signal,
+    })
+    assert.equal(denyDespiteTel.kind, 'deny')
+    assert.ok(cancelledIds.includes('tel-deny'))
+
+    // 4. Visual file outside allowedImageRoots is NOT rendered or uploaded; oversized PNG is omitted; stuck probeDom0 times out
+    const ctxGuards = new MockCordisContext()
+    apply(ctxGuards, {
+      serverUrl, failMode: 'open', snapshotDir: snapDir, allowedImageRoots: [tmpDir],
+      domProbeTimeoutMs: 50,
+      probeDom0: () => new Promise(() => {}), // never settles
+      renderBasePng: async (_fp, out) => {
+        renderCalls += 1
+        fs.mkdirSync(path.dirname(out), { recursive: true })
+        fs.writeFileSync(out, Buffer.alloc(pngSizeBytes, 7))
+        return true
+      },
+    })
+    v3Mode = 'allow_ood'
+    const beforeOutRenders = renderCalls
+    await ctxGuards.runPreExecute({
+      callId: 'outside-vis', name: 'write_file', arguments: { path: outsideHtml, content: '<html><body>x</body></html>' },
+      agent, signal: new AbortController().signal,
+    })
+    assert.equal(renderCalls, beforeOutRenders)
+    assert.equal(seenV3Payloads[seenV3Payloads.length - 1].current_image_base64, undefined)
+
+    pngSizeBytes = 1_500_000 // > 1.2 MB inline cap
+    const t0 = Date.now()
+    await ctxGuards.runPreExecute({
+      callId: 'big-png', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>big</body></html>' },
+      agent, signal: new AbortController().signal,
+    })
+    assert.ok(Date.now() - t0 < 2000)
+    assert.equal(seenV3Payloads[seenV3Payloads.length - 1].current_image_base64, undefined)
+
+    // 5. Ask discards snapshot, cancels prediction, and leaves no stale pendingVisualVerify
+    v3Mode = 'ask'
+    const askDec = await ctxGuards.runPreExecute({
+      callId: 'ask-vis', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>asked</body></html>' },
+      agent, signal: new AbortController().signal,
+    })
+    assert.equal(askDec.kind, 'ask')
+    assert.ok(cancelledIds.includes('ask-vis'))
+    const postAsk = await ctxGuards.runPostExecute(
+      { callId: 'ask-vis', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>asked</body></html>' }, agent, signal: new AbortController().signal },
+      { isError: false, content: [{ type: 'text', text: 'noop' }] },
+    )
+    assert.equal(postAsk.kind, 'accept')
+
+    // 6. Concurrent writes to the same visual file: superseded earlier call must NOT roll back newer write
+    const ctxConc = new MockCordisContext()
+    apply(ctxConc, {
+      serverUrl, failMode: 'open', snapshotDir: snapDir, allowedImageRoots: [tmpDir],
+      renderBasePng: async (_fp, out) => { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, Buffer.alloc(32, 2)); return true },
+    })
+    v3Mode = 'allow_ood'
+    await ctxConc.runPreExecute({
+      callId: 'conc-1', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>v1</body></html>' },
+      agent, signal: new AbortController().signal,
+    })
+    await ctxConc.runPreExecute({
+      callId: 'conc-2', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>v2</body></html>' },
+      agent, signal: new AbortController().signal,
+    })
+    fs.writeFileSync(htmlFile, '<html><body>v2</body></html>', 'utf8')
+    await ctxConc.runPostExecute(
+      { callId: 'conc-1', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>v2</body></html>' }, agent, signal: new AbortController().signal },
+      { isError: false, content: [{ type: 'text', text: 'done' }] },
+    )
+    assert.equal(fs.readFileSync(htmlFile, 'utf8'), '<html><body>v2</body></html>')
+
+    // 7. Threshold loosening, planner soft L1 flags, and OOD telemetry counting
+    const evalLoosened = evaluateWorldV3WriteDecision(
+      {
+        name: 'x', model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.0c_dom_adapter',
+        event_modality: 'code', modalities_present: ['code'], neural_risk: 0.78, combined_risk: 0.78,
+        value_cur: 0.5, value_next: 0.4, epi_std: 1.5, pred_err: 0.1, event_temp: 1.0,
+        l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'deny', latency_ms: 5,
+      },
+      { blockThreshold: 0.9, askThreshold: 0.85, oodEpiThreshold: 3.0, isVisual: true },
+    )
+    assert.equal(evalLoosened.action, 'allow')
+
+    const tc = new DecisionTelemetryCollector()
+    tc.record({ kind: 'v3_write', action: 'ask', toolName: 'write_file', needsPostVerify: true, oodFlagged: false, latencyMs: 10 })
+    assert.equal(tc.snapshot().v3OodFlagged, 0)
+    tc.record({ kind: 'v3_write', action: 'allow', toolName: 'write_file', needsPostVerify: true, oodFlagged: true, latencyMs: 12 })
+    assert.equal(tc.snapshot().v3OodFlagged, 1)
+
+    const jClient = new JepaWorldModelClient({ baseUrl: serverUrl })
+    const flaggedPlan = await planSequenceWithV3(jClient, [{ name: 'a', diff: '+a' }, { name: 'b', diff: '+b' }])
+    assert.equal(flaggedPlan.approved, false)
+    assert.equal(flaggedPlan.needsVerification, true)
+    assert.match(flaggedPlan.reason, /silent_except/)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+    fs.rmSync(outsideDir, { recursive: true, force: true })
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })

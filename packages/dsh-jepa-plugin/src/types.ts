@@ -384,6 +384,7 @@ export interface WorldV3DecisionTelemetry {
   readonly epiStd?: number
   readonly l1Flags?: readonly string[]
   readonly hardBlock?: boolean
+  readonly oodFlagged?: boolean
   readonly needsPostVerify?: boolean
   readonly latencyMs?: number
 }
@@ -434,5 +435,7 @@ export interface JepaPluginConfig {
   readonly worldV3AskRiskThreshold?: number
   readonly worldV3OodEpiThreshold?: number
   readonly probeDom0?: (filePath: string) => Promise<readonly number[] | null>
+  readonly domProbeTimeoutMs?: number
+  readonly allowedImageRoots?: readonly string[]
   readonly onDecisionTelemetry?: (event: WorldV3DecisionTelemetry) => void
 }

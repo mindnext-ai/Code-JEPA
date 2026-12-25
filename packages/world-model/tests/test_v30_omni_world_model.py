@@ -435,6 +435,106 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_cancel_prediction_endpoint_and_engine(self) -> None:
+        import json
+        import sys
+        import tempfile
+        import threading
+        import urllib.request
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from jepa_world_model.config import WorldModelConfig
+        from jepa_world_model.engine import JEPAWorldModelEngine
+
+        scripts_dir = str(Path(__file__).resolve().parents[3] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import create_rtx4060_server
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = WorldModelConfig.from_env(dotenv_path=None)
+            cfg.use_llm_predictor = False
+            cfg.state_dir = Path(td)
+            engine = JEPAWorldModelEngine(config=cfg)
+            action_id = "act-cancel-1"
+            engine.predict_and_gate(
+                session_id="s-cancel",
+                raw_action={
+                    "action_id": action_id,
+                    "tool_name": "write_file",
+                    "kind": "write",
+                    "target_files": ["a.py"],
+                    "raw_arguments": {"content": "x = 1\n"},
+                },
+                repo_root=td,
+            )
+            ctx = engine._load_session("s-cancel", td)
+            self.assertIsNotNone(ctx)
+            self.assertIn(action_id, ctx.pending_predictions)
+
+            class _FakeGuard:
+                device = torch.device("cpu")
+                patch_guard = None
+                visual_guard = None
+                spatial_true_jepa_v2 = None
+                v27c_model = None
+                v28b_model = None
+                v29c_model = None
+                v30_model = None
+                p2_model = None
+                patch_scores = 0
+                visual_scores = 0
+                shell_scores = 0
+                started_at = 0.0
+                patch_block_threshold = 0.72
+                patch_ask_threshold = 0.55
+                shell_ask_threshold = 0.82
+                _v27c_ckpt = Path("__missing__")
+                _v28b_ckpt = Path("__missing__")
+                _v29c_ckpt = Path("__missing__")
+
+                def _select_spatial_ckpt(self):
+                    return None, "none"
+
+                def _candidate_v30_ckpts(self):
+                    return []
+
+                def _active_v30_checkpoint_version(self):
+                    return "none"
+
+            srv = create_rtx4060_server("127.0.0.1", 0, engine, _FakeGuard(), auth_token="")
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/cancel-prediction",
+                    data=json.dumps({"session_id": "s-cancel", "repo_root": td, "action_id": action_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(res, {"ok": True, "cancelled": True, "action_id": action_id})
+                after_ctx = engine._load_session("s-cancel", td)
+                self.assertIsNotNone(after_ctx)
+                self.assertNotIn(action_id, after_ctx.pending_predictions)
+
+                # Cancelling again returns cancelled=False
+                req2 = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/cancel-prediction",
+                    data=json.dumps({"session_id": "s-cancel", "repo_root": td, "action_id": action_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req2, timeout=5) as resp2:
+                    res2 = json.loads(resp2.read().decode("utf-8"))
+                self.assertEqual(res2, {"ok": True, "cancelled": False, "action_id": action_id})
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

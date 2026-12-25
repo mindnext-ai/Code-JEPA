@@ -1708,6 +1708,20 @@ def create_rtx4060_server(
                     )
                     return
 
+                if parsed.path == "/cancel-prediction":
+                    action_id = str(body.get("action_id") or "")
+                    cancelled = (
+                        wm_engine.cancel_prediction(
+                            session_id=session_id,
+                            action_id=action_id,
+                            repo_root=repo_root,
+                        )
+                        if action_id
+                        else False
+                    )
+                    self._send_json(200, {"ok": True, "cancelled": cancelled, "action_id": action_id})
+                    return
+
                 if parsed.path == "/plan-fork":
                     fork_res = wm_engine.plan_fork(session_id=session_id, raw_actions=body.get("actions") or [], repo_root=repo_root)
                     self._send_json(200, fork_res.to_dict())

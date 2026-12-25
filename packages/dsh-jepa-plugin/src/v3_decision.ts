@@ -47,7 +47,7 @@ export function evaluateWorldV3WriteDecision(
     `mod=${result.event_modality} epi=${result.epi_std.toFixed(4)} ` +
     `flags=${JSON.stringify(result.l1_flags)} ${result.latency_ms}ms`
 
-  if (result.hard_block || result.decision === 'deny' || result.combined_risk >= blockThreshold) {
+  if (result.hard_block || result.combined_risk >= blockThreshold) {
     return {
       action: 'deny',
       needsPostVerify: false,
@@ -56,7 +56,7 @@ export function evaluateWorldV3WriteDecision(
     }
   }
 
-  if (result.decision === 'ask' || result.combined_risk >= askThreshold || result.l1_flags.length > 0) {
+  if (result.combined_risk >= askThreshold || result.l1_flags.length > 0) {
     return {
       action: 'ask',
       needsPostVerify: isVisual || oodFlagged,
@@ -107,7 +107,7 @@ export class DecisionTelemetryCollector {
     if (event.action === 'deny') this.v3Denied += 1
     else if (event.action === 'ask') this.v3Asked += 1
     else this.v3Allowed += 1
-    if (event.needsPostVerify) this.v3OodFlagged += 1
+    if (event.oodFlagged === true) this.v3OodFlagged += 1
     if (typeof event.latencyMs === 'number' && Number.isFinite(event.latencyMs)) {
       this.latenciesMs.push(event.latencyMs)
     }
@@ -176,7 +176,7 @@ export async function rankAndSelectPatchWithV3(
   const eligible: WorldV3PredictResult[] = []
   const rejected: WorldV3PredictResult[] = []
   for (const item of ranked) {
-    if (item.hard_block || item.decision === 'deny' || item.combined_risk >= blockThreshold) {
+    if (item.hard_block || item.combined_risk >= blockThreshold) {
       rejected.push(item)
     } else {
       eligible.push(item)
@@ -245,10 +245,12 @@ export async function planSequenceWithV3(
   })
 
   const best = response.best_plan
-  const approved = Boolean(best && !best.any_hard_block && best.max_risk < blockThreshold && !response.incomplete)
+  const hasL1Flags = Boolean(best && best.l1_flags.length > 0)
+  const approved = Boolean(best && !best.any_hard_block && !hasL1Flags && best.max_risk < blockThreshold && !response.incomplete)
   const needsVerification = Boolean(
     !best ||
       response.incomplete ||
+      hasL1Flags ||
       best.max_risk >= askThreshold ||
       best.step_epis.some(e => e >= oodEpiThreshold),
   )
@@ -260,6 +262,8 @@ export async function planSequenceWithV3(
     reason = `Plan [${best.actions.join(' -> ')}] is incomplete (${best.steps_planned ?? best.actions.length}/${response.requested_horizon ?? response.horizon} steps).`
   } else if (best.any_hard_block || best.max_risk >= blockThreshold) {
     reason = `Best plan [${best.actions.join(' -> ')}] rejected (max_risk=${best.max_risk.toFixed(4)}, hard_block=${best.any_hard_block}).`
+  } else if (hasL1Flags) {
+    reason = `Plan [${best.actions.join(' -> ')}] carries L1 flags (${JSON.stringify(best.l1_flags)}) and requires verification.`
   } else {
     reason = `Approved plan [${best.actions.join(' -> ')}] (score=${best.plan_score.toFixed(4)}, max_risk=${best.max_risk.toFixed(4)}).`
   }

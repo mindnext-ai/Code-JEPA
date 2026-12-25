@@ -154,6 +154,21 @@ export class JepaWorldModelClient {
     })
   }
 
+  async cancelPrediction(params: {
+    readonly sessionId: string
+    readonly repoRoot: string
+    readonly actionId: string
+  }): Promise<{ readonly ok: boolean; readonly cancelled: boolean; readonly action_id?: string }> {
+    return this.post<{ readonly ok: boolean; readonly cancelled: boolean; readonly action_id?: string }>(
+      '/cancel-prediction',
+      {
+        session_id: params.sessionId,
+        repo_root: params.repoRoot,
+        action_id: params.actionId,
+      },
+    )
+  }
+
   async guardDiff(params: {
     readonly diff: string
     readonly name?: string

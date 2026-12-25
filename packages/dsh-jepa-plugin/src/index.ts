@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import path from 'node:path'
 import { JepaWorldModelClient } from './client.ts'
 import { toolExecutionToAction } from './policy.ts'
 import type {
@@ -12,6 +13,7 @@ import type {
   ToolExecutionLike,
   ToolExecutionResultLike,
   UserMessage,
+  WorldV3DecisionTelemetry,
 } from './types.ts'
 import {
   DEFAULT_WORLD_V3_ASK_THRESHOLD,
@@ -30,7 +32,10 @@ import {
   resolveAbsoluteFilePath,
 } from './visual_loop.ts'
 
-const MAX_INLINE_BASE64_IMAGE_BYTES = 4 * 1024 * 1024
+const SERVER_MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
+const MAX_INLINE_BASE64_IMAGE_BYTES = 1_200_000
+const JSON_REQUEST_OVERHEAD_BYTES = 16_384
+const DEFAULT_DOM_PROBE_TIMEOUT_MS = 3000
 
 export const name = 'jepa-world-model'
 export const inject = ['agents', 'workingDirectory'] as const
@@ -58,6 +63,63 @@ function createTextMessage(text: string): UserMessage {
   })
 }
 
+function resolveCanonicalPath(targetPath: string): string {
+  const abs = path.resolve(targetPath)
+  try {
+    if (existsSync(abs)) {
+      return realpathSync(abs)
+    }
+  } catch {
+    // fall back to lexical resolution
+  }
+  return abs
+}
+
+function normalizePathKey(targetPath: string): string {
+  const resolved = resolveCanonicalPath(targetPath)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function isPathWithinAllowedRoots(absPath: string, roots: readonly string[]): boolean {
+  if (!absPath || roots.length === 0) return false
+  const target = normalizePathKey(absPath)
+  for (const root of roots) {
+    if (!root) continue
+    const base = normalizePathKey(root)
+    const rel = path.relative(base, target)
+    if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+      return true
+    }
+  }
+  return false
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return promise
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`DOM probe timed out after ${timeoutMs}ms`)), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+    }
+  }
+}
+
+interface PendingVisualVerifyEntry {
+  readonly sessionId: string
+  readonly absFilePath: string
+  readonly normPath: string
+  readonly reason: string
+}
+
 export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): void {
   const client = new JepaWorldModelClient({
     baseUrl: config.serverUrl ?? process.env.JEPA_SERVER_URL ?? 'http://127.0.0.1:8765',
@@ -80,6 +142,8 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   const worldV3AskRiskThreshold = config.worldV3AskRiskThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
   const worldV3OodEpiThreshold = config.worldV3OodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
   const probeDom0 = config.probeDom0
+  const domProbeTimeoutMs = config.domProbeTimeoutMs ?? DEFAULT_DOM_PROBE_TIMEOUT_MS
+  const allowedImageRoots = config.allowedImageRoots
   const onDecisionTelemetry = config.onDecisionTelemetry
 
   ctx.logger?.info?.(`jepa-world-model: mounted (serverUrl=${client.baseUrl})`)
@@ -88,8 +152,39 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   const stopSteerCounts = new Map<string, number>()
   const snapshotStore = new AtomicSnapshotStore(config.snapshotDir)
   const basePngCache = new BasePngCache({ renderer: config.renderBasePng })
-  const pendingVisualVerify = new Map<string, Map<string, string>>() // sessionId -> (absFilePath -> reason)
-  const lastTurnVisualFile = new Map<string, string>() // sessionId -> most recently edited visual file
+  const pendingVisualVerifyByCall = new Map<string, PendingVisualVerifyEntry>()
+  const latestWriteCallByFile = new Map<string, string>()
+
+  const safeEmitTelemetry = (event: WorldV3DecisionTelemetry): void => {
+    if (!onDecisionTelemetry) return
+    try {
+      onDecisionTelemetry(event)
+    } catch (telemetryErr: unknown) {
+      ctx.logger?.warn(`jepa-world-model: telemetry callback failed: ${String(telemetryErr)}`)
+    }
+  }
+
+  const discardCallSnapshots = (callId: string, fileCount: number): void => {
+    if (!enablePhysicalRollback) return
+    for (let i = 0; i < fileCount; i++) {
+      snapshotStore.discard(`${callId}::${i}`)
+    }
+  }
+
+  const cancelPendingPrediction = async (sessionId: string, repoRoot: string, actionId: string): Promise<void> => {
+    try {
+      await client.cancelPrediction({ sessionId, repoRoot, actionId })
+    } catch {
+      // best-effort cleanup; never override pre-execution deny/ask decision
+    }
+  }
+
+  const recordAllowedWriteFiles = (callId: string, targetFiles: readonly string[], repoRoot: string): void => {
+    for (const f of targetFiles) {
+      const absFile = resolveAbsoluteFilePath(f, repoRoot)
+      latestWriteCallByFile.set(normalizePathKey(absFile), callId)
+    }
+  }
 
   ctx.on('agent/created', async ({ agent }: { agent: AgentLike }) => {
     const sessionId = resolveSessionId(agent)
@@ -120,6 +215,26 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
       return next()
     }
 
+    // Extract write diff metadata BEFORE calling /predict so skip_legacy_patch_guard is only
+    // sent when V3.0c will actually attempt to evaluate this write.
+    const uiTarget =
+      action.kind === 'write'
+        ? action.target_files.find(f => isVisualFile(f, visualExtensions))
+        : undefined
+    const primaryTarget =
+      action.kind === 'write' ? (uiTarget ?? action.target_files[0] ?? '') : ''
+    const absTargetFile =
+      action.kind === 'write' && primaryTarget
+        ? resolveAbsoluteFilePath(primaryTarget, repoRoot)
+        : ''
+    const isVisual = Boolean(uiTarget)
+    const diffText =
+      action.kind === 'write'
+        ? extractActionDiff(action.raw_arguments, absTargetFile, repoRoot)
+        : ''
+    const willAttemptV3 =
+      enableWorldV3Guard && action.kind === 'write' && diffText.trim().length > 0
+
     // Capture atomic pre-write snapshots for real physical rollback on write actions
     if (enablePhysicalRollback && action.kind === 'write' && action.target_files.length > 0) {
       for (let i = 0; i < action.target_files.length; i++) {
@@ -137,13 +252,11 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         sessionId,
         repoRoot,
         action,
-        skipLegacyPatchGuard: enableWorldV3Guard && action.kind === 'write',
+        skipLegacyPatchGuard: willAttemptV3,
       })
       if (decision.decision === 'deny' || decision.decision === 'probe') {
-        if (enablePhysicalRollback && action.kind === 'write') {
-          for (let i = 0; i < action.target_files.length; i++) {
-            snapshotStore.discard(`${exec.callId}::${i}`)
-          }
+        if (action.kind === 'write') {
+          discardCallSnapshots(exec.callId, action.target_files.length)
         }
         return {
           kind: 'deny',
@@ -152,6 +265,9 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         }
       }
       if (decision.decision === 'ask') {
+        if (action.kind === 'write') {
+          discardCallSnapshots(exec.callId, action.target_files.length)
+        }
         return {
           kind: 'ask',
           reason: decision.reason,
@@ -160,7 +276,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
 
       // Modality routing: keep shell commands on P2 + deterministic L1 (never send to V3.0c)
       if (action.kind === 'shell') {
-        onDecisionTelemetry?.({
+        safeEmitTelemetry({
           kind: 'shell_bypassed_to_p2',
           action: 'allow',
           toolName: exec.name,
@@ -170,27 +286,49 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
 
       // Default V3.0c unified write-action decision gate
       if (action.kind === 'write') {
-        const uiTarget = action.target_files.find(f => isVisualFile(f, visualExtensions))
-        const primaryTarget = uiTarget ?? action.target_files[0] ?? ''
-        const absTargetFile = primaryTarget ? resolveAbsoluteFilePath(primaryTarget, repoRoot) : ''
-        const isVisual = Boolean(uiTarget)
-        const diffText = extractActionDiff(action.raw_arguments, absTargetFile, repoRoot)
-        let v3Handled = false
+        const trustedRoots =
+          allowedImageRoots && allowedImageRoots.length > 0 ? allowedImageRoots : [repoRoot]
+        const visualPathAllowed =
+          isVisual && absTargetFile.length > 0 && isPathWithinAllowedRoots(absTargetFile, trustedRoots)
 
-        if (enableWorldV3Guard && diffText.trim().length > 0) {
+        if (willAttemptV3) {
           let dom0: readonly number[] | null = null
           let currentImageBase64: string | undefined
-          if (isVisual) {
-            if (probeDom0 && absTargetFile) {
-              dom0 = await probeDom0(absTargetFile).catch(() => null)
+
+          if (isVisual && absTargetFile && !visualPathAllowed) {
+            ctx.logger?.warn(
+              `jepa-world-model: skipped visual render/upload outside allowed roots: ${absTargetFile}`,
+            )
+          }
+
+          if (visualPathAllowed) {
+            if (probeDom0) {
+              try {
+                dom0 = await withTimeout(probeDom0(absTargetFile), domProbeTimeoutMs)
+              } catch (probeErr: unknown) {
+                ctx.logger?.warn(`jepa-world-model: probeDom0 skipped: ${String(probeErr)}`)
+                dom0 = null
+              }
             }
-            if (enableVisualGuard && absTargetFile && existsSync(absTargetFile)) {
+            if (enableVisualGuard && existsSync(absTargetFile)) {
               const basePng = await basePngCache.ensureBasePng(absTargetFile).catch(() => null)
               if (basePng && existsSync(basePng)) {
                 try {
                   const buf = readFileSync(basePng)
-                  if (buf.length > 0 && buf.length <= MAX_INLINE_BASE64_IMAGE_BYTES) {
+                  const estBodyBytes =
+                    Buffer.byteLength(diffText, 'utf8') +
+                    Math.ceil(buf.length / 3) * 4 +
+                    JSON_REQUEST_OVERHEAD_BYTES
+                  if (
+                    buf.length > 0 &&
+                    buf.length <= MAX_INLINE_BASE64_IMAGE_BYTES &&
+                    estBodyBytes <= SERVER_MAX_JSON_BODY_BYTES
+                  ) {
                     currentImageBase64 = buf.toString('base64')
+                  } else if (buf.length > 0) {
+                    ctx.logger?.warn(
+                      `jepa-world-model: omitted oversized base64 screenshot (${buf.length} raw bytes, est body ${estBodyBytes} bytes)`,
+                    )
                   }
                 } catch {
                   // ignore base PNG read errors
@@ -198,106 +336,116 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
               }
             }
           }
+
           const eventModality = dom0 ? 'dom' : currentImageBase64 ? 'visual' : 'code'
+          let v3Result: Awaited<ReturnType<JepaWorldModelClient['worldV3Predict']>> | null = null
+          let v3Error: unknown = null
+
           try {
-            const v3Res = await client.worldV3Predict({
+            v3Result = await client.worldV3Predict({
               diff: diffText,
               name: primaryTarget || exec.name,
               ...(dom0 ? { dom0 } : {}),
               ...(currentImageBase64 ? { currentImageBase64 } : {}),
               eventModality,
             })
-            if (!('skipped' in v3Res && v3Res.skipped)) {
-              v3Handled = true
-              const evalRes = evaluateWorldV3WriteDecision(v3Res, {
-                blockThreshold: worldV3BlockRiskThreshold,
-                askThreshold: worldV3AskRiskThreshold,
-                oodEpiThreshold: worldV3OodEpiThreshold,
-                isVisual,
-              })
-              onDecisionTelemetry?.({
-                kind: 'v3_write',
-                action: evalRes.action,
-                toolName: exec.name,
-                targetFile: primaryTarget || undefined,
-                checkpointVersion: v3Res.checkpoint_version ?? v3Res.model_version,
-                eventModality: v3Res.event_modality,
-                neuralRisk: v3Res.neural_risk,
-                combinedRisk: v3Res.combined_risk,
-                epiStd: v3Res.epi_std,
-                l1Flags: v3Res.l1_flags,
-                hardBlock: v3Res.hard_block,
-                needsPostVerify: evalRes.needsPostVerify,
-                latencyMs: v3Res.latency_ms,
-              })
-              if (evalRes.action === 'deny') {
-                for (let i = 0; i < action.target_files.length; i++) {
-                  snapshotStore.discard(`${exec.callId}::${i}`)
-                }
-                return {
-                  kind: 'deny',
-                  reason: evalRes.reason,
-                  info: { name: 'JepaWorldV3GateError', code: 'JEPA_WORLD_V3_DENIED' },
-                }
-              }
-              if (isVisual && absTargetFile && evalRes.needsPostVerify) {
-                let q = pendingVisualVerify.get(sessionId)
-                if (!q) {
-                  q = new Map<string, string>()
-                  pendingVisualVerify.set(sessionId, q)
-                }
-                q.set(
-                  absTargetFile,
-                  `v3 epi=${v3Res.epi_std.toFixed(4)} risk=${v3Res.combined_risk.toFixed(4)}`,
-                )
-              }
-              if (evalRes.action === 'ask') {
-                return {
-                  kind: 'ask',
-                  reason: evalRes.reason,
-                }
-              }
-            }
-          } catch (v3Err: unknown) {
-            ctx.logger?.warn(`jepa-world-model: world-v3/predict unavailable, falling back: ${String(v3Err)}`)
-            onDecisionTelemetry?.({
-              kind: 'v3_fallback_legacy',
-              action: 'allow',
+          } catch (err: unknown) {
+            v3Error = err
+          }
+
+          if (v3Result && !('skipped' in v3Result && v3Result.skipped)) {
+            const evalRes = evaluateWorldV3WriteDecision(v3Result, {
+              blockThreshold: worldV3BlockRiskThreshold,
+              askThreshold: worldV3AskRiskThreshold,
+              oodEpiThreshold: worldV3OodEpiThreshold,
+              isVisual,
+            })
+            safeEmitTelemetry({
+              kind: 'v3_write',
+              action: evalRes.action,
               toolName: exec.name,
               targetFile: primaryTarget || undefined,
+              checkpointVersion: v3Result.checkpoint_version ?? v3Result.model_version,
+              eventModality: v3Result.event_modality,
+              neuralRisk: v3Result.neural_risk,
+              combinedRisk: v3Result.combined_risk,
+              epiStd: v3Result.epi_std,
+              l1Flags: v3Result.l1_flags,
+              hardBlock: v3Result.hard_block,
+              oodFlagged: evalRes.oodFlagged,
+              needsPostVerify: evalRes.needsPostVerify,
+              latencyMs: v3Result.latency_ms,
             })
-            if (!worldV3FallbackToLegacyVisual && client.failMode === 'closed') {
-              for (let i = 0; i < action.target_files.length; i++) {
-                snapshotStore.discard(`${exec.callId}::${i}`)
-              }
+
+            if (evalRes.action === 'deny') {
+              discardCallSnapshots(exec.callId, action.target_files.length)
+              await cancelPendingPrediction(sessionId, repoRoot, action.action_id)
               return {
                 kind: 'deny',
-                reason: `JEPA World V3 unavailable in strict failMode=closed: ${String(v3Err)}`,
-                info: { name: 'JepaUnavailableError', code: 'JEPA_UNAVAILABLE' },
+                reason: evalRes.reason,
+                info: { name: 'JepaWorldV3GateError', code: 'JEPA_WORLD_V3_DENIED' },
               }
             }
-          }
-        }
+            if (evalRes.action === 'ask') {
+              discardCallSnapshots(exec.callId, action.target_files.length)
+              await cancelPendingPrediction(sessionId, repoRoot, action.action_id)
+              return {
+                kind: 'ask',
+                reason: evalRes.reason,
+              }
+            }
 
-        // Legacy Tier 0 + Tier 1 zero-browser visual imagination fallback on UI file edits
-        if (!v3Handled && worldV3FallbackToLegacyVisual && enableVisualGuard && action.target_files.length > 0 && uiTarget) {
-          const absUiFile = resolveAbsoluteFilePath(uiTarget, repoRoot)
-          if (existsSync(absUiFile)) {
-            const visDiff = extractActionDiff(action.raw_arguments, absUiFile, repoRoot)
-            const basePng = await basePngCache.ensureBasePng(absUiFile)
-            if (basePng && visDiff.trim().length > 0) {
+            // Allowed write: track latest call per file and bind any post-verify to this exact callId
+            recordAllowedWriteFiles(exec.callId, action.target_files, repoRoot)
+            if (isVisual && absTargetFile && evalRes.needsPostVerify) {
+              pendingVisualVerifyByCall.set(exec.callId, {
+                sessionId,
+                absFilePath: absTargetFile,
+                normPath: normalizePathKey(absTargetFile),
+                reason: `v3 epi=${v3Result.epi_std.toFixed(4)} risk=${v3Result.combined_risk.toFixed(4)}`,
+              })
+            }
+            return next()
+          }
+
+          // V3 returned skipped or threw an error
+          const fallbackReason =
+            v3Error !== null
+              ? String(v3Error)
+              : `world-v3/predict skipped: ${v3Result && 'reason' in v3Result ? v3Result.reason : 'unknown'}`
+          ctx.logger?.warn(`jepa-world-model: world-v3/predict unavailable, falling back: ${fallbackReason}`)
+          safeEmitTelemetry({
+            kind: 'v3_fallback_legacy',
+            action: client.failMode === 'closed' ? 'deny' : 'allow',
+            toolName: exec.name,
+            targetFile: primaryTarget || undefined,
+          })
+
+          if (client.failMode === 'closed') {
+            discardCallSnapshots(exec.callId, action.target_files.length)
+            await cancelPendingPrediction(sessionId, repoRoot, action.action_id)
+            return {
+              kind: 'deny',
+              reason: `JEPA World V3 unavailable in strict failMode=closed: ${fallbackReason}`,
+              info: { name: 'JepaUnavailableError', code: 'JEPA_UNAVAILABLE' },
+            }
+          }
+
+          // Fail-open fallback 1: legacy Tier 0 + Tier 1 visual imagination for allowed visual files
+          if (worldV3FallbackToLegacyVisual && enableVisualGuard && visualPathAllowed && existsSync(absTargetFile)) {
+            const basePng = await basePngCache.ensureBasePng(absTargetFile).catch(() => null)
+            if (basePng) {
               try {
                 const im = await client.imagineVisual({
                   currentImagePath: basePng,
-                  diff: visDiff,
+                  diff: diffText,
                   goalPrompt,
                   defectPrompt,
                   lambdaPeak,
                 })
                 if (im.verdict === 'IMAGINED_DEGRADATION') {
-                  for (let i = 0; i < action.target_files.length; i++) {
-                    snapshotStore.discard(`${exec.callId}::${i}`)
-                  }
+                  discardCallSnapshots(exec.callId, action.target_files.length)
+                  await cancelPendingPrediction(sessionId, repoRoot, action.action_id)
                   const peakInfo = im.patch_delta_peak !== undefined ? `, peak=${im.patch_delta_peak.toFixed(2)}` : ''
                   return {
                     kind: 'deny',
@@ -307,24 +455,93 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
                     info: { name: 'JepaVisualGateError', code: 'JEPA_VISUAL_DEGRADATION' },
                   }
                 }
+                recordAllowedWriteFiles(exec.callId, action.target_files, repoRoot)
                 if (im.needs_browser_verify) {
-                  let q = pendingVisualVerify.get(sessionId)
-                  if (!q) {
-                    q = new Map<string, string>()
-                    pendingVisualVerify.set(sessionId, q)
-                  }
-                  q.set(absUiFile, `ambiguous energy_delta=${im.energy_delta.toFixed(4)}`)
+                  pendingVisualVerifyByCall.set(exec.callId, {
+                    sessionId,
+                    absFilePath: absTargetFile,
+                    normPath: normalizePathKey(absTargetFile),
+                    reason: `ambiguous energy_delta=${im.energy_delta.toFixed(4)}`,
+                  })
                 }
+                return next()
               } catch (visErr: unknown) {
-                ctx.logger?.warn(`jepa-world-model: imagine-visual skipped: ${String(visErr)}`)
+                ctx.logger?.warn(`jepa-world-model: imagine-visual fallback skipped: ${String(visErr)}`)
               }
             }
           }
+
+          // Fail-open fallback 2: legacy /guard-diff so code writes are not left unscored when V3 skips/fails
+          try {
+            const gd = await client.guardDiff({ diff: diffText, name: primaryTarget || exec.name })
+            if (gd && !('skipped' in gd && (gd as unknown as { skipped?: boolean }).skipped)) {
+              if (gd.blocked || gd.verdict === 'HIGH_RISK') {
+                discardCallSnapshots(exec.callId, action.target_files.length)
+                await cancelPendingPrediction(sessionId, repoRoot, action.action_id)
+                return {
+                  kind: 'deny',
+                  reason: `[RTX4060 Legacy /guard-diff BLOCK risk=${gd.regression_risk.toFixed(4)} flags=${JSON.stringify(gd.structural_flags)}] High regression risk detected during V3 fallback.`,
+                  info: { name: 'JepaLegacyGuardError', code: 'JEPA_LEGACY_GUARD_DENIED' },
+                }
+              }
+            }
+          } catch (gdErr: unknown) {
+            ctx.logger?.warn(`jepa-world-model: legacy /guard-diff fallback unavailable: ${String(gdErr)}`)
+          }
+
+          recordAllowedWriteFiles(exec.callId, action.target_files, repoRoot)
+          return next()
         }
+
+        // V3 disabled or no extractable diff (legacy patch guard remained enabled on /predict).
+        // Still allow legacy visual imagination guard on allowed visual paths.
+        if (worldV3FallbackToLegacyVisual && enableVisualGuard && visualPathAllowed && existsSync(absTargetFile) && diffText.trim().length > 0) {
+          const basePng = await basePngCache.ensureBasePng(absTargetFile).catch(() => null)
+          if (basePng) {
+            try {
+              const im = await client.imagineVisual({
+                currentImagePath: basePng,
+                diff: diffText,
+                goalPrompt,
+                defectPrompt,
+                lambdaPeak,
+              })
+              if (im.verdict === 'IMAGINED_DEGRADATION') {
+                discardCallSnapshots(exec.callId, action.target_files.length)
+                await cancelPendingPrediction(sessionId, repoRoot, action.action_id)
+                const peakInfo = im.patch_delta_peak !== undefined ? `, peak=${im.patch_delta_peak.toFixed(2)}` : ''
+                return {
+                  kind: 'deny',
+                  reason:
+                    `[RTX4060 Spatial-JEPA ${im.model_version} BLOCK energy_delta=${im.energy_delta >= 0 ? '+' : ''}${im.energy_delta.toFixed(4)}` +
+                    `${peakInfo}, ${im.latency_ms}ms] Predicted visual degradation before write (0 browser renders).`,
+                  info: { name: 'JepaVisualGateError', code: 'JEPA_VISUAL_DEGRADATION' },
+                }
+              }
+              recordAllowedWriteFiles(exec.callId, action.target_files, repoRoot)
+              if (im.needs_browser_verify) {
+                pendingVisualVerifyByCall.set(exec.callId, {
+                  sessionId,
+                  absFilePath: absTargetFile,
+                  normPath: normalizePathKey(absTargetFile),
+                  reason: `ambiguous energy_delta=${im.energy_delta.toFixed(4)}`,
+                })
+              }
+              return next()
+            } catch (visErr: unknown) {
+              ctx.logger?.warn(`jepa-world-model: imagine-visual skipped: ${String(visErr)}`)
+            }
+          }
+        }
+
+        recordAllowedWriteFiles(exec.callId, action.target_files, repoRoot)
       }
 
       return next()
     } catch (error: unknown) {
+      if (action.kind === 'write') {
+        discardCallSnapshots(exec.callId, action.target_files.length)
+      }
       ctx.logger?.warn(`jepa-world-model: pre-execute failed (${client.failMode}): ${String(error)}`)
       if (client.failMode === 'closed') {
         return {
@@ -379,17 +596,19 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         return next()
       }
 
-      const discardSnapshots = () => {
-        if (!enablePhysicalRollback || action.kind !== 'write') return
-        for (let i = 0; i < action.target_files.length; i++) {
-          snapshotStore.discard(`${exec.callId}::${i}`)
-        }
-      }
-
       const rollbackSnapshots = (): string[] => {
         if (!enablePhysicalRollback || action.kind !== 'write') return []
         const restoredFiles: string[] = []
         for (let i = 0; i < action.target_files.length; i++) {
+          const absFile = resolveAbsoluteFilePath(action.target_files[i], repoRoot)
+          const latestCallId = latestWriteCallByFile.get(normalizePathKey(absFile))
+          if (latestCallId && latestCallId !== exec.callId) {
+            ctx.logger?.warn(
+              `jepa-world-model: skipped rollback of ${absFile} for call ${exec.callId} (superseded by ${latestCallId})`,
+            )
+            snapshotStore.discard(`${exec.callId}::${i}`)
+            continue
+          }
           const out = snapshotStore.rollback(`${exec.callId}::${i}`)
           if (out.restored) {
             restoredFiles.push(out.filePath)
@@ -398,32 +617,35 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         return restoredFiles
       }
 
-      if (enableVisualGuard && action.kind === 'write' && action.target_files.length > 0 && !result.isError) {
-        const uiTarget = action.target_files.find(f => isVisualFile(f, visualExtensions))
-        if (uiTarget) {
-          const absUiFile = resolveAbsoluteFilePath(uiTarget, repoRoot)
-          lastTurnVisualFile.set(sessionId, absUiFile)
-          const queuedReason = pendingVisualVerify.get(sessionId)?.get(absUiFile)
-          if (queuedReason && existsSync(absUiFile)) {
-            pendingVisualVerify.get(sessionId)?.delete(absUiFile)
-            try {
-              const markup = readFileSync(absUiFile, 'utf8')
-              const gv = await client.guardVisual({ markup, prompt: goalPrompt })
-              if (gv.verdict === 'POOR_VISUAL') {
-                const restored = rollbackSnapshots()
-                const crit = gv.visual_critiques.length > 0 ? gv.visual_critiques.join('; ') : 'poor rendered visual integrity'
-                const rbTag = restored.length > 0 ? ` | ROLLED_BACK=${restored.length} file(s)` : ''
-                const msg = `[JEPA Visual Tier-2 VERIFY FAIL score=${gv.visual_score.toFixed(3)}${rbTag}] ${crit} (triggered by ${queuedReason})`
-                return {
-                  kind: 'block',
-                  feedback: [{ type: 'text', text: msg }],
-                  info: { name: 'JepaVisualVerifyError', code: 'JEPA_VISUAL_ROLLBACK' },
-                  additionalContexts: [createTextMessage(msg)],
-                }
+      const pendingEntry = pendingVisualVerifyByCall.get(exec.callId)
+      if (pendingEntry) {
+        pendingVisualVerifyByCall.delete(exec.callId)
+        const latestCallId = latestWriteCallByFile.get(pendingEntry.normPath)
+        const superseded = Boolean(latestCallId && latestCallId !== exec.callId)
+        if (
+          enableVisualGuard &&
+          action.kind === 'write' &&
+          !result.isError &&
+          !superseded &&
+          existsSync(pendingEntry.absFilePath)
+        ) {
+          try {
+            const markup = readFileSync(pendingEntry.absFilePath, 'utf8')
+            const gv = await client.guardVisual({ markup, prompt: goalPrompt })
+            if (gv.verdict === 'POOR_VISUAL') {
+              const restored = rollbackSnapshots()
+              const crit = gv.visual_critiques.length > 0 ? gv.visual_critiques.join('; ') : 'poor rendered visual integrity'
+              const rbTag = restored.length > 0 ? ` | ROLLED_BACK=${restored.length} file(s)` : ''
+              const msg = `[JEPA Visual Tier-2 VERIFY FAIL score=${gv.visual_score.toFixed(3)}${rbTag}] ${crit} (triggered by ${pendingEntry.reason})`
+              return {
+                kind: 'block',
+                feedback: [{ type: 'text', text: msg }],
+                info: { name: 'JepaVisualVerifyError', code: 'JEPA_VISUAL_ROLLBACK' },
+                additionalContexts: [createTextMessage(msg)],
               }
-            } catch (visErr: unknown) {
-              ctx.logger?.warn(`jepa-world-model: tier-2 guard-visual failed: ${String(visErr)}`)
             }
+          } catch (visErr: unknown) {
+            ctx.logger?.warn(`jepa-world-model: tier-2 guard-visual failed: ${String(visErr)}`)
           }
         }
       }
@@ -440,7 +662,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         }
       }
 
-      discardSnapshots()
+      discardCallSnapshots(exec.callId, action.target_files.length)
       const downstream = await next()
       if (surprise.recommended_action === 'replan') {
         const msg = createTextMessage(
@@ -460,18 +682,19 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
     const sessionId = resolveSessionId(agent)
     const last = lastSurprises.get(sessionId)
 
-    // Tier-2 end-of-turn visual sanity check if a UI file was touched and not yet verified
+    // Tier-2 end-of-turn visual sanity check for any remaining unverified visual calls in this session
     if (enableVisualGuard && verifyOnTurnStop) {
-      const uiFile = lastTurnVisualFile.get(sessionId)
-      if (uiFile && existsSync(uiFile) && pendingVisualVerify.get(sessionId)?.has(uiFile)) {
-        pendingVisualVerify.get(sessionId)?.delete(uiFile)
+      for (const [callId, entry] of [...pendingVisualVerifyByCall.entries()]) {
+        if (entry.sessionId !== sessionId) continue
+        pendingVisualVerifyByCall.delete(callId)
+        if (!existsSync(entry.absFilePath)) continue
         try {
-          const markup = readFileSync(uiFile, 'utf8')
+          const markup = readFileSync(entry.absFilePath, 'utf8')
           const gv = await client.guardVisual({ markup, prompt: goalPrompt })
           if (gv.verdict === 'POOR_VISUAL') {
             agent.steer(
               createTextMessage(
-                `JEPA Tier-2 end-of-turn visual check flagged ${uiFile} (score=${gv.visual_score.toFixed(3)}: ${gv.visual_critiques.join('; ')}). Fix before finishing.`,
+                `JEPA Tier-2 end-of-turn visual check flagged ${entry.absFilePath} (score=${gv.visual_score.toFixed(3)}: ${gv.visual_critiques.join('; ')}). Fix before finishing.`,
               ),
             )
             return

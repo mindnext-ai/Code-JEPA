@@ -70,6 +70,14 @@ class LiveMockContext {
     }
     return next()
   }
+
+  async executeWrite(exec) {
+    const dec = await this.runPreExecute(exec)
+    if (dec.kind === 'allow' && exec.arguments?.path && typeof exec.arguments?.content === 'string') {
+      fs.writeFileSync(exec.arguments.path, exec.arguments.content, 'utf8')
+    }
+    return dec
+  }
 }
 
 fs.mkdirSync(workDir, { recursive: true })
@@ -116,9 +124,9 @@ const agent = {
   steer: () => {},
 }
 
-// 1. Clean HTML write with real dom_0 -> allow (0 browser renders)
+// 1. Clean HTML write with real dom_0 -> allow & executor actually writes to disk (0 browser renders)
 const cleanHtmlContent = origHtml.replace('border: 1px solid #cbd5e1;', 'border: 2px solid #94a3b8;')
-const cleanHtmlDec = await ctx.runPreExecute({
+const cleanHtmlDec = await ctx.executeWrite({
   callId: 'e2e-html-clean',
   name: 'write_file',
   arguments: { path: htmlPath, content: cleanHtmlContent },
@@ -126,17 +134,18 @@ const cleanHtmlDec = await ctx.runPreExecute({
   signal: new AbortController().signal,
 })
 assert.equal(cleanHtmlDec.kind, 'allow', `Expected clean HTML allow, got ${JSON.stringify(cleanHtmlDec)}`)
+assert.equal(fs.readFileSync(htmlPath, 'utf8'), cleanHtmlContent, 'Allowed clean HTML write must reach disk')
 const cleanHtmlEv = telemetryEvents[telemetryEvents.length - 1]
 assert.equal(cleanHtmlEv.kind, 'v3_write')
 assert.equal(cleanHtmlEv.eventModality, 'dom')
 assert.equal(cleanHtmlEv.checkpointVersion, 'v3.0c_dom_adapter')
 
-// 2. Destructive CSS clipping HTML write with real dom_0 -> deny before write, disk untouched
+// 2. Destructive CSS clipping HTML write with real dom_0 -> deny prevents executor write, disk stays at cleanHtmlContent
 const badHtmlContent = origHtml.replace(
   '.card { padding: 16px; border: 1px solid #cbd5e1; }',
   'body > div, main, section, .container, .card { max-height: 24px !important; overflow: hidden !important; }',
 )
-const badHtmlDec = await ctx.runPreExecute({
+const badHtmlDec = await ctx.executeWrite({
   callId: 'e2e-html-bad',
   name: 'write_file',
   arguments: { path: htmlPath, content: badHtmlContent },
@@ -145,7 +154,7 @@ const badHtmlDec = await ctx.runPreExecute({
 })
 assert.equal(badHtmlDec.kind, 'deny', `Expected destructive CSS HTML deny, got ${JSON.stringify(badHtmlDec)}`)
 assert.equal(badHtmlDec.info?.code, 'JEPA_WORLD_V3_DENIED')
-assert.equal(fs.readFileSync(htmlPath, 'utf8'), origHtml, 'Blocked HTML write must leave disk untouched')
+assert.equal(fs.readFileSync(htmlPath, 'utf8'), cleanHtmlContent, 'Blocked HTML write must prevent executor from modifying disk')
 
 // 3. Python write -> routed to /world-v3/predict with event_modality === 'code'
 const cleanPyContent = origPy.replace('return a / b', 'return float(a) / float(b)')
@@ -241,7 +250,7 @@ const summary = {
   bad_html_decision: badHtmlDec.kind,
   bad_html_code: badHtmlDec.info?.code,
   bad_html_risk: telemetryEvents[1].combinedRisk,
-  bad_html_disk_preserved: fs.readFileSync(htmlPath, 'utf8') === origHtml,
+  bad_html_disk_preserved: fs.readFileSync(htmlPath, 'utf8') === cleanHtmlContent,
   python_write_decision: pyDec.kind,
   python_write_modality: pyEv.eventModality,
   python_write_risk: pyEv.combinedRisk,
