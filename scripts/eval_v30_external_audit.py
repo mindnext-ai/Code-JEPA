@@ -15,7 +15,9 @@ and saves `docs/v30/v30_external_audit.json`.
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,6 +26,9 @@ from typing import Any
 import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"):
@@ -113,9 +118,14 @@ def _pad_dom_16_to_20(dom16: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="V3.0/V3.0d External Audit & F1-F4 Falsification Gate Check.")
+    parser.add_argument("--ckpt", type=Path, default=V30_CKPT)
+    parser.add_argument("--out", type=Path, default=OUT_JSON)
+    args = parser.parse_args()
+
     t0 = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model, extra = OmniWorldJEPAV3.load_checkpoint(V30_CKPT, map_location=device)
+    model, extra = OmniWorldJEPAV3.load_checkpoint(args.ckpt, map_location=device)
     model = model.to(device).eval()
     enc = FrozenCodeEncoder("microsoft/unixcoder-base", device=device, max_length=320)
 
@@ -192,14 +202,65 @@ def main() -> None:
     s_mig = _score_v30_code(model, mig_h, mig_hm, mig_t, device, event_modality="code")
     s_mib = _score_v30_code(model, mib_h, mib_hm, mib_t, device, event_modality="code")
 
+    # Directly evaluate Visual V2.6b (363 OOD) & Terminal BGE (5,479 OOD) on the target checkpoint
+    v26_npz = REPO_ROOT / "data" / "spatial_rollout_v26_corpus.npz"
+    bge_npz = REPO_ROOT / "data" / "github_commits_bge_clean_v2.npz"
+    v26 = np.load(v26_npz, allow_pickle=False)
+    v_patches = torch.tensor(v26["state_patches"], dtype=torch.float32)
+    v_hunks = torch.tensor(v26["edge_hunks"], dtype=torch.float32)
+    v_hmask = torch.tensor(v26["edge_hunk_mask"], dtype=torch.bool)
+    v_topo = torch.tensor(v26["edge_topo"], dtype=torch.float32)
+    v_es = v26["edge_s"]
+    v_y = v26["edge_broken"].astype(np.float32)
+    v_ood = np.where(v26["edge_ood"])[0]
+    vis_preds: list[np.ndarray] = []
+    with torch.no_grad():
+        for s in range(0, len(v_ood), 64):
+            idx = v_ood[s : s + 64]
+            out_v = model.predict(
+                vis_patches=v_patches[v_es[idx]].to(device),
+                act_code=v_hunks[idx].to(device),
+                act_hunk_mask=v_hmask[idx].to(device),
+                topo=v_topo[idx].to(device),
+                event_modality="visual",
+            )
+            vis_preds.append(out_v["event_risk"].cpu().numpy())
+    vis_v26b_auc = round(float(roc_auc_score(v_y[v_ood], np.concatenate(vis_preds))), 4)
+
+    bge = np.load(bge_npz, allow_pickle=False)
+    n_bge = len(bge["y_step"])
+    n_bge_tr = int(n_bge * 0.80)
+    b_s0 = torch.tensor(bge["s_sem"].astype(np.float32))
+    b_sn = torch.tensor(bge["s_num"].astype(np.float32))
+    b_an = torch.tensor(bge["a_num"].astype(np.float32))
+    b_a_raw = torch.tensor(bge["a_sem"].astype(np.float32))
+    b_a_pad = torch.cat([b_a_raw, torch.zeros((n_bge, 768 - b_a_raw.shape[1]), dtype=torch.float32)], dim=-1)
+    b_topo_pad = torch.zeros((n_bge, 24), dtype=torch.float32)
+    b_y = bge["y_step"].astype(np.float32)
+    b_ood = np.arange(n_bge_tr, n_bge)
+    use_term_num = bool(getattr(model.cfg, "enable_term_telemetry_adapter", False))
+    term_preds: list[np.ndarray] = []
+    with torch.no_grad():
+        for s in range(0, len(b_ood), 256):
+            idx = b_ood[s : s + 256]
+            out_t = model.predict(
+                term=b_s0[idx].to(device),
+                term_num=b_sn[idx].to(device) if use_term_num else None,
+                term_act_num=b_an[idx].to(device) if use_term_num else None,
+                act_code=b_a_pad[idx].to(device),
+                topo=b_topo_pad[idx].to(device),
+                event_modality="terminal",
+            )
+            term_preds.append(out_t["event_risk"].cpu().numpy())
+    term_bge_auc = round(float(roc_auc_score(b_y[b_ood], np.concatenate(term_preds))), 4)
+
     v30_rep = json.loads(V30_REPORT.read_text(encoding="utf-8")) if V30_REPORT.exists() else {}
-    uni = v30_rep.get("unimodal_non_negative_transfer_ood") or {}
     rep_h = v30_rep.get("representation_health") or {}
     qa = v30_rep.get("quad_modal_ood_ablation") or {}
 
     gates = {
-        "F1_no_neg_transfer_vis_vs_v26b_0.9552": bool(uni.get("visual_v26b_363_auc", 0) >= 0.9352),
-        "F1_no_neg_transfer_term_vs_p2_0.8164": bool(uni.get("terminal_bge_5479_auc", 0) >= 0.7964),
+        "F1_no_neg_transfer_vis_vs_v26b_0.9552": bool(vis_v26b_auc >= 0.9352),
+        "F1_no_neg_transfer_term_vs_p2_0.8164": bool(term_bge_auc >= 0.7964),
         "F1_no_neg_transfer_sealed11_vs_v28b_0.9279": bool(_pair_auc(s_sf, s_sr) >= 0.9079),
         "F1_no_neg_transfer_m4c2_vs_v27c_0.7500": bool(_pair_acc(s_cg, s_cb) >= 0.7300),
         "F1_no_neg_transfer_m1_l1_vs_0.9000": bool(_pair_acc(_combine_l1(s_ma, ma_l), _combine_l1(s_mb, mb_l)) >= 0.8800),
@@ -211,6 +272,10 @@ def main() -> None:
 
     audit = {
         "elapsed_sec": round(time.time() - t0, 1),
+        "checkpoint": str(args.ckpt),
+        "visual_v26b_363_auc": vis_v26b_auc,
+        "terminal_bge_5479_auc": term_bge_auc,
+        "terminal_uses_numeric_adapter": use_term_num,
         "real_oss_ood_13apps_dom": {
             "v30_dom_head_auc": round(float(roc_auc_score(oss_y, r_oss_dom)), 4),
             "v30_dom_plus_l1_auc": round(float(roc_auc_score(oss_y, _combine_l1(r_oss_dom, oss_l1))), 4),
@@ -239,7 +304,8 @@ def main() -> None:
         },
         "falsification_gates": gates,
     }
-    OUT_JSON.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(audit, indent=2, ensure_ascii=False), flush=True)
 
 

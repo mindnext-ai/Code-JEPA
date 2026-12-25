@@ -167,6 +167,7 @@ class RTX4060GuardBundle:
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
         self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
+        self._v30d_ckpt = REPO_ROOT / "data" / "code_jepa_v30d_omni.pt"
         self._v30c_ckpt = REPO_ROOT / "data" / "code_jepa_v30c_omni.pt"
         self._v30_ckpt = Path(v30_ckpt) if v30_ckpt is not None else (REPO_ROOT / "data" / "code_jepa_v30_omni.pt")
         self._v30_ckpt_explicit = v30_ckpt is not None
@@ -289,7 +290,11 @@ class RTX4060GuardBundle:
             return [(self._v30_ckpt, self._v30_ckpt.stem)] if self._v30_ckpt.exists() else []
         return [
             (p, tag)
-            for p, tag in ((self._v30c_ckpt, "v3.0c_dom_adapter"), (self._v30_ckpt, "v3.0_omni_base"))
+            for p, tag in (
+                (self._v30d_ckpt, "v3.0d_term_code_adapters"),
+                (self._v30c_ckpt, "v3.0c_dom_adapter"),
+                (self._v30_ckpt, "v3.0_omni_base"),
+            )
             if p.exists()
         ]
 
@@ -306,7 +311,7 @@ class RTX4060GuardBundle:
             cands = self._candidate_v30_ckpts()
             if not cands:
                 raise FileNotFoundError(
-                    f"OmniWorldJEPAV3 checkpoint missing (checked {self._v30c_ckpt}, {self._v30_ckpt})"
+                    f"OmniWorldJEPAV3 checkpoint missing (checked {self._v30d_ckpt}, {self._v30c_ckpt}, {self._v30_ckpt})"
                 )
             last_err: Exception | None = None
             for ckpt, ver in cands:
@@ -442,6 +447,8 @@ class RTX4060GuardBundle:
         name: str = "patch",
         dom_0: list[float] | np.ndarray | None = None,
         term_0: str = "",
+        term_num: list[float] | np.ndarray | None = None,
+        term_act_num: list[float] | np.ndarray | None = None,
         current_image_path: str = "",
         current_image_base64: str = "",
         vis_global: list[float] | np.ndarray | None = None,
@@ -464,6 +471,8 @@ class RTX4060GuardBundle:
             not txt
             and not cur_code
             and not (term_0 and term_0.strip())
+            and term_num is None
+            and term_act_num is None
             and dom_0 is None
             and not (current_image_path and current_image_path.strip())
             and not (current_image_base64 and current_image_base64.strip())
@@ -489,6 +498,20 @@ class RTX4060GuardBundle:
             h_t, hm_t = self._encode_v30_hunks(code_enc, [txt or "empty"], max_hunks=6)
             topo_t = torch.tensor(extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32), device=self.device)
 
+            def _to_vec_t(raw_vec: list[float] | np.ndarray | None, expected_dim: int) -> torch.Tensor | None:
+                if raw_vec is None:
+                    return None
+                arr = np.asarray(raw_vec, dtype=np.float32).reshape(-1)
+                if arr.size == 0 or not np.all(np.isfinite(arr)):
+                    return None
+                padded = np.zeros((1, expected_dim), dtype=np.float32)
+                k = min(expected_dim, arr.size)
+                padded[0, :k] = arr[:k]
+                return torch.tensor(padded, device=self.device)
+
+            term_num_t = _to_vec_t(term_num, int(getattr(model.cfg, "term_num_dim", 36)))
+            term_act_num_t = _to_vec_t(term_act_num, int(getattr(model.cfg, "term_act_num_dim", 20)))
+
             modalities_present: list[str] = []
             if cur_code:
                 modalities_present.append("code")
@@ -496,7 +519,7 @@ class RTX4060GuardBundle:
                 modalities_present.append("dom")
             if ctx["vis_p"] is not None or ctx["vis_g"] is not None:
                 modalities_present.append("visual")
-            if ctx["term_t"] is not None:
+            if ctx["term_t"] is not None or term_num_t is not None or term_act_num_t is not None:
                 modalities_present.append("terminal")
 
             ev_mod = (event_modality or "auto").lower()
@@ -505,7 +528,7 @@ class RTX4060GuardBundle:
                     ev_mod = "dom"
                 elif ctx["vis_p"] is not None or ctx["vis_g"] is not None:
                     ev_mod = "visual"
-                elif ctx["term_t"] is not None and not txt:
+                elif (ctx["term_t"] is not None or term_num_t is not None or term_act_num_t is not None) and not txt:
                     ev_mod = "terminal"
                 else:
                     ev_mod = "code"
@@ -514,6 +537,8 @@ class RTX4060GuardBundle:
                 code=c0_t,
                 code_hunk_mask=c0_hm,
                 term=ctx["term_t"],
+                term_num=term_num_t,
+                term_act_num=term_act_num_t,
                 dom=ctx["dom_t"],
                 vis_patches=ctx["vis_p"],
                 vis_global=ctx["vis_g"],
@@ -1475,6 +1500,8 @@ def create_rtx4060_server(
                     default_cur_code = str(body.get("current_code") or "")
                     default_dom = body.get("dom_0") if isinstance(body.get("dom_0"), list) else None
                     default_term = str(body.get("term_0") or "")
+                    default_term_num = body.get("term_num") if isinstance(body.get("term_num"), list) else None
+                    default_term_act_num = body.get("term_act_num") if isinstance(body.get("term_act_num"), list) else None
                     default_img = str(body.get("current_image_path") or "")
                     default_img_b64 = str(body.get("current_image_base64") or "")
                     default_vg = body.get("vis_global") if isinstance(body.get("vis_global"), list) else None
@@ -1492,6 +1519,8 @@ def create_rtx4060_server(
                                 name=str(item.get("name") or f"patch_{i}"),
                                 dom_0=item.get("dom_0") if isinstance(item.get("dom_0"), list) else default_dom,
                                 term_0=str(item.get("term_0") or default_term),
+                                term_num=item.get("term_num") if isinstance(item.get("term_num"), list) else default_term_num,
+                                term_act_num=item.get("term_act_num") if isinstance(item.get("term_act_num"), list) else default_term_act_num,
                                 current_image_path=str(item.get("current_image_path") or default_img),
                                 current_image_base64=str(item.get("current_image_base64") or default_img_b64),
                                 vis_global=item.get("vis_global") if isinstance(item.get("vis_global"), list) else default_vg,
@@ -1510,6 +1539,8 @@ def create_rtx4060_server(
                         name=str(body.get("name") or "staged_diff"),
                         dom_0=default_dom,
                         term_0=default_term,
+                        term_num=default_term_num,
+                        term_act_num=default_term_act_num,
                         current_image_path=default_img,
                         current_image_base64=default_img_b64,
                         vis_global=default_vg,

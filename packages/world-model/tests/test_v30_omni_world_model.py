@@ -535,6 +535,78 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_v30d_adapters_backward_compat_and_isolation(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from jepa_world_model.v30_omni_world_model import OmniWorldV3Config
+
+        # 1. Legacy checkpoint lacking event_logit_bias keys loads cleanly with identical outputs
+        base_model = OmniWorldJEPAV3(OmniWorldV3Config()).eval()
+        ac = torch.randn(2, 3, 768)
+        am = torch.ones(2, 3, dtype=torch.bool)
+        tp = torch.randn(2, 24)
+        d0 = torch.randn(2, 20)
+        with torch.no_grad():
+            ref_dom = base_model.predict(dom=d0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="dom")["event_risk"].clone()
+            ref_code = base_model.predict(code=ac, code_hunk_mask=am, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="code")["event_risk"].clone()
+
+        with tempfile.TemporaryDirectory() as td:
+            legacy_pt = Path(td) / "legacy.pt"
+            sd_legacy = {k: v for k, v in base_model.state_dict().items() if not k.startswith("event_logit_bias.")}
+            torch.save({"config": base_model.cfg.to_dict(), "state_dict": sd_legacy, "extra": {}}, legacy_pt)
+            loaded_legacy, _ = OmniWorldJEPAV3.load_checkpoint(legacy_pt, map_location="cpu")
+            loaded_legacy.eval()
+            with torch.no_grad():
+                ld_dom = loaded_legacy.predict(dom=d0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="dom")["event_risk"]
+                ld_code = loaded_legacy.predict(code=ac, code_hunk_mask=am, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="code")["event_risk"]
+            self.assertTrue(torch.equal(ref_dom, ld_dom))
+            self.assertTrue(torch.equal(ref_code, ld_code))
+
+            # 2. V3.0d adapters: forward, backward, checkpoint roundtrip, and zero DOM/Visual drift
+            cfg_d = OmniWorldV3Config(enable_term_telemetry_adapter=True, enable_code_direct_adapter=True)
+            md = OmniWorldJEPAV3(cfg_d)
+            missing, unexpected = md.load_state_dict(base_model.state_dict(), strict=False)
+            self.assertEqual(unexpected, [])
+            self.assertTrue(all(k.startswith(("term_telemetry_head.", "code_direct_pool.", "code_direct_head.")) for k in missing))
+            md.eval()
+            with torch.no_grad():
+                dom_before = md.predict(dom=d0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="dom")["event_risk"].clone()
+                vp0 = torch.randn(2, 50, 768)
+                vis_before = md.predict(vis_patches=vp0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="visual")["event_risk"].clone()
+
+            # Train step updating only code & terminal adapters
+            t0 = torch.randn(2, 384)
+            tn = torch.randn(2, 36)
+            tan = torch.randn(2, 20)
+            y = torch.tensor([0.0, 1.0])
+            loss_c = md.compute_loss(code_0=ac, code_hunk_mask_0=am, act_code=ac, act_hunk_mask=am, topo=tp, event_label=y, event_modality="code", compute_state_loss=False)["loss"]
+            loss_t = md.compute_loss(term_0=t0, term_num_0=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_label=y, event_modality="terminal", compute_state_loss=False)["loss"]
+            (loss_c + loss_t).backward()
+            with torch.no_grad():
+                for mod in (md.term_telemetry_head, md.code_direct_head, md.code_direct_pool):
+                    for p in mod.parameters():
+                        p.add_(0.05)
+                md.event_logit_bias["code"].add_(0.2)
+                md.event_logit_bias["terminal"].add_(-0.2)
+
+            md.eval()
+            with torch.no_grad():
+                dom_after = md.predict(dom=d0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="dom")["event_risk"]
+                vis_after = md.predict(vis_patches=vp0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="visual")["event_risk"]
+            self.assertTrue(torch.equal(dom_before, dom_after))
+            self.assertTrue(torch.equal(vis_before, vis_after))
+
+            d_pt = Path(td) / "v30d.pt"
+            md.save_checkpoint(d_pt, extra={"v30d": True})
+            md_rt, extra_rt = OmniWorldJEPAV3.load_checkpoint(d_pt, map_location="cpu")
+            self.assertTrue(extra_rt.get("v30d"))
+            md_rt.eval()
+            with torch.no_grad():
+                r1 = md.predict(term=t0, term_num=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_modality="terminal")["event_risk"]
+                r2 = md_rt.predict(term=t0, term_num=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_modality="terminal")["event_risk"]
+            self.assertTrue(torch.allclose(r1, r2, atol=1e-6))
+
 
 if __name__ == "__main__":
     unittest.main()

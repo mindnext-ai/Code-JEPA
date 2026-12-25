@@ -122,6 +122,10 @@ class OmniWorldV3Config:
     lambda_reg: float = 0.30
     lambda_cal: float = 0.30
     use_sigreg: bool = True
+    term_num_dim: int = 36
+    term_act_num_dim: int = 20
+    enable_term_telemetry_adapter: bool = False
+    enable_code_direct_adapter: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -448,6 +452,47 @@ class OmniWorldJEPAV3(nn.Module):
         self.event_log_temps = nn.ParameterDict({
             name: nn.Parameter(torch.zeros(1)) for name in EVENT_HEAD_NAMES
         })
+        # Learnable additive logit bias for post-hoc Platt calibration (zero-init -> 100% legacy compat)
+        self.event_logit_bias = nn.ParameterDict({
+            name: nn.Parameter(torch.zeros(1)) for name in EVENT_HEAD_NAMES
+        })
+
+        # Optional surgical terminal telemetry adapter (isolated to event_modality == "terminal")
+        if self.cfg.enable_term_telemetry_adapter:
+            t_in = self.cfg.term_dim * 2 + self.cfg.term_num_dim + self.cfg.term_act_num_dim
+            self.term_telemetry_head: nn.Module | None = nn.Sequential(
+                nn.LayerNorm(t_in),
+                nn.Linear(t_in, 256),
+                nn.GELU(),
+                nn.Dropout(self.cfg.dropout),
+                nn.Linear(256, 128),
+                nn.GELU(),
+                nn.Linear(128, 1),
+            )
+            nn.init.zeros_(self.term_telemetry_head[-1].weight)
+            nn.init.zeros_(self.term_telemetry_head[-1].bias)
+        else:
+            self.term_telemetry_head = None
+
+        # Optional surgical direct code adapter (isolated to event_modality == "code")
+        if self.cfg.enable_code_direct_adapter:
+            self.code_direct_pool: _MultiHunkAttentionPool | None = _MultiHunkAttentionPool(
+                self.cfg.code_dim, dropout=self.cfg.dropout
+            )
+            self.code_direct_head: nn.Module | None = nn.Sequential(
+                nn.LayerNorm(self.cfg.code_dim + self.cfg.topo_dim),
+                nn.Linear(self.cfg.code_dim + self.cfg.topo_dim, 384),
+                nn.GELU(),
+                nn.Dropout(self.cfg.dropout),
+                nn.Linear(384, 128),
+                nn.GELU(),
+                nn.Linear(128, 1),
+            )
+            nn.init.zeros_(self.code_direct_head[-1].weight)
+            nn.init.zeros_(self.code_direct_head[-1].bias)
+        else:
+            self.code_direct_pool = None
+            self.code_direct_head = None
 
         # Heteroscedastic latent error calibration head
         self.err_head = nn.Sequential(
@@ -502,6 +547,53 @@ class OmniWorldJEPAV3(nn.Module):
         key = event_modality if event_modality in self.event_log_temps else "shared"
         return torch.exp(self.event_log_temps[key]).clamp(min=0.20, max=10.0)
 
+    def _compute_event_logit_residual(
+        self,
+        *,
+        event_modality: str,
+        act_code: torch.Tensor,
+        topo: torch.Tensor,
+        act_hunk_mask: torch.Tensor | None = None,
+        term: torch.Tensor | None = None,
+        term_num: torch.Tensor | None = None,
+        term_act_num: torch.Tensor | None = None,
+    ) -> torch.Tensor | None:
+        ev_key = event_modality if event_modality in self.event_heads else "shared"
+        if ev_key == "code" and self.code_direct_head is not None and self.code_direct_pool is not None:
+            pooled_c = self.code_direct_pool(act_code, hunk_mask=act_hunk_mask)
+            return self.code_direct_head(torch.cat([pooled_c, topo], dim=-1)).squeeze(-1)
+        if ev_key == "terminal" and self.term_telemetry_head is not None:
+            Bsz, dev, dt = act_code.shape[0], act_code.device, act_code.dtype
+            tdim = self.cfg.term_dim
+            if act_code.ndim == 3:
+                t_a_sem = act_code[:, 0, :tdim]
+            else:
+                t_a_sem = act_code[:, :tdim]
+            if t_a_sem.shape[-1] < tdim:
+                pad = torch.zeros((Bsz, tdim - t_a_sem.shape[-1]), device=dev, dtype=dt)
+                t_a_sem = torch.cat([t_a_sem, pad], dim=-1)
+            t_s0 = term.to(device=dev, dtype=dt) if term is not None else torch.zeros((Bsz, tdim), device=dev, dtype=dt)
+            t_sn = (
+                term_num.to(device=dev, dtype=dt)
+                if term_num is not None
+                else torch.zeros((Bsz, self.cfg.term_num_dim), device=dev, dtype=dt)
+            )
+            t_an = (
+                term_act_num.to(device=dev, dtype=dt)
+                if term_act_num is not None
+                else torch.zeros((Bsz, self.cfg.term_act_num_dim), device=dev, dtype=dt)
+            )
+            if t_sn.shape[-1] < self.cfg.term_num_dim:
+                t_sn = torch.cat([t_sn, torch.zeros((Bsz, self.cfg.term_num_dim - t_sn.shape[-1]), device=dev, dtype=dt)], dim=-1)
+            elif t_sn.shape[-1] > self.cfg.term_num_dim:
+                t_sn = t_sn[:, : self.cfg.term_num_dim]
+            if t_an.shape[-1] < self.cfg.term_act_num_dim:
+                t_an = torch.cat([t_an, torch.zeros((Bsz, self.cfg.term_act_num_dim - t_an.shape[-1]), device=dev, dtype=dt)], dim=-1)
+            elif t_an.shape[-1] > self.cfg.term_act_num_dim:
+                t_an = t_an[:, : self.cfg.term_act_num_dim]
+            return self.term_telemetry_head(torch.cat([t_s0, t_a_sem, t_sn, t_an], dim=-1)).squeeze(-1)
+        return None
+
     def predict_from_latent(
         self,
         z_shared: torch.Tensor,
@@ -509,6 +601,7 @@ class OmniWorldJEPAV3(nn.Module):
         *,
         step_idx: int = 0,
         event_modality: str = "shared",
+        event_logit_residual: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         idx = max(0, min(self.cfg.max_horizon - 1, int(step_idx)))
         s_emb = self.step_emb(torch.tensor(idx, device=z_shared.device, dtype=torch.long)).view(1, -1)
@@ -526,8 +619,11 @@ class OmniWorldJEPAV3(nn.Module):
         ev_key = event_modality if event_modality in self.event_heads else "shared"
         ev_in = torch.cat([z_shared, delta_mean, a_step], dim=-1)
         event_logit = self.event_heads[ev_key](ev_in).squeeze(-1)
+        if event_logit_residual is not None:
+            event_logit = event_logit + event_logit_residual.to(device=event_logit.device, dtype=event_logit.dtype)
         temp = self.get_temperature(ev_key).to(device=event_logit.device, dtype=event_logit.dtype)
-        calibrated_logit = event_logit / temp
+        bias = self.event_logit_bias[ev_key].to(device=event_logit.device, dtype=event_logit.dtype)
+        calibrated_logit = (event_logit + bias) / temp
 
         pred_err = F.softplus(self.err_head(torch.cat([za, epi_std.unsqueeze(-1).detach()], dim=-1)).squeeze(-1))
         value_next = torch.sigmoid(self.value_head(z_hat_next).squeeze(-1))
@@ -553,6 +649,8 @@ class OmniWorldJEPAV3(nn.Module):
         code: torch.Tensor | None = None,
         code_hunk_mask: torch.Tensor | None = None,
         term: torch.Tensor | None = None,
+        term_num: torch.Tensor | None = None,
+        term_act_num: torch.Tensor | None = None,
         dom: torch.Tensor | None = None,
         vis_patches: torch.Tensor | None = None,
         vis_global: torch.Tensor | None = None,
@@ -576,11 +674,21 @@ class OmniWorldJEPAV3(nn.Module):
             batch_size=inferred_bsz,
         )
         act_emb = self.encode_action(act_code, topo, act_hunk_mask=act_hunk_mask)
+        ev_res = self._compute_event_logit_residual(
+            event_modality=event_modality,
+            act_code=act_code,
+            topo=topo,
+            act_hunk_mask=act_hunk_mask,
+            term=term,
+            term_num=term_num,
+            term_act_num=term_act_num,
+        )
         step_out = self.predict_from_latent(
             z0["z_shared"],
             act_emb,
             step_idx=step_idx,
             event_modality=event_modality,
+            event_logit_residual=ev_res,
         )
         step_out["value_cur"] = torch.sigmoid(self.value_head(z0["z_shared"]).squeeze(-1))
         return {**z0, **step_out}
@@ -617,7 +725,20 @@ class OmniWorldJEPAV3(nn.Module):
         masks = act_hunk_masks or [None] * len(act_codes)
         for h, (ac, tp, mk) in enumerate(zip(act_codes, topos, masks)):
             act_emb = self.encode_action(ac, tp, act_hunk_mask=mk)
-            out_h = self.predict_from_latent(z_cur, act_emb, step_idx=h, event_modality=event_modality)
+            ev_res = self._compute_event_logit_residual(
+                event_modality=event_modality,
+                act_code=ac,
+                topo=tp,
+                act_hunk_mask=mk,
+                term=term_0 if h == 0 else None,
+            )
+            out_h = self.predict_from_latent(
+                z_cur,
+                act_emb,
+                step_idx=h,
+                event_modality=event_modality,
+                event_logit_residual=ev_res,
+            )
             steps.append(out_h)
             z_cur = out_h["z_hat_next"].detach() if detach_between_steps else out_h["z_hat_next"]
 
@@ -640,6 +761,8 @@ class OmniWorldJEPAV3(nn.Module):
         code_0: torch.Tensor | None = None,
         code_hunk_mask_0: torch.Tensor | None = None,
         term_0: torch.Tensor | None = None,
+        term_num_0: torch.Tensor | None = None,
+        term_act_num: torch.Tensor | None = None,
         dom_0: torch.Tensor | None = None,
         vis_patches_0: torch.Tensor | None = None,
         vis_global_0: torch.Tensor | None = None,
@@ -664,6 +787,8 @@ class OmniWorldJEPAV3(nn.Module):
             code=code_0,
             code_hunk_mask=code_hunk_mask_0,
             term=term_0,
+            term_num=term_num_0,
+            term_act_num=term_act_num,
             dom=dom_0,
             vis_patches=vis_patches_0,
             vis_global=vis_global_0,
@@ -798,7 +923,13 @@ class OmniWorldJEPAV3(nn.Module):
         if not isinstance(ckpt, dict) or not isinstance(ckpt.get("config"), dict) or not isinstance(ckpt.get("state_dict"), dict):
             raise ValueError("Invalid OmniWorldJEPAV3 checkpoint schema")
         model = cls(OmniWorldV3Config(**ckpt["config"]))
-        model.load_state_dict(ckpt["state_dict"], strict=True)
+        sd = dict(ckpt["state_dict"])
+        # Backward compatibility: legacy V3.0/V3.0b/V3.0c checkpoints have no event_logit_bias keys (zero bias)
+        for name in EVENT_HEAD_NAMES:
+            k = f"event_logit_bias.{name}"
+            if k not in sd:
+                sd[k] = torch.zeros(1, device=map_location)
+        model.load_state_dict(sd, strict=True)
         extra = ckpt.get("extra", {})
         return model, extra if isinstance(extra, dict) else {}
 
@@ -888,6 +1019,7 @@ class OmniWorldV3BeamPlanner:
         diffs: list[str] = []
         patch_keys: list[str] = []
         act_embs: list[torch.Tensor] = []
+        ev_res_list: list[torch.Tensor | None] = []
         l1_gates: list[dict[str, Any]] = []
         for idx, cand in enumerate(candidate_actions):
             names.append(str(cand.get("name") or f"action_{idx}"))
@@ -908,8 +1040,22 @@ class OmniWorldV3BeamPlanner:
             if tp.ndim == 1:
                 tp = tp.unsqueeze(0)
             act_embs.append(self.model.encode_action(ac, tp, act_hunk_mask=am).squeeze(0))
+            ev_res = self.model._compute_event_logit_residual(
+                event_modality=event_modality,
+                act_code=ac,
+                topo=tp,
+                act_hunk_mask=am,
+                term=t0,
+            )
+            ev_res_list.append(ev_res.squeeze(0) if ev_res is not None else None)
             l1_gates.append(evaluate_orthogonal_l1_contract_gate(diff_txt))
         act_bank = torch.stack(act_embs, dim=0)  # (N, S)
+        has_ev_res = any(x is not None for x in ev_res_list)
+        ev_res_bank = (
+            torch.stack([x if x is not None else torch.zeros((), device=dev) for x in ev_res_list], dim=0)
+            if has_ev_res
+            else None
+        )
 
         # Beam entries hold latent state + cumulative telemetry
         beams: list[dict[str, Any]] = [
@@ -941,11 +1087,13 @@ class OmniWorldV3BeamPlanner:
 
             z_batch = torch.stack([beams[bi]["z"] for bi, _ in pairs], dim=0)
             a_batch = torch.stack([act_bank[ci] for _, ci in pairs], dim=0)
+            r_batch = torch.stack([ev_res_bank[ci] for _, ci in pairs], dim=0) if ev_res_bank is not None else None
             out = self.model.predict_from_latent(
                 z_batch,
                 a_batch,
                 step_idx=step_idx,
                 event_modality=event_modality,
+                event_logit_residual=r_batch,
             )
             z_next_all = out["z_hat_next"]
             risks_all = out["event_risk"].detach().cpu().tolist()

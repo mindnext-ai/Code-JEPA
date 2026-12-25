@@ -101,7 +101,8 @@ const client = new JepaWorldModelClient({ baseUrl: serverUrl, timeoutMs: 15000 }
 
 const health = await client.health()
 const guardInfo = health.rtx4060_guard ?? {}
-assert.equal(guardInfo.v30_checkpoint, 'v3.0c_dom_adapter', `Expected v3.0c_dom_adapter, got ${String(guardInfo.v30_checkpoint)}`)
+const expectedCkpt = process.env.JEPA_EXPECT_V30_CKPT || 'v3.0c_dom_adapter'
+assert.equal(guardInfo.v30_checkpoint, expectedCkpt, `Expected ${expectedCkpt}, got ${String(guardInfo.v30_checkpoint)}`)
 
 const ctx = new LiveMockContext(workDir)
 apply(ctx, {
@@ -138,7 +139,7 @@ assert.equal(fs.readFileSync(htmlPath, 'utf8'), cleanHtmlContent, 'Allowed clean
 const cleanHtmlEv = telemetryEvents[telemetryEvents.length - 1]
 assert.equal(cleanHtmlEv.kind, 'v3_write')
 assert.equal(cleanHtmlEv.eventModality, 'dom')
-assert.equal(cleanHtmlEv.checkpointVersion, 'v3.0c_dom_adapter')
+assert.equal(cleanHtmlEv.checkpointVersion, expectedCkpt)
 
 // 2. Destructive CSS clipping HTML write with real dom_0 -> deny prevents executor write, disk stays at cleanHtmlContent
 const badHtmlContent = origHtml.replace(
@@ -168,7 +169,7 @@ const pyDec = await ctx.runPreExecute({
 const pyEv = telemetryEvents[telemetryEvents.length - 1]
 assert.equal(pyEv.kind, 'v3_write')
 assert.equal(pyEv.eventModality, 'code')
-assert.equal(pyEv.checkpointVersion, 'v3.0c_dom_adapter')
+assert.equal(pyEv.checkpointVersion, expectedCkpt)
 
 // 4. pwsh shell command -> routed to /predict (P2), NOT /world-v3/predict
 const shellDec = await ctx.runPreExecute({

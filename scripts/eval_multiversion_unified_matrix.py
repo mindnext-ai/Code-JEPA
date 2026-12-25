@@ -85,6 +85,7 @@ V28B_CKPT = REPO_ROOT / "data" / "code_jepa_v28b.pt"
 V29C_CKPT = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
 V30_CKPT = REPO_ROOT / "data" / "code_jepa_v30_omni.pt"
 V30C_CKPT = REPO_ROOT / "data" / "code_jepa_v30c_omni.pt"
+V30D_CKPT = REPO_ROOT / "data" / "code_jepa_v30d_omni.pt"
 
 # Datasets
 M1_JSONL = REPO_ROOT / "data" / "v27_trajectories" / "m1_counterfactual_120pairs.jsonl"
@@ -667,6 +668,13 @@ def main() -> None:
     print("[Matrix] Scoring V3.0c (Surgical DOM-Adapter + Beam Planner) ...", flush=True)
     v30c_prior_stats, v30c_meta = _eval_v30_family(V30C_CKPT, "v30c_omni", "v30c_omni_l1")
 
+    has_v30d = V30D_CKPT.exists()
+    v30d_prior_stats: dict[str, float] | None = None
+    v30d_meta: dict[str, Any] | None = None
+    if has_v30d:
+        print("[Matrix] Scoring V3.0d (Surgical Terminal + Code Adapters + Beam Planner) ...", flush=True)
+        v30d_prior_stats, v30d_meta = _eval_v30_family(V30D_CKPT, "v30d_omni", "v30d_omni_l1")
+
     peak_vram_mb = round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1) if device.type == "cuda" else 0.0
 
     # ------------------------------------------------------------------
@@ -685,12 +693,14 @@ def main() -> None:
         "v30_omni_l1",
         "v30c_omni",
         "v30c_omni_l1",
+        *(["v30d_omni", "v30d_omni_l1"] if has_v30d else []),
     ]
     v3_meta_map = {
         "v30_omni": (v30_meta, False),
         "v30_omni_l1": (v30_meta, True),
         "v30c_omni": (v30c_meta, False),
         "v30c_omni_l1": (v30c_meta, True),
+        **({"v30d_omni": (v30d_meta, False), "v30d_omni_l1": (v30d_meta, True)} if has_v30d and v30d_meta is not None else {}),
     }
     matrix: list[dict[str, Any]] = []
     for arm in arm_order:
@@ -789,6 +799,7 @@ def main() -> None:
         "matrix": matrix,
         "v30_code_only_state_isolated_prior": v30_prior_stats,
         "v30c_code_only_state_isolated_prior": v30c_prior_stats,
+        **({"v30d_code_only_state_isolated_prior": v30d_prior_stats} if v30d_prior_stats is not None else {}),
         "reference_suite7_exec_43pairs": ref_s7,
     }
     _atomic_write_json(OUT_JSON, report)
