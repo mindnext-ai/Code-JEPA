@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 9.5,
+  "elapsed_sec": 9.3,
   "device": "cuda",
   "browser_renders_used": 0,
   "paid_api_calls": 0,
@@ -344,28 +344,28 @@
     "n_warmup": 3,
     "n_timed_runs": 20,
     "predict_code_dom": {
-      "mean_ms": 10.79,
-      "p50_ms": 10.89,
-      "p95_ms": 12.0,
-      "max_ms": 12.03
+      "mean_ms": 11.92,
+      "p50_ms": 11.62,
+      "p95_ms": 13.6,
+      "max_ms": 15.25
     },
     "predict_quad_all4_with_png": {
-      "mean_ms": 37.69,
-      "p50_ms": 37.59,
-      "p95_ms": 40.03,
-      "max_ms": 40.69
+      "mean_ms": 42.77,
+      "p50_ms": 42.11,
+      "p95_ms": 47.03,
+      "max_ms": 48.99
     },
     "plan_h2_4cand_code_dom": {
-      "mean_ms": 22.0,
-      "p50_ms": 21.73,
-      "p95_ms": 23.85,
-      "max_ms": 24.19
+      "mean_ms": 23.32,
+      "p50_ms": 22.94,
+      "p95_ms": 26.3,
+      "max_ms": 30.09
     },
     "plan_h2_4cand_quad_all4_with_png": {
-      "mean_ms": 49.15,
-      "p50_ms": 48.91,
-      "p95_ms": 52.77,
-      "max_ms": 54.19
+      "mean_ms": 54.95,
+      "p50_ms": 54.23,
+      "p95_ms": 60.15,
+      "max_ms": 64.72
     },
     "sub_200ms_gate_predict_code_dom": true,
     "sub_200ms_gate_predict_quad_all4": true,
@@ -386,6 +386,6 @@
     "plan_clamped_horizon_ok": true,
     "unauthorized_image_status": 403,
     "oversized_batch_status": 400,
-    "plan_latency_ms": 24.01
+    "plan_latency_ms": 24.35
   }
 }

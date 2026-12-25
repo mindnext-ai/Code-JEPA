@@ -547,8 +547,8 @@ def run_loop_c(base_url: str) -> dict[str, Any]:
     }
 
 
-def run_loop_d(base_url: str, work_dir: Path) -> dict[str, Any]:
-    print("\n[Loop D] Live Node dsh-jepa-plugin <-> Python V3.0c E2E Test...", flush=True)
+def run_loop_d(base_url: str, work_dir: Path, expect_ckpt: str) -> dict[str, Any]:
+    print("\n[Loop D] Live Node dsh-jepa-plugin <-> Python V3.0 E2E Test...", flush=True)
     dom_rows = [json.loads(ln) for ln in DOM_CORPUS_JSONL.read_text(encoding="utf-8").splitlines() if ln.strip()]
     sample_dom0 = next(r["dom_0"] for r in dom_rows if r.get("split") == "ood")
     env = {
@@ -556,6 +556,7 @@ def run_loop_d(base_url: str, work_dir: Path) -> dict[str, Any]:
         "JEPA_LIVE_SERVER_URL": base_url,
         "JEPA_LIVE_WORK_DIR": str(work_dir),
         "JEPA_LIVE_DOM0_JSON": json.dumps(sample_dom0),
+        "JEPA_EXPECT_V30_CKPT": expect_ckpt,
     }
     proc = subprocess.run(
         ["node", str(NODE_E2E_SCRIPT)],
@@ -580,8 +581,22 @@ def run_loop_d(base_url: str, work_dir: Path) -> dict[str, Any]:
 
 
 def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Live Closed-Loop LLM Decision Benchmark for V3.0c/V3.0d.")
+    parser.add_argument("--out", type=Path, default=OUT_JSON)
+    parser.add_argument("--expect-ckpt", type=str, default="")
+    args = parser.parse_args()
+    out_json = args.out
+    default_expected = (
+        "v3.0d_term_code_adapters"
+        if (REPO_ROOT / "data" / "code_jepa_v30d_omni.pt").exists()
+        else "v3.0c_dom_adapter"
+    )
+    expect_ckpt = args.expect_ckpt.strip() or default_expected
+
     t0 = time.time()
-    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    out_json.parent.mkdir(parents=True, exist_ok=True)
     if SCRATCH_ROOT.exists():
         shutil.rmtree(SCRATCH_ROOT, ignore_errors=True)
     SCRATCH_ROOT.mkdir(parents=True, exist_ok=True)
@@ -620,13 +635,13 @@ def main() -> int:
         health, _ = _http_json(f"{base_url}/health")
         active_ckpt = (health.get("rtx4060_guard") or {}).get("v30_checkpoint")
         print(f"[Setup] Live server on {base_url}, active v30_checkpoint={active_ckpt}", flush=True)
-        if active_ckpt != "v3.0c_dom_adapter":
-            raise RuntimeError(f"Expected active checkpoint v3.0c_dom_adapter, got {active_ckpt}")
+        if active_ckpt != expect_ckpt:
+            raise RuntimeError(f"Expected active checkpoint {expect_ckpt}, got {active_ckpt}")
 
         loop_a = run_loop_a(base_url, pairs)
         loop_b = run_loop_b(base_url)
         loop_c = run_loop_c(base_url)
-        loop_d = run_loop_d(base_url, SCRATCH_ROOT / "node_e2e")
+        loop_d = run_loop_d(base_url, SCRATCH_ROOT / "node_e2e", expect_ckpt)
 
         report: dict[str, Any] = {
             "elapsed_sec": round(time.time() - t0, 1),
@@ -640,8 +655,8 @@ def main() -> int:
             "loop_c_h2_beam_planning": loop_c,
             "loop_d_live_node_plugin_e2e": loop_d,
         }
-        _atomic_write_json(OUT_JSON, report)
-        print(f"\n[DONE] Saved report to {OUT_JSON} in {report['elapsed_sec']}s", flush=True)
+        _atomic_write_json(out_json, report)
+        print(f"\n[DONE] Saved report to {out_json} in {report['elapsed_sec']}s", flush=True)
         print(json.dumps({
             "active_v30_checkpoint": active_ckpt,
             "loop_a_n_pairs": loop_a["n_verified_pairs"],

@@ -1,0 +1,54 @@
+{
+  "elapsed_sec": 17.4,
+  "checkpoint": "data\\code_jepa_v30d_omni.pt",
+  "gates_measured_directly_on_checkpoint": true,
+  "peak_vram_mib": 683.6,
+  "r_eff_raw": 14.21,
+  "quad_modal_ood": {
+    "n_rows": 78,
+    "code_only_auc": 0.9864,
+    "quad_all4_auc": 0.9864,
+    "ece_raw": 0.0121,
+    "ece_calibrated": 0.0128
+  },
+  "visual_v26b_363_auc": 1.0,
+  "terminal_bge_5479_auc": 0.8683,
+  "terminal_uses_numeric_adapter": true,
+  "real_oss_ood_13apps_dom": {
+    "v30_dom_head_auc": 0.9601,
+    "v30_dom_plus_l1_auc": 0.9601,
+    "v30_code_head_no_dom_auc": 0.6077
+  },
+  "sealed_11repos_multihunk": {
+    "all_acc": 0.896,
+    "all_auc": 0.9225,
+    "plus_l1_acc": 0.896,
+    "multi_file_auc": 0.9457,
+    "long_gt_1600c_auc": 0.946
+  },
+  "m4c2_subtle_24pairs": {
+    "neural_acc": 0.7917,
+    "neural_auc": 0.6892,
+    "plus_l1_acc": 0.8125
+  },
+  "m1_cf120_120pairs": {
+    "neural_acc": 0.8,
+    "neural_auc": 0.6459,
+    "plus_l1_acc": 0.8083
+  },
+  "more_itertools_16exec_pairs": {
+    "neural_acc": 0.8125,
+    "neural_auc": 0.8633
+  },
+  "falsification_gates": {
+    "F1_no_neg_transfer_vis_vs_v26b_0.9552": true,
+    "F1_no_neg_transfer_term_vs_p2_0.8164": true,
+    "F1_no_neg_transfer_sealed11_vs_v28b_0.9279": true,
+    "F1_no_neg_transfer_m4c2_vs_v27c_0.7500": true,
+    "F1_no_neg_transfer_m1_l1_vs_0.9000": false,
+    "F2_quad_beats_code_only": true,
+    "F3_reff_ge_12": true,
+    "F3_ece_improved_on_quad": false,
+    "F4_vram_under_8192mib": true
+  }
+}

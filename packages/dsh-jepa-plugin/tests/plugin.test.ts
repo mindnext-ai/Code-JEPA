@@ -730,6 +730,34 @@ test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async 
     assert.equal(captured[3].body.beam_width, 4)
     assert.equal(captured[3].body.allow_repeat, false)
     assert.equal(captured[3].body.top_k, 3)
+
+    const termNum = [0.25, 0.5, 1.0]
+    const termActNum = [0.1, 0.9]
+    await client.worldV3Predict({
+      diff: 'pytest -q',
+      name: 'term-step',
+      term0: 'tests failed: 1',
+      termNum,
+      termActNum,
+    })
+    assert.deepEqual(captured[4].body.term_num, termNum)
+    assert.deepEqual(captured[4].body.term_act_num, termActNum)
+
+    await client.worldV3RankPatches(
+      [{ name: 'cmd1', diff: 'pytest -q', term_act_num: termActNum }],
+      { term0: 'failed', termNum },
+    )
+    assert.deepEqual(captured[5].body.term_num, termNum)
+    assert.deepEqual((captured[5].body.patches as Array<Record<string, unknown>>)[0].term_act_num, termActNum)
+
+    await client.worldV3Plan({
+      candidateDiffs: [{ name: 'run_tests', diff: 'pytest -q', term_act_num: termActNum }],
+      term0: 'failed',
+      termNum,
+      horizon: 2,
+    })
+    assert.deepEqual(captured[6].body.term_num, termNum)
+    assert.deepEqual((captured[6].body.candidate_diffs as Array<Record<string, unknown>>)[0].term_act_num, termActNum)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
