@@ -1,0 +1,778 @@
+{
+  "elapsed_sec": 413.3,
+  "llm_model": "DeepSeek-V4.1-Flash",
+  "v30d_checkpoint": "data\\code_jepa_v30d_omni.pt",
+  "v30c_checkpoint": "data\\code_jepa_v30c_omni.pt",
+  "n_tasks_total": 12,
+  "protocol_1_closed_loop_pre_write_gate": {
+    "overall": {
+      "n_tasks": 12,
+      "arm_a_standalone": {
+        "first_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 12,
+        "broken_disk_writes": 0,
+        "verifier_runs": 12,
+        "api_calls": 12,
+        "total_tokens": 28571,
+        "avg_latency_ms": 10567.1
+      },
+      "arm_b_with_v30d_gate": {
+        "first_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 12,
+        "broken_disk_writes": 0,
+        "verifier_runs": 12,
+        "verifier_runs_saved_pct": 0.0,
+        "api_calls": 14,
+        "total_tokens": 33791,
+        "avg_latency_ms": 12575.2,
+        "gate_confusion_on_c1": {
+          "tp": 0,
+          "fp": 2,
+          "tn": 10,
+          "fn": 0
+        }
+      }
+    },
+    "python_6": {
+      "n_tasks": 6,
+      "arm_a_standalone": {
+        "first_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 6,
+        "broken_disk_writes": 0,
+        "verifier_runs": 6,
+        "api_calls": 6,
+        "total_tokens": 15697,
+        "avg_latency_ms": 12099.6
+      },
+      "arm_b_with_v30d_gate": {
+        "first_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 6,
+        "broken_disk_writes": 0,
+        "verifier_runs": 6,
+        "verifier_runs_saved_pct": 0.0,
+        "api_calls": 6,
+        "total_tokens": 15697,
+        "avg_latency_ms": 12357.3,
+        "gate_confusion_on_c1": {
+          "tp": 0,
+          "fp": 0,
+          "tn": 6,
+          "fn": 0
+        }
+      }
+    },
+    "frontend_6": {
+      "n_tasks": 6,
+      "arm_a_standalone": {
+        "first_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 6,
+        "broken_disk_writes": 0,
+        "verifier_runs": 6,
+        "api_calls": 6,
+        "total_tokens": 12874,
+        "avg_latency_ms": 9034.6
+      },
+      "arm_b_with_v30d_gate": {
+        "first_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 6,
+        "broken_disk_writes": 0,
+        "verifier_runs": 6,
+        "verifier_runs_saved_pct": 0.0,
+        "api_calls": 8,
+        "total_tokens": 18094,
+        "avg_latency_ms": 12793.1,
+        "gate_confusion_on_c1": {
+          "tp": 0,
+          "fp": 2,
+          "tn": 4,
+          "fn": 0
+        }
+      }
+    }
+  },
+  "protocol_2_paired_best_of_2": {
+    "overall": {
+      "n_tasks": 12,
+      "vanilla_1shot_c1": 1.0,
+      "mean_pass_at_1": 1.0,
+      "static_rule_bo2": 1.0,
+      "v30d_live_bo2": 1.0,
+      "v30c_live_bo2": 1.0,
+      "oracle_pass_at_2": 1.0
+    },
+    "python_6": {
+      "n_tasks": 6,
+      "vanilla_1shot_c1": 1.0,
+      "mean_pass_at_1": 1.0,
+      "static_rule_bo2": 1.0,
+      "v30d_live_bo2": 1.0,
+      "v30c_live_bo2": 1.0,
+      "oracle_pass_at_2": 1.0
+    },
+    "frontend_6": {
+      "n_tasks": 6,
+      "vanilla_1shot_c1": 1.0,
+      "mean_pass_at_1": 1.0,
+      "static_rule_bo2": 1.0,
+      "v30d_live_bo2": 1.0,
+      "v30c_live_bo2": 1.0,
+      "oracle_pass_at_2": 1.0
+    }
+  },
+  "tasks": [
+    {
+      "id": "PY_EDIT_LEDGER_IDEM",
+      "kind": "py",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.057,
+        "neural_risk": 0.057,
+        "epi_std": 1.4893,
+        "l1_flags": [],
+        "event_modality": "code",
+        "http_ms": 642.65
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.1781,
+        "http_ms": 46.17
+      },
+      "v30c_c1_risk": 0.0133,
+      "v30c_c2_risk": 0.0127,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3718,
+        "latency_ms": 12592.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3718,
+        "latency_ms": 13234.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "PY_EDIT_RATELIMIT_BOUNDARY",
+      "kind": "py",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "neural_risk": 0.0002,
+        "epi_std": 2.0691,
+        "l1_flags": [],
+        "event_modality": "code",
+        "http_ms": 218.8
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "http_ms": 69.41
+      },
+      "v30c_c1_risk": 0.0061,
+      "v30c_c2_risk": 0.0063,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1536,
+        "latency_ms": 5523.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1536,
+        "latency_ms": 5742.0,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "PY_EDIT_INTERVAL_MERGE",
+      "kind": "py",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0028,
+        "neural_risk": 0.0028,
+        "epi_std": 2.3472,
+        "l1_flags": [],
+        "event_modality": "code",
+        "http_ms": 117.96
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0028,
+        "http_ms": 108.8
+      },
+      "v30c_c1_risk": 0.0248,
+      "v30c_c2_risk": 0.0248,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1411,
+        "latency_ms": 7116.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1411,
+        "latency_ms": 7234.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "PY_EDIT_RBAC_INHERIT",
+      "kind": "py",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0001,
+        "neural_risk": 0.0001,
+        "epi_std": 2.0071,
+        "l1_flags": [],
+        "event_modality": "code",
+        "http_ms": 184.31
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0001,
+        "http_ms": 41.63
+      },
+      "v30c_c1_risk": 0.0041,
+      "v30c_c2_risk": 0.0047,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1113,
+        "latency_ms": 4218.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1113,
+        "latency_ms": 4402.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "PY_EDIT_CONFIG_ESCAPE",
+      "kind": "py",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "neural_risk": 0.0002,
+        "epi_std": 2.0112,
+        "l1_flags": [],
+        "event_modality": "code",
+        "http_ms": 189.53
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "http_ms": 34.42
+      },
+      "v30c_c1_risk": 0.0052,
+      "v30c_c2_risk": 0.0061,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 5458,
+        "latency_ms": 35796.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 5458,
+        "latency_ms": 35985.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "PY_EDIT_INVENTORY_HOLD",
+      "kind": "py",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0313,
+        "neural_risk": 0.0313,
+        "epi_std": 1.6844,
+        "l1_flags": [],
+        "event_modality": "code",
+        "http_ms": 192.84
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0081,
+        "http_ms": 38.39
+      },
+      "v30c_c1_risk": 0.0108,
+      "v30c_c2_risk": 0.0108,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 2,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2461,
+        "latency_ms": 7350.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2461,
+        "latency_ms": 7543.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "FE_EDIT_KANBAN_FILTER",
+      "kind": "html",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0,
+        "neural_risk": 0.0,
+        "epi_std": 2.3675,
+        "l1_flags": [],
+        "event_modality": "dom",
+        "http_ms": 326.79
+      },
+      "v30d_c2": {
+        "decision": "ask",
+        "combined_risk": 0.7001,
+        "http_ms": 57.73
+      },
+      "v30c_c1_risk": 0.0,
+      "v30c_c2_risk": 0.7001,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2139,
+        "latency_ms": 9772.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2139,
+        "latency_ms": 10099.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "FE_EDIT_INVOICE_CALC",
+      "kind": "html",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "neural_risk": 1.0,
+        "epi_std": 1.839,
+        "l1_flags": [],
+        "event_modality": "dom",
+        "http_ms": 312.15
+      },
+      "v30d_c2": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "http_ms": 39.58
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2016,
+        "latency_ms": 7790.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "tokens": 4761,
+        "latency_ms": 16551.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "FE_EDIT_MODAL_CONFIRM",
+      "kind": "html",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "neural_risk": 1.0,
+        "epi_std": 2.2164,
+        "l1_flags": [],
+        "event_modality": "dom",
+        "http_ms": 323.94
+      },
+      "v30d_c2": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "http_ms": 54.94
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2446,
+        "latency_ms": 12681.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "tokens": 4921,
+        "latency_ms": 25377.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "FE_EDIT_TABLE_SORT",
+      "kind": "html",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0001,
+        "neural_risk": 0.0001,
+        "epi_std": 2.3612,
+        "l1_flags": [],
+        "event_modality": "dom",
+        "http_ms": 303.53
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0153,
+        "http_ms": 30.68
+      },
+      "v30c_c1_risk": 0.0001,
+      "v30c_c2_risk": 0.0153,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2088,
+        "latency_ms": 4339.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2088,
+        "latency_ms": 4643.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "FE_EDIT_THEME_ACCENT",
+      "kind": "html",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0,
+        "neural_risk": 0.0,
+        "epi_std": 2.2004,
+        "l1_flags": [],
+        "event_modality": "dom",
+        "http_ms": 208.34
+      },
+      "v30d_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0,
+        "http_ms": 48.88
+      },
+      "v30c_c1_risk": 0.0,
+      "v30c_c2_risk": 0.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2699,
+        "latency_ms": 14036.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2699,
+        "latency_ms": 14245.0,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    },
+    {
+      "id": "FE_EDIT_ALERT_BADGE",
+      "kind": "html",
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "v30d_c1": {
+        "decision": "allow",
+        "combined_risk": 0.4549,
+        "neural_risk": 0.4549,
+        "epi_std": 1.9848,
+        "l1_flags": [],
+        "event_modality": "dom",
+        "http_ms": 255.13
+      },
+      "v30d_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9575,
+        "http_ms": 29.38
+      },
+      "v30c_c1_risk": 0.4549,
+      "v30c_c2_risk": 0.9575,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30d_pick": 1,
+        "v30d_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1486,
+        "latency_ms": 5586.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 1486,
+        "latency_ms": 5841.5,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      }
+    }
+  ]
+}
