@@ -19,6 +19,7 @@ export interface WorldV3DecisionOptions {
   readonly askThreshold?: number
   readonly oodEpiThreshold?: number
   readonly isVisual?: boolean
+  readonly domNeuralOnlyPolicy?: 'deny' | 'ask_verify'
 }
 
 export interface WorldV3SharedContext {
@@ -39,6 +40,7 @@ export function evaluateWorldV3WriteDecision(
   const askThreshold = options.askThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
   const oodEpiThreshold = options.oodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
   const isVisual = options.isVisual ?? false
+  const domNeuralOnlyPolicy = options.domNeuralOnlyPolicy ?? 'deny'
 
   const ckpt = result.checkpoint_version ?? result.model_version
   const oodFlagged = result.epi_std >= oodEpiThreshold
@@ -48,6 +50,19 @@ export function evaluateWorldV3WriteDecision(
     `flags=${JSON.stringify(result.l1_flags)} ${result.latency_ms}ms`
 
   if (result.hard_block || result.combined_risk >= blockThreshold) {
+    if (
+      domNeuralOnlyPolicy === 'ask_verify'
+      && result.event_modality === 'dom'
+      && !result.hard_block
+      && result.l1_flags.length === 0
+    ) {
+      return {
+        action: 'ask',
+        needsPostVerify: true,
+        oodFlagged,
+        reason: `[RTX4060 Omni-V3 ${ckpt} DOM_VERIFY ${summary}] Unflagged neural DOM alert routed to confirmation and post-write verification.`,
+      }
+    }
     return {
       action: 'deny',
       needsPostVerify: false,

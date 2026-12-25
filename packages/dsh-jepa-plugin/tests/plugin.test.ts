@@ -1343,6 +1343,26 @@ test('dsh-jepa-plugin Sourcery hardening: closed mode, dual-gate fallback, overs
     )
     assert.equal(evalLoosened.action, 'allow')
 
+    // Optional domNeuralOnlyPolicy='ask_verify' downgrades unflagged neural-only DOM denies to ask+verify
+    const unflaggedDomDeny = {
+      name: 'ui-feat', model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.0e_dom_fp_fix',
+      event_modality: 'dom', modalities_present: ['code', 'dom'], neural_risk: 0.95, combined_risk: 0.95,
+      value_cur: 0.5, value_next: 0.4, epi_std: 1.8, pred_err: 0.1, event_temp: 1.0,
+      l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'deny' as const, latency_ms: 12,
+    }
+    assert.equal(evaluateWorldV3WriteDecision(unflaggedDomDeny).action, 'deny')
+    const escalated = evaluateWorldV3WriteDecision(unflaggedDomDeny, { domNeuralOnlyPolicy: 'ask_verify' })
+    assert.equal(escalated.action, 'ask')
+    assert.equal(escalated.needsPostVerify, true)
+    assert.equal(
+      evaluateWorldV3WriteDecision({ ...unflaggedDomDeny, l1_flags: ['css_clip'] }, { domNeuralOnlyPolicy: 'ask_verify' }).action,
+      'deny',
+    )
+    assert.equal(
+      evaluateWorldV3WriteDecision({ ...unflaggedDomDeny, hard_block: true }, { domNeuralOnlyPolicy: 'ask_verify' }).action,
+      'deny',
+    )
+
     const tc = new DecisionTelemetryCollector()
     tc.record({ kind: 'v3_write', action: 'ask', toolName: 'write_file', needsPostVerify: true, oodFlagged: false, latencyMs: 10 })
     assert.equal(tc.snapshot().v3OodFlagged, 0)

@@ -1,0 +1,30 @@
+{
+  "elapsed_sec": 187.1,
+  "n_apps_train": 16,
+  "n_apps_ood": 13,
+  "zero_train_ood_overlap": true,
+  "total_rows": 174,
+  "train_rows": 96,
+  "train_exec_fail_0": 96,
+  "train_exec_fail_1": 0,
+  "ood_rows": 78,
+  "ood_exec_fail_0": 78,
+  "ood_exec_fail_1": 0,
+  "by_mutation_train": {
+    "clean_feat_confirm_modal:fail=0": 16,
+    "clean_feat_filter_bar:fail=0": 16,
+    "clean_feat_input_form:fail=0": 16,
+    "clean_feat_sort_toggle:fail=0": 16,
+    "clean_feat_status_badge:fail=0": 16,
+    "clean_feat_theme_toggle:fail=0": 16
+  },
+  "by_mutation_ood": {
+    "clean_feat_confirm_modal:fail=0": 13,
+    "clean_feat_filter_bar:fail=0": 13,
+    "clean_feat_input_form:fail=0": 13,
+    "clean_feat_sort_toggle:fail=0": 13,
+    "clean_feat_status_badge:fail=0": 13,
+    "clean_feat_theme_toggle:fail=0": 13
+  },
+  "out_jsonl": "data\\v30e_clean_feature_dom_corpus.jsonl"
+}

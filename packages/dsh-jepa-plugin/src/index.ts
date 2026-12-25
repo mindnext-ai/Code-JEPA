@@ -141,6 +141,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   const worldV3BlockRiskThreshold = config.worldV3BlockRiskThreshold ?? DEFAULT_WORLD_V3_BLOCK_THRESHOLD
   const worldV3AskRiskThreshold = config.worldV3AskRiskThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
   const worldV3OodEpiThreshold = config.worldV3OodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
+  const domNeuralOnlyPolicy = config.domNeuralOnlyPolicy ?? 'deny'
   const probeDom0 = config.probeDom0
   const domProbeTimeoutMs = config.domProbeTimeoutMs ?? DEFAULT_DOM_PROBE_TIMEOUT_MS
   const allowedImageRoots = config.allowedImageRoots
@@ -359,6 +360,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
               askThreshold: worldV3AskRiskThreshold,
               oodEpiThreshold: worldV3OodEpiThreshold,
               isVisual,
+              domNeuralOnlyPolicy,
             })
             safeEmitTelemetry({
               kind: 'v3_write',

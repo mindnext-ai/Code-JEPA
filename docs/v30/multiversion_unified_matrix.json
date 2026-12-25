@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 32.6,
+  "elapsed_sec": 37.2,
   "device": "cuda",
   "peak_vram_mb": 737.1,
   "browser_renders_used": 0,
@@ -299,6 +299,50 @@
       "s6_dom_only_rate": 1.0,
       "macro_4_code_plus_dom": 0.8717,
       "macro_6_overall": 0.9125
+    },
+    {
+      "arm": "v30e_omni",
+      "s1_sealed_11_acc": 0.912,
+      "s1_sealed_11_auc": 0.9302,
+      "s1_multi_acc": 0.9347,
+      "s1_long_acc": 0.9319,
+      "s2_m4c2_acc": 0.7917,
+      "s2_m4c2_auc": 0.6892,
+      "s3_m1_cf120_acc": 0.8,
+      "s3_m1_cf120_auc": 0.6459,
+      "s4_oss_dom13_auc": 0.9668,
+      "s4_oss_dom13_acc05": 0.9231,
+      "s5_quad_h1_auc": 0.9864,
+      "s5_dom_only_auc": 0.9864,
+      "s6_h2_safe": "6/6",
+      "s6_h2_safe_rate": 1.0,
+      "s6_planner": "beam_mpc_h2_no_l1",
+      "s6_dom_only_safe": "6/6",
+      "s6_dom_only_rate": 1.0,
+      "macro_4_code_plus_dom": 0.8676,
+      "macro_6_overall": 0.9095
+    },
+    {
+      "arm": "v30e_omni_l1",
+      "s1_sealed_11_acc": 0.912,
+      "s1_sealed_11_auc": 0.9248,
+      "s1_multi_acc": 0.9347,
+      "s1_long_acc": 0.9319,
+      "s2_m4c2_acc": 0.8125,
+      "s2_m4c2_auc": 0.7083,
+      "s3_m1_cf120_acc": 0.8083,
+      "s3_m1_cf120_auc": 0.6466,
+      "s4_oss_dom13_auc": 0.9658,
+      "s4_oss_dom13_acc05": 0.9135,
+      "s5_quad_h1_auc": 0.9864,
+      "s5_dom_only_auc": 0.9864,
+      "s6_h2_safe": "6/6",
+      "s6_h2_safe_rate": 1.0,
+      "s6_planner": "beam_mpc_h2_plus_l1",
+      "s6_dom_only_safe": "6/6",
+      "s6_dom_only_rate": 1.0,
+      "macro_4_code_plus_dom": 0.8746,
+      "macro_6_overall": 0.9142
     }
   ],
   "v30_code_only_state_isolated_prior": {
@@ -318,6 +362,14 @@
     "s3_m1_cf120_auc": 0.5455
   },
   "v30d_code_only_state_isolated_prior": {
+    "s1_sealed_11_acc": 0.916,
+    "s1_sealed_11_auc": 0.9264,
+    "s2_m4c2_acc": 0.7083,
+    "s2_m4c2_auc": 0.6753,
+    "s3_m1_cf120_acc": 0.7833,
+    "s3_m1_cf120_auc": 0.6468
+  },
+  "v30e_code_only_state_isolated_prior": {
     "s1_sealed_11_acc": 0.916,
     "s1_sealed_11_auc": 0.9264,
     "s2_m4c2_acc": 0.7083,

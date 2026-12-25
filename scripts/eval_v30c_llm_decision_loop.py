@@ -588,11 +588,12 @@ def main() -> int:
     parser.add_argument("--expect-ckpt", type=str, default="")
     args = parser.parse_args()
     out_json = args.out
-    default_expected = (
-        "v3.0d_term_code_adapters"
-        if (REPO_ROOT / "data" / "code_jepa_v30d_omni.pt").exists()
-        else "v3.0c_dom_adapter"
-    )
+    if (REPO_ROOT / "data" / "code_jepa_v30e_omni.pt").exists():
+        default_expected = "v3.0e_dom_fp_fix"
+    elif (REPO_ROOT / "data" / "code_jepa_v30d_omni.pt").exists():
+        default_expected = "v3.0d_term_code_adapters"
+    else:
+        default_expected = "v3.0c_dom_adapter"
     expect_ckpt = args.expect_ckpt.strip() or default_expected
 
     t0 = time.time()
