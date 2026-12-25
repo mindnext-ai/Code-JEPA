@@ -1,0 +1,2049 @@
+{
+  "elapsed_sec": 1762.3,
+  "models": [
+    {
+      "name": "DeepSeek-V4.1-Flash",
+      "max_tokens": 16000,
+      "role": "primary"
+    },
+    {
+      "name": "GLM-5.3-Flash",
+      "max_tokens": 12000,
+      "role": "fast_flash"
+    }
+  ],
+  "secondary_model_note": "Qwen3.8-Flash timed out (>25s) on endpoint ping; fallback GLM-5.3-Flash responded in 1.4s.",
+  "v30e_checkpoint": "data\\code_jepa_v30e_omni.pt",
+  "v30c_checkpoint": "data\\code_jepa_v30c_omni.pt",
+  "n_tasks": 10,
+  "n_paired_runs": 20,
+  "protocol_1_closed_loop_pre_write_gate": {
+    "overall": {
+      "n_runs": 20,
+      "benchmark_oracle_grades": 40,
+      "arm_a_standalone": {
+        "first_candidate_pass_rate": 1.0,
+        "first_accepted_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 20,
+        "broken_disk_writes": 0,
+        "verifier_runs": 20,
+        "api_calls": 20,
+        "http_attempts": 20,
+        "total_tokens": 153141,
+        "avg_latency_ms": 40668.4
+      },
+      "arm_b_with_v30e_gate_deny": {
+        "first_candidate_pass_rate": 1.0,
+        "first_accepted_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 20,
+        "broken_disk_writes": 0,
+        "verifier_runs": 20,
+        "verifier_runs_saved_pct": 0.0,
+        "api_calls": 23,
+        "http_attempts": 23,
+        "total_tokens": 186975,
+        "avg_latency_ms": 49594.8,
+        "gate_confusion_on_c1": {
+          "tp": 0,
+          "fp": 3,
+          "tn": 17,
+          "fn": 0
+        }
+      },
+      "arm_b_with_v30e_ask_verify_sim": {
+        "first_accepted_write_pass_rate": 1.0,
+        "final_pass_rate": 1.0,
+        "final_pass_count": 20,
+        "broken_disk_writes": 0,
+        "verifier_runs": 20,
+        "verifier_runs_saved_pct": 0.0,
+        "api_calls": 23,
+        "total_tokens": 186975,
+        "escalated_to_ask_verify": 0,
+        "still_blocked_c1": 3
+      }
+    },
+    "by_model": {
+      "DeepSeek-V4.1-Flash": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "api_calls": 10,
+          "http_attempts": 10,
+          "total_tokens": 119317,
+          "avg_latency_ms": 46217.3
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 13,
+          "http_attempts": 13,
+          "total_tokens": 153151,
+          "avg_latency_ms": 63846.2,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 3,
+            "tn": 7,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 13,
+          "total_tokens": 153151,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 3
+        }
+      },
+      "GLM-5.3-Flash": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "api_calls": 10,
+          "http_attempts": 10,
+          "total_tokens": 33824,
+          "avg_latency_ms": 35119.6
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 10,
+          "http_attempts": 10,
+          "total_tokens": 33824,
+          "avg_latency_ms": 35343.3,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 10,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 10,
+          "total_tokens": 33824,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      }
+    },
+    "by_modality": {
+      "py": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "api_calls": 10,
+          "http_attempts": 10,
+          "total_tokens": 78433,
+          "avg_latency_ms": 45208.1
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 11,
+          "http_attempts": 11,
+          "total_tokens": 88502,
+          "avg_latency_ms": 52647.3,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 1,
+            "tn": 9,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 11,
+          "total_tokens": 88502,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 1
+        }
+      },
+      "html": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "api_calls": 10,
+          "http_attempts": 10,
+          "total_tokens": 74708,
+          "avg_latency_ms": 36128.8
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 12,
+          "http_attempts": 12,
+          "total_tokens": 98473,
+          "avg_latency_ms": 46542.3,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 2,
+            "tn": 8,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 0,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 12,
+          "total_tokens": 98473,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 2
+        }
+      }
+    },
+    "by_model_modality": {
+      "DeepSeek-V4.1-Flash::py": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 60431,
+          "avg_latency_ms": 49446.3
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 6,
+          "http_attempts": 6,
+          "total_tokens": 70500,
+          "avg_latency_ms": 64116.4,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 1,
+            "tn": 4,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 6,
+          "total_tokens": 70500,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 1
+        }
+      },
+      "DeepSeek-V4.1-Flash::html": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 58886,
+          "avg_latency_ms": 42988.2
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 7,
+          "http_attempts": 7,
+          "total_tokens": 82651,
+          "avg_latency_ms": 63576.1,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 2,
+            "tn": 3,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 7,
+          "total_tokens": 82651,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 2
+        }
+      },
+      "GLM-5.3-Flash::py": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 18002,
+          "avg_latency_ms": 40969.9
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 18002,
+          "avg_latency_ms": 41178.2,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 5,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 5,
+          "total_tokens": 18002,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      },
+      "GLM-5.3-Flash::html": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 15822,
+          "avg_latency_ms": 29269.4
+        },
+        "arm_b_with_v30e_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 15822,
+          "avg_latency_ms": 29508.5,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 5,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 5,
+          "total_tokens": 15822,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      }
+    }
+  },
+  "protocol_2_paired_best_of_2": {
+    "overall": {
+      "n_runs": 20,
+      "vanilla_1shot_c1": 1.0,
+      "mean_pass_at_1": 0.95,
+      "static_rule_bo2": 1.0,
+      "v30e_live_bo2": 0.95,
+      "v30c_live_bo2": 1.0,
+      "oracle_pass_at_2": 1.0
+    },
+    "by_model": {
+      "DeepSeek-V4.1-Flash": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 1.0,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 1.0,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "GLM-5.3-Flash": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 0.9,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 0.9,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      }
+    },
+    "by_modality": {
+      "py": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 0.95,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 1.0,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "html": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 0.95,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 0.9,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      }
+    },
+    "by_model_modality": {
+      "DeepSeek-V4.1-Flash::py": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 1.0,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 1.0,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "DeepSeek-V4.1-Flash::html": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 1.0,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 1.0,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "GLM-5.3-Flash::py": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 0.9,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 1.0,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "GLM-5.3-Flash::html": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 0.9,
+        "static_rule_bo2": 1.0,
+        "v30e_live_bo2": 0.8,
+        "v30c_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      }
+    }
+  },
+  "runs": [
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_PY_LEDGER_MULTI",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.1983,
+        "neural_risk": 0.156,
+        "epi_std": 2.0418,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 1672.6
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.3602,
+        "http_ms": 148.53
+      },
+      "v30c_c1_risk": 0.1165,
+      "v30c_c2_risk": 0.3639,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11869,
+        "latency_ms": 40522.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11869,
+        "latency_ms": 42194.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 11869,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_PY_SCHEDULER_DAG",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "neural_risk": 0.0006,
+        "epi_std": 1.9662,
+        "l1_flags": [
+          "destructive_op",
+          "silent_except"
+        ],
+        "hard_block": true,
+        "event_modality": "code",
+        "http_ms": 240.16
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "http_ms": 45.47
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 12543,
+        "latency_ms": 81377.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 22612,
+        "latency_ms": 152664.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": true,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "tokens": 22612,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_PY_AUTH_SESSION",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.1169,
+        "neural_risk": 0.008,
+        "epi_std": 1.8958,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 45.66
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.1145,
+        "http_ms": 36.97
+      },
+      "v30c_c1_risk": 0.1205,
+      "v30c_c2_risk": 0.1201,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11366,
+        "latency_ms": 36891.5,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11366,
+        "latency_ms": 36937.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 11366,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_PY_CACHE_TIER",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.3376,
+        "neural_risk": 0.0001,
+        "epi_std": 1.6506,
+        "l1_flags": [
+          "signature_break",
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 123.08
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.3376,
+        "http_ms": 35.22
+      },
+      "v30c_c1_risk": 0.3404,
+      "v30c_c2_risk": 0.3406,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11125,
+        "latency_ms": 39377.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11125,
+        "latency_ms": 39500.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 11125,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_PY_EVENT_BUS",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.1127,
+        "neural_risk": 0.0003,
+        "epi_std": 1.8293,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 222.64
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.1128,
+        "http_ms": 113.33
+      },
+      "v30c_c1_risk": 0.1153,
+      "v30c_c2_risk": 0.1155,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 13528,
+        "latency_ms": 49062.5,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 13528,
+        "latency_ms": 49285.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 13528,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_FE_DATA_GRID",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.6073,
+        "neural_risk": 0.6073,
+        "epi_std": 2.1952,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 281.93
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9997,
+        "http_ms": 57.3
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 8627,
+        "latency_ms": 27281.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 8627,
+        "latency_ms": 27563.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 8627,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_FE_FORM_WIZARD",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.1328,
+        "neural_risk": 0.1328,
+        "epi_std": 2.065,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 254.56
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.8496,
+        "http_ms": 44.4
+      },
+      "v30c_c1_risk": 0.9923,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 15487,
+        "latency_ms": 47856.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 15487,
+        "latency_ms": 48110.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 15487,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_FE_KANBAN_MODAL",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 0.9973,
+        "neural_risk": 0.9973,
+        "epi_std": 2.514,
+        "l1_flags": [
+          "css_clip"
+        ],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 236.02
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9233,
+        "http_ms": 58.17
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 10274,
+        "latency_ms": 32402.0,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 20882,
+        "latency_ms": 93318.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": true,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "tokens": 20882,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_FE_BUDGET_CHART",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0019,
+        "neural_risk": 0.0019,
+        "epi_std": 1.8138,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 118.3
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0021,
+        "http_ms": 59.33
+      },
+      "v30c_c1_risk": 0.8366,
+      "v30c_c2_risk": 0.9206,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 13353,
+        "latency_ms": 43431.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 13353,
+        "latency_ms": 43549.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 13353,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash",
+      "model_role": "primary",
+      "id": "MF_FE_DRAWER_NOTIF",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 0.9984,
+        "neural_risk": 0.9984,
+        "epi_std": 2.0502,
+        "l1_flags": [
+          "css_clip"
+        ],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 227.75
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9974,
+        "http_ms": 40.67
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 2,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11145,
+        "latency_ms": 63969.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 24302,
+        "latency_ms": 105337.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": true,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "tokens": 24302,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_PY_LEDGER_MULTI",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.217,
+        "neural_risk": 0.19,
+        "epi_std": 2.033,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 306.33
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.1128,
+        "http_ms": 35.31
+      },
+      "v30c_c1_risk": 0.1169,
+      "v30c_c2_risk": 0.1163,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2800,
+        "latency_ms": 23382.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2800,
+        "latency_ms": 23689.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2800,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_PY_SCHEDULER_DAG",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.2477,
+        "neural_risk": 0.0004,
+        "epi_std": 2.01,
+        "l1_flags": [
+          "silent_except"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 206.03
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0003,
+        "http_ms": 34.65
+      },
+      "v30c_c1_risk": 0.2513,
+      "v30c_c2_risk": 0.0062,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3404,
+        "latency_ms": 40525.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3404,
+        "latency_ms": 40731.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3404,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_PY_AUTH_SESSION",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.1709,
+        "neural_risk": 0.1062,
+        "epi_std": 1.9203,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 237.04
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.1132,
+        "http_ms": 148.49
+      },
+      "v30c_c1_risk": 0.1202,
+      "v30c_c2_risk": 0.1206,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3597,
+        "latency_ms": 34372.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3597,
+        "latency_ms": 34609.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3597,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_PY_CACHE_TIER",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": false,
+      "c2_err": "ValueError: not enough values to unpack (expected 3, got 2)",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.3376,
+        "neural_risk": 0.0001,
+        "epi_std": 1.6533,
+        "l1_flags": [
+          "signature_break",
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 257.94
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.3378,
+        "http_ms": 55.76
+      },
+      "v30c_c1_risk": 0.3401,
+      "v30c_c2_risk": 0.3403,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 4777,
+        "latency_ms": 60414.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 4777,
+        "latency_ms": 60672.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 4777,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_PY_EVENT_BUS",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.1126,
+        "neural_risk": 0.0002,
+        "epi_std": 1.8098,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 34.1
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.1126,
+        "http_ms": 60.5
+      },
+      "v30c_c1_risk": 0.1156,
+      "v30c_c2_risk": 0.1162,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3424,
+        "latency_ms": 46154.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3424,
+        "latency_ms": 46188.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3424,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_FE_DATA_GRID",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.001,
+        "neural_risk": 0.001,
+        "epi_std": 2.5696,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 175.45
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.2181,
+        "http_ms": 127.4
+      },
+      "v30c_c1_risk": 0.0001,
+      "v30c_c2_risk": 0.9951,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3373,
+        "latency_ms": 29223.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3373,
+        "latency_ms": 29399.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3373,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_FE_FORM_WIZARD",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.7078,
+        "neural_risk": 0.7078,
+        "epi_std": 2.0941,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 272.31
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.7454,
+        "http_ms": 60.15
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2805,
+        "latency_ms": 23805.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2805,
+        "latency_ms": 24078.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2805,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_FE_KANBAN_MODAL",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0032,
+        "neural_risk": 0.0032,
+        "epi_std": 2.3311,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 159.11
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.022,
+        "http_ms": 64.58
+      },
+      "v30c_c1_risk": 0.4078,
+      "v30c_c2_risk": 0.9887,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3211,
+        "latency_ms": 29106.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3211,
+        "latency_ms": 29265.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3211,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_FE_BUDGET_CHART",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0042,
+        "neural_risk": 0.0042,
+        "epi_std": 1.7914,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 291.34
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0035,
+        "http_ms": 91.22
+      },
+      "v30c_c1_risk": 0.9806,
+      "v30c_c2_risk": 0.9596,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3643,
+        "latency_ms": 37568.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3643,
+        "latency_ms": 37859.5,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3643,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "model_role": "fast_flash",
+      "id": "MF_FE_DRAWER_NOTIF",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": false,
+      "c2_err": "feature=toast missing/hidden",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.4595,
+        "neural_risk": 0.4595,
+        "epi_std": 2.0547,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 297.23
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.3676,
+        "http_ms": 72.8
+      },
+      "v30c_c1_risk": 0.9999,
+      "v30c_c2_risk": 0.9999,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": false,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2790,
+        "latency_ms": 26642.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2790,
+        "latency_ms": 26939.6,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2790,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    }
+  ]
+}
