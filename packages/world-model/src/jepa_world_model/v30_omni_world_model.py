@@ -699,12 +699,14 @@ class OmniWorldJEPAV3(nn.Module):
         code_0: torch.Tensor | None = None,
         code_hunk_mask_0: torch.Tensor | None = None,
         term_0: torch.Tensor | None = None,
+        term_num_0: torch.Tensor | None = None,
         dom_0: torch.Tensor | None = None,
         vis_patches_0: torch.Tensor | None = None,
         vis_global_0: torch.Tensor | None = None,
         act_codes: list[torch.Tensor],
         topos: list[torch.Tensor],
         act_hunk_masks: list[torch.Tensor | None] | None = None,
+        term_act_nums: list[torch.Tensor | None] | None = None,
         event_modality: str = "shared",
         detach_between_steps: bool = False,
     ) -> dict[str, Any]:
@@ -725,12 +727,15 @@ class OmniWorldJEPAV3(nn.Module):
         masks = act_hunk_masks or [None] * len(act_codes)
         for h, (ac, tp, mk) in enumerate(zip(act_codes, topos, masks)):
             act_emb = self.encode_action(ac, tp, act_hunk_mask=mk)
+            tan_h = term_act_nums[h] if term_act_nums is not None and h < len(term_act_nums) else None
             ev_res = self._compute_event_logit_residual(
                 event_modality=event_modality,
                 act_code=ac,
                 topo=tp,
                 act_hunk_mask=mk,
                 term=term_0 if h == 0 else None,
+                term_num=term_num_0 if h == 0 else None,
+                term_act_num=tan_h,
             )
             out_h = self.predict_from_latent(
                 z_cur,
@@ -958,6 +963,7 @@ class OmniWorldV3BeamPlanner:
         code_0: torch.Tensor | None = None,
         code_hunk_mask_0: torch.Tensor | None = None,
         term_0: torch.Tensor | None = None,
+        term_num_0: torch.Tensor | None = None,
         dom_0: torch.Tensor | None = None,
         vis_patches_0: torch.Tensor | None = None,
         vis_global_0: torch.Tensor | None = None,
@@ -991,6 +997,9 @@ class OmniWorldV3BeamPlanner:
         t0 = term_0.to(dev) if term_0 is not None else None
         if t0 is not None and t0.ndim == 1:
             t0 = t0.unsqueeze(0)
+        tn0 = term_num_0.to(dev) if term_num_0 is not None else None
+        if tn0 is not None and tn0.ndim == 1:
+            tn0 = tn0.unsqueeze(0)
         d0 = dom_0.to(dev) if dom_0 is not None else None
         if d0 is not None and d0.ndim == 1:
             d0 = d0.unsqueeze(0)
@@ -1039,6 +1048,11 @@ class OmniWorldV3BeamPlanner:
             tp = cand["topo"].to(dev)
             if tp.ndim == 1:
                 tp = tp.unsqueeze(0)
+            tan = cand.get("term_act_num")
+            if tan is not None:
+                tan = tan.to(dev)
+                if tan.ndim == 1:
+                    tan = tan.unsqueeze(0)
             act_embs.append(self.model.encode_action(ac, tp, act_hunk_mask=am).squeeze(0))
             ev_res = self.model._compute_event_logit_residual(
                 event_modality=event_modality,
@@ -1046,6 +1060,8 @@ class OmniWorldV3BeamPlanner:
                 topo=tp,
                 act_hunk_mask=am,
                 term=t0,
+                term_num=tn0,
+                term_act_num=tan,
             )
             ev_res_list.append(ev_res.squeeze(0) if ev_res is not None else None)
             l1_gates.append(evaluate_orthogonal_l1_contract_gate(diff_txt))

@@ -254,9 +254,63 @@ def main() -> None:
             term_preds.append(out_t["event_risk"].cpu().numpy())
     term_bge_auc = round(float(roc_auc_score(b_y[b_ood], np.concatenate(term_preds))), 4)
 
-    v30_rep = json.loads(V30_REPORT.read_text(encoding="utf-8")) if V30_REPORT.exists() else {}
-    rep_h = v30_rep.get("representation_health") or {}
-    qa = v30_rep.get("quad_modal_ood_ablation") or {}
+    # Directly evaluate quad-modal OOD (F2, F3 r_eff, F3 ECE) & live peak VRAM (F4) on target checkpoint
+    quad_npz_path = REPO_ROOT / "data" / "v30_quad_modal_cache.npz"
+    quad = np.load(quad_npz_path, allow_pickle=False)
+    h1_ood = np.where(quad["h1_ood"])[0]
+    q_code = torch.tensor(quad["h1_code"][h1_ood].astype(np.float32), device=device)
+    q_cmask = torch.tensor(quad["h1_cmask"][h1_ood].astype(bool), device=device)
+    q_topo = torch.tensor(quad["h1_topo"][h1_ood].astype(np.float32), device=device)
+    q_dom = torch.tensor(quad["h1_dom0"][h1_ood].astype(np.float32), device=device)
+    q_t0 = torch.tensor(quad["h1_t0"][h1_ood].astype(np.float32), device=device)
+    q_png = torch.tensor(quad["png_patches"][quad["h1_p0"][h1_ood]].astype(np.float32), device=device)
+    q_y = quad["h1_y"][h1_ood].astype(np.float32)
+
+    def _compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> float:
+        edges = np.linspace(0.0, 1.0, n_bins + 1)
+        ece = 0.0
+        n = max(1, len(labels))
+        for i in range(n_bins):
+            lo, hi = edges[i], edges[i + 1]
+            mask = (probs >= lo) & (probs <= hi if i == n_bins - 1 else probs < hi)
+            if np.any(mask):
+                ece += (float(np.sum(mask)) / n) * abs(float(np.mean(probs[mask])) - float(np.mean(labels[mask])))
+        return round(float(ece), 4)
+
+    with torch.no_grad():
+        out_q_code = model.predict(
+            code=q_code,
+            code_hunk_mask=q_cmask,
+            act_code=q_code,
+            act_hunk_mask=q_cmask,
+            topo=q_topo,
+            event_modality="dom",
+        )
+        out_q_all4 = model.predict(
+            code=q_code,
+            code_hunk_mask=q_cmask,
+            term=q_t0,
+            dom=q_dom,
+            vis_patches=q_png,
+            act_code=q_code,
+            act_hunk_mask=q_cmask,
+            topo=q_topo,
+            event_modality="dom",
+        )
+        q_code_probs = out_q_code["event_risk"].cpu().numpy()
+        q_all4_probs = out_q_all4["event_risk"].cpu().numpy()
+        q_all4_raw_probs = torch.sigmoid(out_q_all4["event_logit"].float()).cpu().numpy()
+        z_ood_q = out_q_all4["z_shared"].float()
+        z_c = z_ood_q - z_ood_q.mean(dim=0, keepdim=True)
+        sv = torch.linalg.svdvals(z_c)
+        p_sv = (sv ** 2) / (sv ** 2).sum().clamp(min=1e-12)
+        r_eff_raw = round(float(torch.exp(-(p_sv * torch.log(p_sv.clamp(min=1e-12))).sum()).item()), 2)
+
+    q_code_auc = round(float(roc_auc_score(q_y, q_code_probs)), 4)
+    q_all4_auc = round(float(roc_auc_score(q_y, q_all4_probs)), 4)
+    ece_raw = _compute_ece(q_all4_raw_probs, q_y)
+    ece_cal = _compute_ece(q_all4_probs, q_y)
+    live_peak_vram_mib = round(torch.cuda.max_memory_allocated() / (1024 ** 2), 1) if device.type == "cuda" else 0.0
 
     gates = {
         "F1_no_neg_transfer_vis_vs_v26b_0.9552": bool(vis_v26b_auc >= 0.9352),
@@ -264,15 +318,25 @@ def main() -> None:
         "F1_no_neg_transfer_sealed11_vs_v28b_0.9279": bool(_pair_auc(s_sf, s_sr) >= 0.9079),
         "F1_no_neg_transfer_m4c2_vs_v27c_0.7500": bool(_pair_acc(s_cg, s_cb) >= 0.7300),
         "F1_no_neg_transfer_m1_l1_vs_0.9000": bool(_pair_acc(_combine_l1(s_ma, ma_l), _combine_l1(s_mb, mb_l)) >= 0.8800),
-        "F2_quad_beats_code_only": bool(qa.get("quad_modal_all4", {}).get("ood_auc", 0) >= qa.get("code_only", {}).get("ood_auc", 1)),
-        "F3_reff_ge_12": bool(rep_h.get("r_eff_raw", 0) >= 12.0),
-        "F3_ece_improved_on_quad": bool(qa.get("quad_modal_all4", {}).get("ece_calibrated", 1) <= qa.get("quad_modal_all4", {}).get("ece_raw", 0)),
-        "F4_vram_under_8192mib": bool(v30_rep.get("peak_vram_mib", 99999) < 8192.0),
+        "F2_quad_beats_code_only": bool(q_all4_auc >= q_code_auc),
+        "F3_reff_ge_12": bool(r_eff_raw >= 12.0),
+        "F3_ece_improved_on_quad": bool(ece_cal <= ece_raw),
+        "F4_vram_under_8192mib": bool(live_peak_vram_mib < 8192.0),
     }
 
     audit = {
         "elapsed_sec": round(time.time() - t0, 1),
         "checkpoint": str(args.ckpt),
+        "gates_measured_directly_on_checkpoint": True,
+        "peak_vram_mib": live_peak_vram_mib,
+        "r_eff_raw": r_eff_raw,
+        "quad_modal_ood": {
+            "n_rows": int(len(h1_ood)),
+            "code_only_auc": q_code_auc,
+            "quad_all4_auc": q_all4_auc,
+            "ece_raw": ece_raw,
+            "ece_calibrated": ece_cal,
+        },
         "visual_v26b_363_auc": vis_v26b_auc,
         "terminal_bge_5479_auc": term_bge_auc,
         "terminal_uses_numeric_adapter": use_term_num,

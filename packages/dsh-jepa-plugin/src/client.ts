@@ -213,6 +213,8 @@ export class JepaWorldModelClient {
     readonly name?: string
     readonly dom0?: readonly number[]
     readonly term0?: string
+    readonly termNum?: readonly number[]
+    readonly termActNum?: readonly number[]
     readonly currentImagePath?: string
     readonly currentImageBase64?: string
     readonly visGlobal?: readonly number[]
@@ -224,6 +226,8 @@ export class JepaWorldModelClient {
       ...(params.currentCode ? { current_code: params.currentCode } : {}),
       ...(params.dom0 ? { dom_0: params.dom0 } : {}),
       ...(params.term0 ? { term_0: params.term0 } : {}),
+      ...(params.termNum !== undefined ? { term_num: params.termNum } : {}),
+      ...(params.termActNum !== undefined ? { term_act_num: params.termActNum } : {}),
       ...(params.currentImagePath ? { current_image_path: params.currentImagePath } : {}),
       ...(params.currentImageBase64 ? { current_image_base64: params.currentImageBase64 } : {}),
       ...(params.visGlobal ? { vis_global: params.visGlobal } : {}),
@@ -238,6 +242,8 @@ export class JepaWorldModelClient {
       readonly current_code?: string
       readonly dom_0?: readonly number[]
       readonly term_0?: string
+      readonly term_num?: readonly number[]
+      readonly term_act_num?: readonly number[]
       readonly current_image_path?: string
       readonly current_image_base64?: string
       readonly vis_global?: readonly number[]
@@ -247,6 +253,8 @@ export class JepaWorldModelClient {
       readonly currentCode?: string
       readonly dom0?: readonly number[]
       readonly term0?: string
+      readonly termNum?: readonly number[]
+      readonly termActNum?: readonly number[]
       readonly currentImagePath?: string
       readonly currentImageBase64?: string
       readonly visGlobal?: readonly number[]
@@ -258,6 +266,8 @@ export class JepaWorldModelClient {
       ...(sharedContext?.currentCode ? { current_code: sharedContext.currentCode } : {}),
       ...(sharedContext?.dom0 ? { dom_0: sharedContext.dom0 } : {}),
       ...(sharedContext?.term0 ? { term_0: sharedContext.term0 } : {}),
+      ...(sharedContext?.termNum !== undefined ? { term_num: sharedContext.termNum } : {}),
+      ...(sharedContext?.termActNum !== undefined ? { term_act_num: sharedContext.termActNum } : {}),
       ...(sharedContext?.currentImagePath ? { current_image_path: sharedContext.currentImagePath } : {}),
       ...(sharedContext?.currentImageBase64 ? { current_image_base64: sharedContext.currentImageBase64 } : {}),
       ...(sharedContext?.visGlobal ? { vis_global: sharedContext.visGlobal } : {}),
@@ -270,6 +280,7 @@ export class JepaWorldModelClient {
     readonly currentCode?: string
     readonly dom0?: readonly number[]
     readonly term0?: string
+    readonly termNum?: readonly number[]
     readonly currentImagePath?: string
     readonly currentImageBase64?: string
     readonly visGlobal?: readonly number[]
@@ -288,6 +299,7 @@ export class JepaWorldModelClient {
       ...(params.currentCode ? { current_code: params.currentCode } : {}),
       ...(params.dom0 ? { dom_0: params.dom0 } : {}),
       ...(params.term0 ? { term_0: params.term0 } : {}),
+      ...(params.termNum !== undefined ? { term_num: params.termNum } : {}),
       ...(params.currentImagePath ? { current_image_path: params.currentImagePath } : {}),
       ...(params.currentImageBase64 ? { current_image_base64: params.currentImageBase64 } : {}),
       ...(params.visGlobal ? { vis_global: params.visGlobal } : {}),

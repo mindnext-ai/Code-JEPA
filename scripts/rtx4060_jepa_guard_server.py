@@ -381,6 +381,7 @@ class RTX4060GuardBundle:
         *,
         dom_0: list[float] | np.ndarray | None = None,
         term_0: str = "",
+        term_num: list[float] | np.ndarray | None = None,
         current_image_path: str = "",
         current_image_base64: str = "",
         vis_global: list[float] | np.ndarray | None = None,
@@ -438,6 +439,39 @@ class RTX4060GuardBundle:
 
         return {"dom_t": dom_t, "term_t": term_t, "vis_p": vis_p, "vis_g": vis_g}
 
+    def _parse_optional_numeric_vec(
+        self,
+        raw_vec: Any,
+        field_name: str,
+        expected_dim: int,
+    ) -> torch.Tensor | None:
+        if raw_vec is None:
+            return None
+        if isinstance(raw_vec, (str, bytes, dict, bool)) or not isinstance(raw_vec, (list, tuple, np.ndarray)):
+            raise _HTTPRequestError(400, f"{field_name} must be a non-empty 1D list of finite numbers")
+        if isinstance(raw_vec, (list, tuple)) and any(isinstance(v, bool) for v in raw_vec):
+            raise _HTTPRequestError(400, f"{field_name} must contain numeric values only (no booleans)")
+        try:
+            arr = np.asarray(raw_vec, dtype=np.float32)
+        except (TypeError, ValueError) as exc:
+            raise _HTTPRequestError(400, f"{field_name} must be a non-empty 1D list of finite numbers") from exc
+        if arr.ndim != 1 or arr.size == 0 or not np.all(np.isfinite(arr)):
+            raise _HTTPRequestError(400, f"{field_name} must be a non-empty 1D list of finite numbers")
+        padded = np.zeros((1, expected_dim), dtype=np.float32)
+        k = min(expected_dim, arr.size)
+        padded[0, :k] = arr[:k]
+        return torch.tensor(padded, device=self.device)
+
+    def _encode_terminal_action_bge_padded(self, texts: list[str], target_dim: int = 768) -> torch.Tensor:
+        """Encode terminal action text with BGE (384-d) and zero-pad to `target_dim` to match training."""
+        term_enc = self._ensure_term_encoder()
+        cleaned = [(t or "").strip() or "empty" for t in texts]
+        raw = term_enc.encode_texts(cleaned, batch_size=min(32, max(1, len(cleaned)))).astype(np.float32)
+        out = np.zeros((len(cleaned), target_dim), dtype=np.float32)
+        k = min(target_dim, raw.shape[1])
+        out[:, :k] = raw[:, :k]
+        return torch.tensor(out, device=self.device)
+
     @torch.no_grad()
     def world_v3_predict(
         self,
@@ -483,7 +517,10 @@ class RTX4060GuardBundle:
         t0 = time.time()
         with self._lock:
             model, _ = self._ensure_v30()
-            code_enc = self._ensure_code_encoder()
+            term_num_t = self._parse_optional_numeric_vec(term_num, "term_num", int(getattr(model.cfg, "term_num_dim", 36)))
+            term_act_num_t = self._parse_optional_numeric_vec(
+                term_act_num, "term_act_num", int(getattr(model.cfg, "term_act_num_dim", 20))
+            )
             ctx = self._encode_v30_context(
                 dom_0=dom_0,
                 term_0=term_0,
@@ -491,26 +528,6 @@ class RTX4060GuardBundle:
                 current_image_base64=current_image_base64,
                 vis_global=vis_global,
             )
-            c0_t: torch.Tensor | None = None
-            c0_hm: torch.Tensor | None = None
-            if cur_code:
-                c0_t, c0_hm = self._encode_v30_hunks(code_enc, [cur_code], max_hunks=6)
-            h_t, hm_t = self._encode_v30_hunks(code_enc, [txt or "empty"], max_hunks=6)
-            topo_t = torch.tensor(extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32), device=self.device)
-
-            def _to_vec_t(raw_vec: list[float] | np.ndarray | None, expected_dim: int) -> torch.Tensor | None:
-                if raw_vec is None:
-                    return None
-                arr = np.asarray(raw_vec, dtype=np.float32).reshape(-1)
-                if arr.size == 0 or not np.all(np.isfinite(arr)):
-                    return None
-                padded = np.zeros((1, expected_dim), dtype=np.float32)
-                k = min(expected_dim, arr.size)
-                padded[0, :k] = arr[:k]
-                return torch.tensor(padded, device=self.device)
-
-            term_num_t = _to_vec_t(term_num, int(getattr(model.cfg, "term_num_dim", 36)))
-            term_act_num_t = _to_vec_t(term_act_num, int(getattr(model.cfg, "term_act_num_dim", 20)))
 
             modalities_present: list[str] = []
             if cur_code:
@@ -528,10 +545,23 @@ class RTX4060GuardBundle:
                     ev_mod = "dom"
                 elif ctx["vis_p"] is not None or ctx["vis_g"] is not None:
                     ev_mod = "visual"
-                elif (ctx["term_t"] is not None or term_num_t is not None or term_act_num_t is not None) and not txt:
+                elif (term_num_t is not None or term_act_num_t is not None) or (ctx["term_t"] is not None and not txt):
                     ev_mod = "terminal"
                 else:
                     ev_mod = "code"
+
+            c0_t: torch.Tensor | None = None
+            c0_hm: torch.Tensor | None = None
+            if ev_mod == "terminal":
+                h_t = self._encode_terminal_action_bge_padded([txt or "empty"], target_dim=int(getattr(model.cfg, "code_dim", 768)))
+                hm_t = None
+                topo_t = torch.zeros((1, 24), dtype=torch.float32, device=self.device)
+            else:
+                code_enc = self._ensure_code_encoder()
+                if cur_code:
+                    c0_t, c0_hm = self._encode_v30_hunks(code_enc, [cur_code], max_hunks=6)
+                h_t, hm_t = self._encode_v30_hunks(code_enc, [txt or "empty"], max_hunks=6)
+                topo_t = torch.tensor(extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32), device=self.device)
 
             out = model.predict(
                 code=c0_t,
@@ -592,6 +622,7 @@ class RTX4060GuardBundle:
         current_code: str = "",
         dom_0: list[float] | np.ndarray | None = None,
         term_0: str = "",
+        term_num: list[float] | np.ndarray | None = None,
         current_image_path: str = "",
         current_image_base64: str = "",
         vis_global: list[float] | np.ndarray | None = None,
@@ -612,7 +643,7 @@ class RTX4060GuardBundle:
         if len(term_0 or "") > MAX_V30_DIFF_CHARS:
             raise _HTTPRequestError(400, f"term_0 exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
 
-        valid_items: list[tuple[str, str]] = []
+        valid_items: list[tuple[str, str, Any]] = []
         for i, item in enumerate(candidate_diffs, 1):
             if not isinstance(item, dict):
                 continue
@@ -621,7 +652,7 @@ class RTX4060GuardBundle:
                 raise _HTTPRequestError(400, f"candidate diff #{i} exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
             stripped = raw_diff.strip()
             if stripped:
-                valid_items.append((str(item.get("name") or f"action_{i}"), stripped))
+                valid_items.append((str(item.get("name") or f"action_{i}"), stripped, item.get("term_act_num")))
 
         requested_horizon = int(horizon)
         requested_beam_width = int(beam_width)
@@ -658,7 +689,9 @@ class RTX4060GuardBundle:
         cur_code = (current_code or "").strip()
         with self._lock:
             model, _ = self._ensure_v30()
-            code_enc = self._ensure_code_encoder()
+            term_num_dim = int(getattr(model.cfg, "term_num_dim", 36))
+            term_act_num_dim = int(getattr(model.cfg, "term_act_num_dim", 20))
+            term_num_t = self._parse_optional_numeric_vec(term_num, "term_num", term_num_dim)
             ctx = self._encode_v30_context(
                 dom_0=dom_0,
                 term_0=term_0,
@@ -667,28 +700,12 @@ class RTX4060GuardBundle:
                 vis_global=vis_global,
             )
             effective_horizon = max(1, min(int(model.cfg.max_horizon), requested_horizon))
-            names = [n for n, _ in valid_items]
-            diffs = [d for _, d in valid_items]
-            h_all, hm_all = self._encode_v30_hunks(code_enc, diffs, max_hunks=6)
-            topos = [
-                torch.tensor(extract_zero_truncation_diff_topology(d).astype(np.float32), device=self.device)
-                for d in diffs
+            names = [n for n, _, _ in valid_items]
+            diffs = [d for _, d, _ in valid_items]
+            cand_term_act_nums = [
+                self._parse_optional_numeric_vec(tan, f"candidate_diffs[{i}].term_act_num", term_act_num_dim)
+                for i, (_, _, tan) in enumerate(valid_items)
             ]
-            cand_actions = [
-                {
-                    "name": names[i],
-                    "diff": diffs[i],
-                    "act_code": h_all[i],
-                    "act_hunk_mask": hm_all[i],
-                    "topo": topos[i],
-                }
-                for i in range(len(valid_items))
-            ]
-
-            code_0: torch.Tensor | None = None
-            code_hm_0: torch.Tensor | None = None
-            if cur_code:
-                code_0, code_hm_0 = self._encode_v30_hunks(code_enc, [cur_code], max_hunks=6)
 
             modalities_present: list[str] = []
             if cur_code:
@@ -697,7 +714,7 @@ class RTX4060GuardBundle:
                 modalities_present.append("dom")
             if ctx["vis_p"] is not None or ctx["vis_g"] is not None:
                 modalities_present.append("visual")
-            if ctx["term_t"] is not None:
+            if ctx["term_t"] is not None or term_num_t is not None or any(x is not None for x in cand_term_act_nums):
                 modalities_present.append("terminal")
 
             ev_mod = (event_modality or "auto").lower()
@@ -706,8 +723,47 @@ class RTX4060GuardBundle:
                     ev_mod = "dom"
                 elif ctx["vis_p"] is not None or ctx["vis_g"] is not None:
                     ev_mod = "visual"
+                elif term_num_t is not None or any(x is not None for x in cand_term_act_nums):
+                    ev_mod = "terminal"
                 else:
                     ev_mod = "code"
+
+            code_0: torch.Tensor | None = None
+            code_hm_0: torch.Tensor | None = None
+            if ev_mod == "terminal":
+                h_all = self._encode_terminal_action_bge_padded(diffs, target_dim=int(getattr(model.cfg, "code_dim", 768)))
+                topos = [torch.zeros((24,), dtype=torch.float32, device=self.device) for _ in diffs]
+                cand_actions = [
+                    {
+                        "name": names[i],
+                        "diff": diffs[i],
+                        "act_code": h_all[i],
+                        "act_hunk_mask": None,
+                        "topo": topos[i],
+                        "term_act_num": cand_term_act_nums[i],
+                    }
+                    for i in range(len(valid_items))
+                ]
+            else:
+                code_enc = self._ensure_code_encoder()
+                h_all, hm_all = self._encode_v30_hunks(code_enc, diffs, max_hunks=6)
+                topos = [
+                    torch.tensor(extract_zero_truncation_diff_topology(d).astype(np.float32), device=self.device)
+                    for d in diffs
+                ]
+                cand_actions = [
+                    {
+                        "name": names[i],
+                        "diff": diffs[i],
+                        "act_code": h_all[i],
+                        "act_hunk_mask": hm_all[i],
+                        "topo": topos[i],
+                        "term_act_num": cand_term_act_nums[i],
+                    }
+                    for i in range(len(valid_items))
+                ]
+                if cur_code:
+                    code_0, code_hm_0 = self._encode_v30_hunks(code_enc, [cur_code], max_hunks=6)
 
             planner = OmniWorldV3BeamPlanner(model, device=self.device)
             plans = planner.plan_beam(
@@ -715,6 +771,7 @@ class RTX4060GuardBundle:
                 code_0=code_0,
                 code_hunk_mask_0=code_hm_0,
                 term_0=ctx["term_t"],
+                term_num_0=term_num_t,
                 dom_0=ctx["dom_t"],
                 vis_patches_0=ctx["vis_p"],
                 vis_global_0=ctx["vis_g"],
@@ -1500,8 +1557,8 @@ def create_rtx4060_server(
                     default_cur_code = str(body.get("current_code") or "")
                     default_dom = body.get("dom_0") if isinstance(body.get("dom_0"), list) else None
                     default_term = str(body.get("term_0") or "")
-                    default_term_num = body.get("term_num") if isinstance(body.get("term_num"), list) else None
-                    default_term_act_num = body.get("term_act_num") if isinstance(body.get("term_act_num"), list) else None
+                    default_term_num = body.get("term_num")
+                    default_term_act_num = body.get("term_act_num")
                     default_img = str(body.get("current_image_path") or "")
                     default_img_b64 = str(body.get("current_image_base64") or "")
                     default_vg = body.get("vis_global") if isinstance(body.get("vis_global"), list) else None
@@ -1519,8 +1576,8 @@ def create_rtx4060_server(
                                 name=str(item.get("name") or f"patch_{i}"),
                                 dom_0=item.get("dom_0") if isinstance(item.get("dom_0"), list) else default_dom,
                                 term_0=str(item.get("term_0") or default_term),
-                                term_num=item.get("term_num") if isinstance(item.get("term_num"), list) else default_term_num,
-                                term_act_num=item.get("term_act_num") if isinstance(item.get("term_act_num"), list) else default_term_act_num,
+                                term_num=item["term_num"] if "term_num" in item else default_term_num,
+                                term_act_num=item["term_act_num"] if "term_act_num" in item else default_term_act_num,
                                 current_image_path=str(item.get("current_image_path") or default_img),
                                 current_image_base64=str(item.get("current_image_base64") or default_img_b64),
                                 vis_global=item.get("vis_global") if isinstance(item.get("vis_global"), list) else default_vg,
@@ -1563,6 +1620,7 @@ def create_rtx4060_server(
                         current_code=str(body.get("current_code") or ""),
                         dom_0=body.get("dom_0") if isinstance(body.get("dom_0"), list) else None,
                         term_0=str(body.get("term_0") or ""),
+                        term_num=body.get("term_num"),
                         current_image_path=str(body.get("current_image_path") or ""),
                         current_image_base64=str(body.get("current_image_base64") or ""),
                         vis_global=body.get("vis_global") if isinstance(body.get("vis_global"), list) else None,

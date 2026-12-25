@@ -1,6 +1,16 @@
 {
-  "elapsed_sec": 24.8,
+  "elapsed_sec": 17.4,
   "checkpoint": "data\\code_jepa_v30d_omni.pt",
+  "gates_measured_directly_on_checkpoint": true,
+  "peak_vram_mib": 683.6,
+  "r_eff_raw": 14.21,
+  "quad_modal_ood": {
+    "n_rows": 78,
+    "code_only_auc": 0.9864,
+    "quad_all4_auc": 0.9864,
+    "ece_raw": 0.0121,
+    "ece_calibrated": 0.0128
+  },
   "visual_v26b_363_auc": 1.0,
   "terminal_bge_5479_auc": 0.8683,
   "terminal_uses_numeric_adapter": true,
@@ -38,7 +48,7 @@
     "F1_no_neg_transfer_m1_l1_vs_0.9000": false,
     "F2_quad_beats_code_only": true,
     "F3_reff_ge_12": true,
-    "F3_ece_improved_on_quad": true,
+    "F3_ece_improved_on_quad": false,
     "F4_vram_under_8192mib": true
   }
 }

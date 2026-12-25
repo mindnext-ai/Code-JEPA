@@ -12,13 +12,13 @@
 
 > **排版约定**：最新研究成果始终放在本节**最开头**，后续新增内容一律插入最前面，较早版本依次向后排列；下方 **第二部分（阶段 0–5）** 保持完整历史档案不动。
 
-### 1.1（最新）V3.0d 手术式 Terminal-Adapter 与 Code-Adapter 续训（单模型 `Macro-6 0.9125` 新高、`8/9` 外部审计门禁通过、单补丁门禁校准修复）
+### 1.1（最新）V3.0d 手术式 Terminal-Adapter 与 Code-Adapter 续训（单模型 `Macro-6 0.9125` 新高、`7/9` 外部审计直接实测通过、单补丁门禁校准修复）
 
 基于 `data/code_jepa_v30c_omni.pt`（原权重保留未覆盖），在不改动共享表征、`dom_branch`、`vis_branch` 与既有 `event_heads["code"]` 权重（保持 `.eval()` 冻结）的前提下，新增可选零初始化残差适配器并分两阶段完成续训（[train_v30d_term_code_adapters.py](scripts/train_v30d_term_code_adapters.py)，耗时 **`68.5 s`**、峰值显存 **`1026.7 MiB`**、`0` 次浏览器渲染、`0` 次付费 API、`23,971,642` 总参数，晋升门禁 **`7/7 PASS`** 并发布至 [code_jepa_v30d_omni.pt](data/code_jepa_v30d_omni.pt) `91.56 MiB`）：
 
 - **Stage 1 · Terminal-Adapter**（`973,170` 可训参数：`event_heads["terminal"]`、`term_telemetry_head`、`next_branch_heads["term"]`）：在 `github_commits_bge_clean_v2.npz` 训练集（`0..21,915`）上训练并仅于训练集拟合 Platt 校准（`T=0.848, bias=0.0384`）。`terminal_bge_5479` AUC 由 `0.6288` 提升至 **`0.8683`**（超出 `TB 4.1 P2` `0.8164` 基线 **`+0.0519`**；屏蔽数值遥测特征时为 `0.6112`；ECE `0.0514`）。另行在 `TB-4.1 Dev`（`5` 个任务、`1,833` 条转移、零 `heldout12` 重叠）执行留一任务交叉验证，均值 AUC 为 `0.6820`（各折 `[0.6038, 0.7545, 0.6521, 0.5793, 0.8204]`）。
 - **Stage 2 · Code-Adapter**（`504,882` 可训参数：零初始化残差 `code_direct_pool` + `code_direct_head`）：在完整 `c_tr`（`29,380` 行，含未配对 `is_revert` 行）、`5,750` 对 `omni_v4` 与 `446` 对 `v28_train_diffs`（`12` 仓、与封存集 `0%` 重叠）上训练，并仅于训练集施加 `T>=1.0` Platt 校准（`T=1.0, bias=-0.2353`）。DOM/Visual 非目标路径最大绝对数值漂移仅 **`1.86e-09`**。
-- **服务端默认加载与向后兼容**：[v30_omni_world_model.py](packages/world-model/src/jepa_world_model/v30_omni_world_model.py) 新增 `term_num_dim=36`、`term_act_num_dim=20`、`enable_term_telemetry_adapter`、`enable_code_direct_adapter` 与零初始化 `event_logit_bias`（旧权重 `strict=True` 无损兼容）；[rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) 默认加载优先级调整为 `v30d → v30c → v30`，并支持可选的有限性校验零填充 `term_num` / `term_act_num` 输入。
+- **服务端默认加载、终端对齐与向后兼容**：[v30_omni_world_model.py](packages/world-model/src/jepa_world_model/v30_omni_world_model.py) 新增 `term_num_dim=36`、`term_act_num_dim=20`、`enable_term_telemetry_adapter`、`enable_code_direct_adapter` 与零初始化 `event_logit_bias`（旧权重 `strict=True` 无损兼容），并在 `rollout()` 与 `OmniWorldV3BeamPlanner.plan_beam()` 全链路透传 `term_num` / `term_act_num`；[rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) 默认加载优先级调整为 `v30d → v30c → v30`，对非法/非有限 `term_num` / `term_act_num` 返回 HTTP `400`，在 `auto` 路由下存在终端数值遥测时优先选择 `terminal` 并使用 BGE `384-d` 零填充至 `768-d` 编码终端动作以对齐训练分布（同步补齐 TypeScript 客户端 [client.ts](packages/dsh-jepa-plugin/src/client.ts) 与 [types.ts](packages/dsh-jepa-plugin/src/types.ts) 序列化）。
 
 | 评测套件与关键指标（RTX 4060，离线零泄漏） | `V3.0c`（前序默认） | **`V3.0d`（当前默认）** | 变化 / 备注 |
 |---|---:|---:|---|
@@ -26,7 +26,7 @@
 | **14 变体统一矩阵 · `+L1` Macro-4 / Macro-6（全库新高）** | `0.8563` / `0.9022` | **`0.8717` / `0.9125`** | 领先 `V3.0c+L1` 与 `Tri-Expert+L1`（`0.9015`）；`S1 0.9120` / `S2 0.8125` / `S3 0.8083` / `S4 0.9541` / `S5 0.9879` / `S6 6/6` |
 | **S2 · M4-C2 微扰回归 (`24` 对) 神经 / `+L1`** | `0.7083` / `0.7500` | **`0.7917` (`AUC 0.6892`) / `0.8125`** | 超越 `V2.7c`（`0.7500`） |
 | **S3 · M1 CF-120 (`120` 对) 神经 / `+L1`** | `0.5667` / `0.8333` | **`0.8000` (`AUC 0.6459`) / `0.8083`** | 神经 **`+23.33 pp`**；`CF-1=1.00 / CF-2=1.00 / CF-3=0.65 / CF-4=0.50 / CF-5=0.70(+L1 0.75) / CF-6=0.95` |
-| **外部审计 · `Visual V2.6b (363)` / `Terminal BGE (5,479)`** | `1.0000` / `0.6288` | **`1.0000` / `0.8683`** | 外部审计 `8/9` F1–F4 门禁通过（`r_eff=14.21`） |
+| **外部审计 · `Visual V2.6b (363)` / `Terminal BGE (5,479)`** | `1.0000` / `0.6288` | **`1.0000` / `0.8683`** | 直接重测 `7/9` F1–F4 门禁通过（`r_eff=14.21`、`peak_vram=683.6 MiB`） |
 | **外部审计 · `13 真实 OSS DOM` (`dom_head` / `code_no_dom`)** | `0.9601` / `0.4714` | **`0.9601` / `0.6077`** | DOM 零漂移，无 DOM 代码头提升 `+0.1363` |
 | **外部审计 · `11 封存仓` (`all_acc / all_auc / multi / long`)** | `0.9080 / 0.9364` | `0.8960 / 0.9225 / 0.9457 / 0.9460` | 矩阵脚本（`s1` 口径）为 `0.9120 / 0.9302`；`more_itertools_16exec` 升至 **`0.8125 / AUC 0.8633`** |
 | **闭环 Loop A · 单补丁门禁（`42` 对，绝对阈值 `ask=0.55 / block=0.72`）** | `Acc@0.5 0.5122` · `TPR deny 0.0000` · `deny+ask 0.0488` | **`Acc@0.5 0.7143` · `TPR deny 0.5476 (23/42)` · `deny+ask 0.6190 (26/42)` · `Prec 0.7931`** | 单补丁绝对风险校准问题显著改善；`FPR deny 0.1429 (6/42)` |
@@ -34,9 +34,9 @@
 | **闭环 Loop B / C / D（零浏览器）** | `0.9573` / `6/6` / `ok` | **`0.9573` (`96.15%` 免渲染, `p95 34.97 ms`) / `6/6` (`p95 46.75 ms`) / `ok: true`** | Loop D 中 Python 写门禁成功拦截（`deny`, `risk=0.7347`, `p95=12 ms`），磁盘保持原状 |
 
 - **如实记录未通过门禁与权衡取舍**：
-  1. **外部审计唯一未过项**：`F1_no_neg_transfer_m1_l1_vs_0.9000: false`（`V3.0d+L1` 在 `M1 CF-120` 为 `0.8083`，未达预注册阈值 `0.8800`；其中 `CF-3=0.65`、`CF-4=0.50` 仍低于 `V3.0c+L1`）。
+  1. **外部审计直接重测未过项（`7/9` 通过）**：`F1_no_neg_transfer_m1_l1_vs_0.9000: false`（`V3.0d+L1` 在 `M1 CF-120` 为 `0.8083`，未达预注册阈值 `0.8800`；其中 `CF-3=0.65`、`CF-4=0.50` 仍低于 `V3.0c+L1`）；另将 [eval_v30_external_audit.py](scripts/eval_v30_external_audit.py) 中原读取旧报告的 F2/F3/F4 改为在目标权重上直接重算后，`F3_ece_improved_on_quad: false`（在 `78` 行合成 `quad_modal_ood` 上 `ece_raw=0.0121` vs `ece_calibrated=0.0128`，相差 `0.0007`，系 `V3.0c` 严格在 `16` 个真实 OSS DOM 训练集拟合 `dom` 温度 `T=0.4356` 所致——真实 OSS DOM OOD ECE 已由 `0.2284` 改善至 `0.0836`；同时 `code_only_auc=0.9864`、`quad_all4_auc=0.9864`）。
   2. **Loop A 校准与排序权衡**：`V3.0d` 显著修复了单补丁绝对概率门禁（`TPR deny` 从 `0.0000` 升至 `0.5476`、`Precision 0.7931`），但在 `42` 对真实 Python 补丁 Best-of-2 成对排序上较 `V3.0c` 回落（`Pass@1 0.8333` vs `0.9268`，`7` 个成对失败样例）；因此 [code_jepa_v30c_omni.pt](data/code_jepa_v30c_omni.pt) 完整归档保留，供后续在线对照实验作为 Best-of-N 排序参考臂使用。
-- **验证与报告**：`node --test packages/dsh-jepa-plugin/tests/plugin.test.ts` **`10/10 PASS`**；Python 全量单元测试 **`104/104 OK`**（含 `test_v30d_adapters_backward_compat_and_isolation`）；[eval_v30_m30_3_planning.py](scripts/eval_v30_m30_3_planning.py) Exit `0`（`p95 = 13.60–60.15 ms`，`http_smoke ok: true`）。报告：[v30d_adapters_report.json](docs/v30/v30d_adapters_report.json) · [v30d_external_audit.json](docs/v30/v30d_external_audit.json) · [v30d_llm_decision_loop_report.json](docs/v30/v30d_llm_decision_loop_report.json) · [multiversion_unified_matrix.json](docs/v30/multiversion_unified_matrix.json)（`32.6 s`、`737.1 MiB`）。
+- **验证与报告**：`node --test packages/dsh-jepa-plugin/tests/plugin.test.ts` **`10/10 PASS`**；Python 全量单元测试 **`105/105 OK`**（含 `test_v30d_adapters_backward_compat_and_isolation` 与 `test_v30d_server_terminal_validation_and_bge_routing`）；[eval_v30_m30_3_planning.py](scripts/eval_v30_m30_3_planning.py) Exit `0`（`p95 = 13.60–60.15 ms`，`http_smoke ok: true`）。报告：[v30d_adapters_report.json](docs/v30/v30d_adapters_report.json) · [v30d_external_audit.json](docs/v30/v30d_external_audit.json) · [v30d_llm_decision_loop_report.json](docs/v30/v30d_llm_decision_loop_report.json) · [multiversion_unified_matrix.json](docs/v30/multiversion_unified_matrix.json)（`32.6 s`、`737.1 MiB`）。
 
 ### 1.2 V3.0c 接入 `dsh-jepa-plugin` 默认写操作门禁与实时闭环决策对照基准
 

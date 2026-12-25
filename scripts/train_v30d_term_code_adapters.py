@@ -713,7 +713,7 @@ def main() -> None:
     print("[V3.0d Stage 1] Training Terminal-Adapter (github_commits_bge_clean_v2 train split) ...", flush=True)
     for p in model.parameters():
         p.requires_grad_(False)
-    term_mods = [model.event_heads["terminal"], model.term_telemetry_head, model.next_branch_heads["term"]]
+    term_mods = [model.event_heads["terminal"], model.term_telemetry_head]
     for mod in term_mods:
         assert mod is not None
         for p in mod.parameters():
@@ -791,7 +791,11 @@ def main() -> None:
         for st_i in range(c_steps):
             opt_c.zero_grad(set_to_none=True)
 
-            # (a) Full c_tr random BCE batch (B=64, covers ALL ~29,380 rows incl. unpaired is_revert)
+            # (a) Full c_tr random BCE batch (B=64, covers ALL ~29,380 rows incl. unpaired is_revert).
+            # Note: `c_emb` holds precomputed rank-2 single-vector UniXcoder embeddings, where
+            # `_MultiHunkAttentionPool` is intentionally an identity pass-through; multi-hunk
+            # attention pooling parameters are trained on the rank-3 `v28_train_diffs` batches
+            # below while `code_direct_head` trains on all three sources.
             ci_full = rng.choice(c_tr, size=64, replace=True)
             use_state_f = (st_i % 2 == 0)  # 50% code_0=None, 50% code_0=ce
             ce_f = c_emb[ci_full].to(device)
@@ -903,27 +907,13 @@ def main() -> None:
     n_pass = sum(1 for v in gates.values() if v)
     promoted = all(gates.values())
 
-    if promoted:
-        model.save_checkpoint(
-            OUT_CKPT,
-            extra={
-                "base_checkpoint": str(BASE_V30C_CKPT.relative_to(REPO_ROOT)),
-                "variant": "v3.0d_term_code_adapters",
-                "seed": seed,
-                "calibration": {
-                    "terminal": {"temperature": term_temp, "bias": term_bias},
-                    "code": {"temperature": code_temp, "bias": code_bias},
-                },
-                "gates": gates,
-                "max_abs_dom_vis_drift": max_dom_vis_drift,
-            },
-        )
-        print(f"[V3.0d] PROMOTED -> {OUT_CKPT.relative_to(REPO_ROOT)} ({n_pass}/{len(gates)} gates)", flush=True)
-    else:
-        print(f"[V3.0d] NOT PROMOTED ({n_pass}/{len(gates)} gates failed): {gates}", flush=True)
+    import os
+    import uuid
 
+    run_id = uuid.uuid4().hex[:12]
     peak_vram_mib = round(torch.cuda.max_memory_allocated() / (1024 ** 2), 1) if device.type == "cuda" else 0.0
     report = {
+        "run_id": run_id,
         "elapsed_sec": round(time.time() - t0, 1),
         "device": str(device),
         "seed": seed,
@@ -948,7 +938,45 @@ def main() -> None:
         "gates_passed": f"{n_pass}/{len(gates)}",
         "promoted": promoted,
     }
-    _atomic_write_json(OUT_JSON, report)
+
+    lock_path = OUT_CKPT.parent / ".v30d_publish.lock"
+    OUT_CKPT.parent.mkdir(parents=True, exist_ok=True)
+    lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
+    tmp_ckpt = OUT_CKPT.parent / f".{OUT_CKPT.name}.{run_id}.tmp"
+    try:
+        os.write(lock_fd, run_id.encode("utf-8"))
+        if promoted:
+            model.save_checkpoint(
+                tmp_ckpt,
+                extra={
+                    "run_id": run_id,
+                    "base_checkpoint": str(BASE_V30C_CKPT.relative_to(REPO_ROOT)),
+                    "variant": "v3.0d_term_code_adapters",
+                    "seed": seed,
+                    "calibration": {
+                        "terminal": {"temperature": term_temp, "bias": term_bias},
+                        "code": {"temperature": code_temp, "bias": code_bias},
+                    },
+                    "gates": gates,
+                    "max_abs_dom_vis_drift": max_dom_vis_drift,
+                },
+            )
+            os.replace(tmp_ckpt, OUT_CKPT)
+            print(f"[V3.0d] PROMOTED -> {OUT_CKPT.relative_to(REPO_ROOT)} ({n_pass}/{len(gates)} gates, run_id={run_id})", flush=True)
+        else:
+            print(f"[V3.0d] NOT PROMOTED ({n_pass}/{len(gates)} gates failed): {gates}", flush=True)
+        _atomic_write_json(OUT_JSON, report)
+    finally:
+        if tmp_ckpt.exists():
+            try:
+                tmp_ckpt.unlink()
+            except OSError:
+                pass
+        os.close(lock_fd)
+        try:
+            lock_path.unlink()
+        except OSError:
+            pass
     print(json.dumps({
         "gates_passed": report["gates_passed"],
         "promoted": promoted,

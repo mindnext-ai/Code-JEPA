@@ -579,6 +579,9 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             t0 = torch.randn(2, 384)
             tn = torch.randn(2, 36)
             tan = torch.randn(2, 20)
+            with torch.no_grad():
+                code_before = md.predict(code=ac, code_hunk_mask=am, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="code")["event_risk"].clone()
+                term_before = md.predict(term=t0, term_num=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_modality="terminal")["event_risk"].clone()
             y = torch.tensor([0.0, 1.0])
             loss_c = md.compute_loss(code_0=ac, code_hunk_mask_0=am, act_code=ac, act_hunk_mask=am, topo=tp, event_label=y, event_modality="code", compute_state_loss=False)["loss"]
             loss_t = md.compute_loss(term_0=t0, term_num_0=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_label=y, event_modality="terminal", compute_state_loss=False)["loss"]
@@ -594,8 +597,46 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             with torch.no_grad():
                 dom_after = md.predict(dom=d0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="dom")["event_risk"]
                 vis_after = md.predict(vis_patches=vp0, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="visual")["event_risk"]
+                code_after = md.predict(code=ac, code_hunk_mask=am, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="code")["event_risk"]
+                term_after = md.predict(term=t0, term_num=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_modality="terminal")["event_risk"]
             self.assertTrue(torch.equal(dom_before, dom_after))
             self.assertTrue(torch.equal(vis_before, vis_after))
+            self.assertFalse(torch.allclose(code_before, code_after))
+            self.assertFalse(torch.allclose(term_before, term_after))
+
+            # Verify term_num / term_act_num propagate through rollout and plan_beam
+            with torch.no_grad():
+                ro_zero = md.rollout(
+                    term_0=t0,
+                    act_codes=[ac[:, 0, :]],
+                    topos=[tp],
+                    event_modality="terminal",
+                )
+                ro_num = md.rollout(
+                    term_0=t0,
+                    term_num_0=tn * 5.0,
+                    act_codes=[ac[:, 0, :]],
+                    topos=[tp],
+                    term_act_nums=[tan * 5.0],
+                    event_modality="terminal",
+                )
+                self.assertFalse(torch.allclose(ro_zero["steps"][0]["event_logit"], ro_num["steps"][0]["event_logit"]))
+
+                # Use a small non-saturating random weight scale on term_telemetry_head for plan_beam risk check
+                saved_term_bias = md.event_logit_bias["terminal"].clone()
+                saved_term_sd = {k: v.clone() for k, v in md.term_telemetry_head.state_dict().items()}
+                torch.manual_seed(0)
+                for p in md.term_telemetry_head.parameters():
+                    torch.nn.init.normal_(p, mean=0.0, std=0.08)
+                md.event_logit_bias["terminal"].zero_()
+                planner = OmniWorldV3BeamPlanner(md, device=torch.device("cpu"))
+                c_zero = [{"name": "a", "diff": "echo ok", "act_code": ac[0, 0, :], "topo": tp[0]}]
+                c_num = [{"name": "a", "diff": "echo ok", "act_code": ac[0, 0, :], "topo": tp[0], "term_act_num": tan[0] * 5.0}]
+                p_zero = planner.plan_beam(candidate_actions=c_zero, term_0=t0[0], horizon=1, event_modality="terminal", use_l1_gate=False)
+                p_num = planner.plan_beam(candidate_actions=c_num, term_0=t0[0], term_num_0=tn[0] * 5.0, horizon=1, event_modality="terminal", use_l1_gate=False)
+                self.assertNotAlmostEqual(p_zero[0]["step_neural_risks"][0], p_num[0]["step_neural_risks"][0], places=4)
+                md.term_telemetry_head.load_state_dict(saved_term_sd)
+                md.event_logit_bias["terminal"].copy_(saved_term_bias)
 
             d_pt = Path(td) / "v30d.pt"
             md.save_checkpoint(d_pt, extra={"v30d": True})
@@ -605,7 +646,95 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             with torch.no_grad():
                 r1 = md.predict(term=t0, term_num=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_modality="terminal")["event_risk"]
                 r2 = md_rt.predict(term=t0, term_num=tn, term_act_num=tan, act_code=ac[:, 0, :], topo=tp, event_modality="terminal")["event_risk"]
+                c1 = md.predict(code=ac, code_hunk_mask=am, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="code")["event_risk"]
+                c2 = md_rt.predict(code=ac, code_hunk_mask=am, act_code=ac, act_hunk_mask=am, topo=tp, event_modality="code")["event_risk"]
             self.assertTrue(torch.allclose(r1, r2, atol=1e-6))
+            self.assertTrue(torch.allclose(c1, c2, atol=1e-6))
+
+    def test_v30d_server_terminal_validation_and_bge_routing(self) -> None:
+        import json
+        import sys
+        import threading
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+
+        import numpy as np
+
+        scripts_dir = str(Path(__file__).resolve().parents[3] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import rtx4060_jepa_guard_server as srv_mod
+
+        class _FakeTermEnc:
+            def __init__(self) -> None:
+                self.calls: list[list[str]] = []
+
+            def encode_texts(self, texts: list[str], batch_size: int = 1) -> np.ndarray:
+                self.calls.append(list(texts))
+                return np.ones((len(texts), 384), dtype=np.float32) * 0.1
+
+        class _FailCodeEnc:
+            def encode_texts(self, texts: list[str], batch_size: int = 1) -> np.ndarray:
+                raise AssertionError("UniXcoder must not be used for terminal actions")
+
+        guard = object.__new__(srv_mod.RTX4060GuardBundle)
+        guard.device = torch.device("cpu")
+        guard._lock = threading.Lock()
+        guard.patch_block_threshold = 0.72
+        guard.patch_ask_threshold = 0.55
+        guard.patch_scores = 0
+        guard.imaginations = 0
+        guard._v30_checkpoint_version = "v3.0d_term_code_adapters"
+        guard._allowed_image_roots = ()
+        guard.v30_model = OmniWorldJEPAV3(
+            OmniWorldV3Config(enable_term_telemetry_adapter=True, enable_code_direct_adapter=True)
+        ).eval()
+        fake_term_enc = _FakeTermEnc()
+        guard._ensure_v30 = lambda: (guard.v30_model, {})
+        guard._ensure_term_encoder = lambda: fake_term_enc
+        guard._ensure_code_encoder = lambda: _FailCodeEnc()
+
+        srv = srv_mod.create_rtx4060_server("127.0.0.1", 0, None, guard, auth_token="")
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            def _post(payload: dict) -> tuple[int, dict]:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/world-v3/predict",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        return resp.status, json.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as e:
+                    return e.code, json.loads(e.read().decode("utf-8"))
+
+            # Malformed telemetry vectors must return 400
+            st_empty, _ = _post({"diff": "echo hi", "term_num": []})
+            self.assertEqual(st_empty, 400)
+            st_str, _ = _post({"diff": "echo hi", "term_act_num": "bad"})
+            self.assertEqual(st_str, 400)
+            st_bool, _ = _post({"diff": "echo hi", "term_num": [True, 1.0]})
+            self.assertEqual(st_bool, 400)
+
+            # Auto routing with term_num + non-empty diff must route to terminal using BGE encoder
+            st_ok, body_ok = _post({
+                "diff": "pytest -q",
+                "term_0": "1 failed",
+                "term_num": [0.5, 1.0],
+                "term_act_num": [0.2],
+                "event_modality": "auto",
+            })
+            self.assertEqual(st_ok, 200)
+            self.assertEqual(body_ok["event_modality"], "terminal")
+            self.assertIn("pytest -q", [x for call in fake_term_enc.calls for x in call])
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

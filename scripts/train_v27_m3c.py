@@ -118,7 +118,21 @@ def _load_or_build_omni_struct_features() -> dict[str, np.ndarray]:
         "pair_ids": np.asarray(pair_ids),
         "directions": np.asarray(directions, dtype=np.int8),
     }
-    np.savez_compressed(OMNI_STRUCT_CACHE, **out)
+    import os
+    import uuid
+
+    OMNI_STRUCT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = OMNI_STRUCT_CACHE.parent / f".{OMNI_STRUCT_CACHE.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp_path, "wb") as fh:
+            np.savez_compressed(fh, **out)
+        os.replace(tmp_path, OMNI_STRUCT_CACHE)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
     return out
 
 

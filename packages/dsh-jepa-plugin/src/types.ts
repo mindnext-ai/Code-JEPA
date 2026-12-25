@@ -203,6 +203,7 @@ export interface ImagineVisualResult {
 export interface VisualPlanCandidate {
   readonly name: string
   readonly diff: string
+  readonly term_act_num?: readonly number[]
 }
 
 export interface VisualPlanItem {
