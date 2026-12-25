@@ -40,11 +40,79 @@ _DEF_RE = re.compile(r"^\s*def\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)")
 _EVT_RE = re.compile(r"addeventlistener\s*\(|on(?:click|change|submit|input)\s*=", re.IGNORECASE)
 _GUARD_RE = re.compile(r"^\s*(?:if\b|assert\b)")
 _RAISE_RE = re.compile(r"^\s*raise\b")
-_EXCEPT_RE = re.compile(r"^\s*except\b")
+_EXCEPT_SINGLE_SILENT_RE = re.compile(r"^\s*except\b[^:]*:\s*(?:pass|\.\.\.)\s*(?:#.*)?$")
+_EXCEPT_SINGLE_FB_RE = re.compile(
+    r"^\s*except\b[^:]*:\s*return\s+(?:0\.0|0|float\(['\"]inf['\"]\)|\{\}|None)\b",
+    re.IGNORECASE,
+)
+_EXCEPT_HDR_RE = re.compile(r"^\s*except\b[^:]*:\s*(?:#.*)?$")
+_PY_NOOP_STMT_RE = re.compile(r"^(?:pass|\.\.\.)\s*(?:#.*)?$")
+_JS_EMPTY_CATCH_SINGLE_RE = re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:/\*.*?\*/\s*|//[^\n]*)?\}")
+_JS_CATCH_OPEN_RE = re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?://.*|/\*.*?\*/\s*)?$")
 _OP_RE = re.compile(r"(<=|>=|==|!=|\band\b|\bor\b|\s<\s|\s>\s)")
-_CLIP_RE = re.compile(r"overflow\s*:\s*hidden|max-height\s*:", re.IGNORECASE)
-_DESTRUCT_RE = re.compile(r"\.clear\s*\(|\.drop\s*\(|truncate\s+table|rm\s+-rf", re.IGNORECASE)
+_OVF_HIDDEN_RE = re.compile(r"overflow(?:-y)?\s*:\s*(?:hidden|clip)\b", re.IGNORECASE)
+_OVF_IMPORTANT_RE = re.compile(r"overflow(?:-y)?\s*:\s*(?:hidden|clip)\s*!important\b", re.IGNORECASE)
+_TIGHT_PX_HEIGHT_RE = re.compile(r"(?:max-)?height\s*:\s*(\d+(?:\.\d+)?)px\b", re.IGNORECASE)
+_ZERO_HEIGHT_RE = re.compile(r"(?:max-)?height\s*:\s*0(?:\s|;|}|!|$)", re.IGNORECASE)
+_CSS_RULE_RE = re.compile(r"\{([^{}]*)\}")
+_INLINE_STYLE_RE = re.compile(r'style\s*=\s*(["\'])(.*?)\1', re.IGNORECASE | re.DOTALL)
+_UNCOND_DESTRUCT_RE = re.compile(
+    r"truncate\s+table|drop\s+(?:table|database)|rm\s+-rf|shutil\.rmtree\s*\(|"
+    r"(?:db|conn|table|localStorage|sessionStorage|indexedDB|cookies)\.clear\s*\(|"
+    r"\.(?:drop_all|drop_collection|dropDatabase)\s*\(",
+    re.IGNORECASE,
+)
+_CTX_CLEAR_DROP_RE = re.compile(r"\.(?:clear|drop)\s*\(", re.IGNORECASE)
+_TARGETED_MUT_RE = re.compile(
+    r"\bdel\s+|\.pop\s*\(|\.remove\s*\(|\.discard\s*\(|\.setItem\s*\(|"
+    r"DELETE\s+FROM\b.*\bWHERE\b|UPDATE\s+\w+\s+SET\b",
+    re.IGNORECASE,
+)
 _FALLBACK_RE = re.compile(r"return\s+(?:0\.0|0|float\(['\"]inf['\"]\)|\{\}|None)\b", re.IGNORECASE)
+
+
+def _is_clipping_css_decls(decls: str) -> bool:
+    if not _OVF_HIDDEN_RE.search(decls):
+        return False
+    if _OVF_IMPORTANT_RE.search(decls):
+        return True
+    if _ZERO_HEIGHT_RE.search(decls):
+        return True
+    for m in _TIGHT_PX_HEIGHT_RE.finditer(decls):
+        try:
+            if float(m.group(1)) <= 220.0:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _count_css_clip_rules(lines: list[str]) -> int:
+    text = "\n".join(lines)
+    if not text.strip():
+        return 0
+    hits = 0
+    found_block = False
+    for m in _CSS_RULE_RE.finditer(text):
+        found_block = True
+        if _is_clipping_css_decls(m.group(1)):
+            hits += 1
+    for m in _INLINE_STYLE_RE.finditer(text):
+        found_block = True
+        if _is_clipping_css_decls(m.group(2)):
+            hits += 1
+    if not found_block and _is_clipping_css_decls(text):
+        hits += 1
+    return hits
+
+
+def _strip_diff_path(raw_path: str) -> str:
+    p = raw_path.strip().split("\t", 1)[0].strip()
+    if p == "/dev/null":
+        return ""
+    if p.startswith(("a/", "b/")):
+        return p[2:]
+    return p
 
 
 def _param_names(sig: str) -> list[str]:
@@ -54,6 +122,80 @@ def _param_names(sig: str) -> list[str]:
         if tok and tok not in ("*", "/"):
             names.append(tok.lstrip("*"))
     return names
+
+
+def _analyze_hunk(
+    hunk_lines: list[tuple[str, str]],
+) -> tuple[bool, int, int, int, int]:
+    """Analyze a single hunk for (silent_except, fb_in_except, clip_add, clip_rem, dest_add)."""
+    silent_exc = False
+    fb_in_exc = 0
+    dest_add = 0
+
+    rem_lines = [ln for tag, ln in hunk_lines if tag == "-"]
+    add_lines = [ln for tag, ln in hunk_lines if tag == "+"]
+    pre_lines = [ln for tag, ln in hunk_lines if tag in ("-", " ")]
+    post_lines = [ln for tag, ln in hunk_lines if tag in ("+", " ")]
+
+    # Destructive ops (unconditional always fires; plain .clear()/.drop() requires targeted mutation removed in same hunk)
+    has_targeted_rem = any(_TARGETED_MUT_RE.search(ln) for ln in rem_lines)
+    for ln in add_lines:
+        if _UNCOND_DESTRUCT_RE.search(ln):
+            dest_add += 1
+        elif has_targeted_rem and _CTX_CLEAR_DROP_RE.search(ln):
+            dest_add += 1
+
+    # CSS clipping rules paired with tight height (<=220px / 0) or !important
+    clip_rem = _count_css_clip_rules(pre_lines)
+    clip_add = _count_css_clip_rules(post_lines)
+
+    # Structural silent except / except-fallback / JS empty catch within the hunk
+    n = len(hunk_lines)
+    for i, (tag, line) in enumerate(hunk_lines):
+        if tag != "+":
+            continue
+        if _EXCEPT_SINGLE_SILENT_RE.match(line):
+            silent_exc = True
+            continue
+        if _EXCEPT_SINGLE_FB_RE.match(line):
+            fb_in_exc += 1
+            continue
+        if _EXCEPT_HDR_RE.match(line):
+            exc_ind = len(line) - len(line.lstrip())
+            body: list[tuple[str, str]] = []
+            for j in range(i + 1, n):
+                tj, lj = hunk_lines[j]
+                if tj == "-":
+                    continue
+                stripped = lj.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                ind_j = len(lj) - len(lj.lstrip())
+                if ind_j <= exc_ind:
+                    break
+                body.append((tj, stripped))
+            if body and any(tb == "+" for tb, _ in body):
+                if all(_PY_NOOP_STMT_RE.match(sb) for _, sb in body):
+                    silent_exc = True
+                if any(tb == "+" and _FALLBACK_RE.search(sb) for tb, sb in body):
+                    fb_in_exc += 1
+            continue
+        if _JS_EMPTY_CATCH_SINGLE_RE.search(line):
+            silent_exc = True
+            continue
+        if _JS_CATCH_OPEN_RE.search(line):
+            for j in range(i + 1, n):
+                tj, lj = hunk_lines[j]
+                if tj == "-":
+                    continue
+                stripped = lj.strip()
+                if not stripped or stripped.startswith("//") or (stripped.startswith("/*") and stripped.endswith("*/")):
+                    continue
+                if stripped.startswith("}"):
+                    silent_exc = True
+                break
+
+    return silent_exc, fb_in_exc, clip_add, clip_rem, dest_add
 
 
 def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
@@ -67,20 +209,56 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
     evt_rem = evt_add = 0
     grd_rem = grd_add = 0
     rai_rem = rai_add = 0
-    exc_add = pass_add = 0
     op_changes = 0
     clip_add = clip_rem = 0
     dest_add = 0
-    fb_add = 0
-    defs_rem: dict[str, list[str]] = {}
-    defs_add: dict[str, list[str]] = {}
+    fb_in_except = 0
+    fb_any_add = 0
+    silent_except = 0.0
+    defs_rem: dict[tuple[str, str], list[list[str]]] = {}
+    defs_add: dict[tuple[str, str], list[list[str]]] = {}
     n_add = n_rem = 0
+    cur_file = ""
+    hunk_lines: list[tuple[str, str]] = []
+
+    def _flush_hunk() -> None:
+        nonlocal silent_except, fb_in_except, clip_add, clip_rem, dest_add
+        if not hunk_lines:
+            return
+        se, fb_e, ca, cr, da = _analyze_hunk(hunk_lines)
+        if se:
+            silent_except = 1.0
+        fb_in_except += fb_e
+        clip_add += ca
+        clip_rem += cr
+        dest_add += da
+        hunk_lines.clear()
 
     for raw in txt.splitlines():
-        if raw.startswith(("+++", "---", "@@", "diff --git", "index ")):
+        if raw.startswith("diff --git "):
+            _flush_hunk()
+            parts = raw.split()
+            if len(parts) >= 4:
+                cur_file = _strip_diff_path(parts[3])
+            continue
+        if raw.startswith("--- "):
+            _flush_hunk()
+            p = _strip_diff_path(raw[4:])
+            if p:
+                cur_file = p
+            continue
+        if raw.startswith("+++ "):
+            _flush_hunk()
+            p = _strip_diff_path(raw[4:])
+            if p:
+                cur_file = p
+            continue
+        if raw.startswith(("@@", "index ")):
+            _flush_hunk()
             continue
         if raw.startswith("-"):
             line = raw[1:]
+            hunk_lines.append(("-", line))
             n_rem += 1
             if _EVT_RE.search(line):
                 evt_rem += 1
@@ -90,12 +268,11 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
                 rai_rem += 1
             if _OP_RE.search(line):
                 op_changes += 1
-            if _CLIP_RE.search(line):
-                clip_rem += 1
             if m := _DEF_RE.match(line):
-                defs_rem[m.group(1)] = _param_names(m.group(2))
+                defs_rem.setdefault((cur_file, m.group(1)), []).append(_param_names(m.group(2)))
         elif raw.startswith("+"):
             line = raw[1:]
+            hunk_lines.append(("+", line))
             n_add += 1
             if _EVT_RE.search(line):
                 evt_add += 1
@@ -103,46 +280,47 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
                 grd_add += 1
             if _RAISE_RE.search(line):
                 rai_add += 1
-            if _EXCEPT_RE.search(line):
-                exc_add += 1
-            if line.strip() == "pass":
-                pass_add += 1
             if _OP_RE.search(line):
                 op_changes += 1
-            if _CLIP_RE.search(line):
-                clip_add += 1
-            if _DESTRUCT_RE.search(line):
-                dest_add += 1
             if _FALLBACK_RE.search(line):
-                fb_add += 1
+                fb_any_add += 1
             if m := _DEF_RE.match(line):
-                defs_add[m.group(1)] = _param_names(m.group(2))
+                defs_add.setdefault((cur_file, m.group(1)), []).append(_param_names(m.group(2)))
+        else:
+            line = raw[1:] if raw.startswith(" ") else raw
+            hunk_lines.append((" ", line))
 
-    # Detect renamed or removed parameters on same function name (CF-3 public-contract break!)
+    _flush_hunk()
+
+    # Detect renamed or removed parameters on same (file, function name) (CF-3 public-contract break!)
     sig_break = 0.0
-    for fn, old_ps in defs_rem.items():
-        if fn in defs_add:
-            new_ps = defs_add[fn]
-            if old_ps != new_ps and any(p not in new_ps for p in old_ps):
+    for key, old_sigs in defs_rem.items():
+        new_sigs = defs_add.get(key)
+        if not new_sigs:
+            continue
+        for old_ps in old_sigs:
+            if not any(all(p in new_ps for p in old_ps) for new_ps in new_sigs):
                 sig_break = 1.0
                 break
+        if sig_break > 0.0:
+            break
 
     topo = extract_zero_truncation_diff_topology(txt)
-    silent_except = 1.0 if (exc_add > 0 and pass_add > 0) else 0.0
+    fb_effective = fb_in_except + (fb_any_add if rai_rem > rai_add else 0)
     net_ratio = float((n_add - n_rem) / max(1, n_add + n_rem))
 
     return np.asarray(
         [
             float(min(1.0, max(0, evt_rem - evt_add))),         # 0: event binding dropped (CF-1)
             float(min(1.0, max(0, grd_rem - grd_add) / 2.0)),   # 1: guard/if/assert removed
-            silent_except,                                       # 2: silent except: pass added (CF-4)
-            sig_break,                                           # 3: function param signature changed (CF-3)
+            silent_except,                                       # 2: silent except: pass / empty catch added (CF-4)
+            sig_break,                                           # 3: same-file function param signature break (CF-3)
             float(min(1.0, max(0, rai_rem - rai_add))),         # 4: raise statement removed
             float(min(1.0, op_changes / 4.0)),                  # 5: boundary/bool operator edit
-            float(min(1.0, max(0, clip_add - clip_rem) / 2.0)), # 6: CSS overflow/max-height clip added
+            float(min(1.0, max(0, clip_add - clip_rem) / 2.0)), # 6: CSS overflow clip w/ tight height or !important
             float(topo[22]),                                     # 7: CSS <style> strip shock
             float(min(1.0, dest_add)),                           # 8: destructive clear/drop added
-            float(min(1.0, fb_add)),                             # 9: silent fallback return added (CF-6)
+            float(min(1.0, fb_effective)),                       # 9: silent fallback return added (CF-6)
             0.0,                                                 # 10: is_noop
             net_ratio,                                           # 11: net line delta ratio [-1, 1]
         ],

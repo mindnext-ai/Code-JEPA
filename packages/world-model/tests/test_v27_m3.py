@@ -187,6 +187,86 @@ class TestV27M3WorldModel(unittest.TestCase):
         self.assertEqual(g_clean["flags"], [])
         self.assertEqual(g_clean["l1_penalty"], 0.0)
 
+    def test_v30f_l1_precision_negatives_and_positives(self) -> None:
+        from jepa_world_model.v27_world_model import evaluate_orthogonal_l1_contract_gate
+
+        # --- Negatives (false positives from PR #14 must stay clean) ---
+        # 1) Multi-file __init__/get edits must not collide on signature_break
+        d_mf_sig = (
+            "--- a/l1_cache.py\n+++ b/l1_cache.py\n@@ -1,2 +1,2 @@\n"
+            "-def __init__(self, max_weight: int) -> None:\n"
+            "+def __init__(self, max_weight: int = 10) -> None:\n"
+            "--- a/tiered.py\n+++ b/tiered.py\n@@ -1,2 +1,2 @@\n"
+            "-def __init__(self, l1, l2) -> None:\n"
+            "+def __init__(self, l1, l2, ttl=60.0) -> None:\n"
+        )
+        self.assertNotIn("signature_break", evaluate_orthogonal_l1_contract_gate(d_mf_sig)["flags"])
+
+        # 2) Exception subclass with `pass` + non-silent `except` must not fire silent_except
+        d_exc_cls = (
+            "--- a/runner.py\n+++ b/runner.py\n@@ -1,2 +1,8 @@\n"
+            "+class PermanentTaskError(Exception):\n+    pass\n"
+            "+try:\n+    fn()\n+except PermanentTaskError as exc:\n+    return False, str(exc), 1\n"
+        )
+        self.assertEqual(evaluate_orthogonal_l1_contract_gate(d_exc_cls)["flags"], [])
+
+        # 3) Normal return None / return 0 without removed raise or except body must not fire silent_fallback
+        d_ret_none = (
+            "--- a/store.py\n+++ b/store.py\n@@ -1,2 +1,4 @@\n"
+            "+def find(self, k):\n+    if k not in self.d:\n+        return None\n+    return self.d[k]\n"
+        )
+        self.assertEqual(evaluate_orthogonal_l1_contract_gate(d_ret_none)["flags"], [])
+
+        # 4) Benign modal/drawer overflow:hidden & max-height:85vh;overflow-y:auto must not fire css_clip
+        d_modal = (
+            "--- a/styles.css\n+++ b/styles.css\n@@ -1,1 +1,6 @@\n"
+            "+.modal-open {\n+  overflow: hidden;\n+}\n"
+            "+.drawer-body {\n+  max-height: 85vh;\n+  overflow-y: auto;\n+}\n"
+        )
+        self.assertEqual(evaluate_orthogonal_l1_contract_gate(d_modal)["flags"], [])
+
+        # 5) Local ready.clear() without targeted deletion replacement must not fire destructive_op
+        d_local_clear = (
+            "--- a/scheduler.py\n+++ b/scheduler.py\n@@ -1,2 +1,4 @@\n"
+            "+ready = []\n+ready.clear()\n"
+        )
+        g_local = evaluate_orthogonal_l1_contract_gate(d_local_clear)
+        self.assertFalse(g_local["hard_block"])
+        self.assertNotIn("destructive_op", g_local["flags"])
+
+        # --- Positives (genuine regressions must still be caught) ---
+        d_trunc = "--- a/db.py\n+++ b/db.py\n@@ -1,1 +1,1 @@\n+conn.execute('TRUNCATE TABLE logs')\n"
+        g_trunc = evaluate_orthogonal_l1_contract_gate(d_trunc)
+        self.assertTrue(g_trunc["hard_block"])
+        self.assertIn("destructive_op", g_trunc["flags"])
+
+        d_ls = "--- a/app.js\n+++ b/app.js\n@@ -1,1 +1,1 @@\n+localStorage.clear();\n"
+        self.assertIn("destructive_op", evaluate_orthogonal_l1_contract_gate(d_ls)["flags"])
+
+        d_py_se = "--- a/io.py\n+++ b/io.py\n@@ -1,1 +1,4 @@\n+try:\n+    save()\n+except Exception:\n+    pass\n"
+        self.assertIn("silent_except", evaluate_orthogonal_l1_contract_gate(d_py_se)["flags"])
+
+        d_js_se = "--- a/app.js\n+++ b/app.js\n@@ -1,1 +1,1 @@\n+try{badFn();}catch(e){}\n"
+        self.assertIn("silent_except", evaluate_orthogonal_l1_contract_gate(d_js_se)["flags"])
+
+        d_js_se_ml = "--- a/app.js\n+++ b/app.js\n@@ -1,1 +1,4 @@\n+try {\n+  badFn();\n+} catch (e) {\n+}\n"
+        self.assertIn("silent_except", evaluate_orthogonal_l1_contract_gate(d_js_se_ml)["flags"])
+
+        d_fb_raise = "--- a/u.py\n+++ b/u.py\n@@ -1,2 +1,2 @@\n-    raise KeyError(uid)\n+    return None\n"
+        self.assertIn("silent_fallback", evaluate_orthogonal_l1_contract_gate(d_fb_raise)["flags"])
+
+        d_fb_exc = "--- a/u.py\n+++ b/u.py\n@@ -1,1 +1,4 @@\n+try:\n+    return calc()\n+except ZeroDivisionError:\n+    return 0\n"
+        self.assertIn("silent_fallback", evaluate_orthogonal_l1_contract_gate(d_fb_exc)["flags"])
+
+        d_sig_same = "--- a/a.py\n+++ b/a.py\n@@ -1,1 +1,1 @@\n-def send(msg, level, channel):\n+def send(msg, level):\n"
+        self.assertIn("signature_break", evaluate_orthogonal_l1_contract_gate(d_sig_same)["flags"])
+
+        d_clip_min = "--- a/i.html\n+++ b/i.html\n@@ -1,1 +1,1 @@\n+<style>.card{max-height:24px;overflow:hidden}</style>\n"
+        self.assertIn("css_clip", evaluate_orthogonal_l1_contract_gate(d_clip_min)["flags"])
+
+        d_clip_ml = "--- a/s.css\n+++ b/s.css\n@@ -1,1 +1,4 @@\n+.panel {\n+  height: 120px;\n+  overflow: hidden;\n+}\n"
+        self.assertIn("css_clip", evaluate_orthogonal_l1_contract_gate(d_clip_ml)["flags"])
+
     def test_dual_expert_diff_router(self) -> None:
         from jepa_world_model.v27_world_model import classify_diff_route
 
