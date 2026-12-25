@@ -14,15 +14,23 @@ import type {
   UserMessage,
 } from './types.ts'
 import {
+  DEFAULT_WORLD_V3_ASK_THRESHOLD,
+  DEFAULT_WORLD_V3_BLOCK_THRESHOLD,
+  DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD,
+  evaluateWorldV3WriteDecision,
+} from './v3_decision.ts'
+import {
   AtomicSnapshotStore,
   BasePngCache,
   DEFAULT_DEFECT_PROMPT,
   DEFAULT_GOAL_PROMPT,
   DEFAULT_VISUAL_EXTENSIONS,
-  extractActionDiffForVisual,
+  extractActionDiff,
   isVisualFile,
   resolveAbsoluteFilePath,
 } from './visual_loop.ts'
+
+const MAX_INLINE_BASE64_IMAGE_BYTES = 4 * 1024 * 1024
 
 export const name = 'jepa-world-model'
 export const inject = ['agents', 'workingDirectory'] as const
@@ -55,6 +63,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
     baseUrl: config.serverUrl ?? process.env.JEPA_SERVER_URL ?? 'http://127.0.0.1:8765',
     timeoutMs: config.timeoutMs ?? 8000,
     failMode: config.failMode ?? 'open',
+    authToken: config.authToken,
   })
   const injectOnStart = config.injectOnStart ?? true
   const maxStopSteers = config.maxStopSteersPerTurn ?? 1
@@ -65,6 +74,13 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   const lambdaPeak = config.defaultLambdaPeak ?? 0.0
   const enablePhysicalRollback = config.enablePhysicalRollback ?? true
   const verifyOnTurnStop = config.verifyOnTurnStop ?? true
+  const enableWorldV3Guard = config.enableWorldV3Guard ?? true
+  const worldV3FallbackToLegacyVisual = config.worldV3FallbackToLegacyVisual ?? true
+  const worldV3BlockRiskThreshold = config.worldV3BlockRiskThreshold ?? DEFAULT_WORLD_V3_BLOCK_THRESHOLD
+  const worldV3AskRiskThreshold = config.worldV3AskRiskThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
+  const worldV3OodEpiThreshold = config.worldV3OodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
+  const probeDom0 = config.probeDom0
+  const onDecisionTelemetry = config.onDecisionTelemetry
 
   ctx.logger?.info?.(`jepa-world-model: mounted (serverUrl=${client.baseUrl})`)
 
@@ -117,7 +133,12 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
     }
 
     try {
-      const { decision } = await client.predict({ sessionId, repoRoot, action })
+      const { decision } = await client.predict({
+        sessionId,
+        repoRoot,
+        action,
+        skipLegacyPatchGuard: enableWorldV3Guard && action.kind === 'write',
+      })
       if (decision.decision === 'deny' || decision.decision === 'probe') {
         if (enablePhysicalRollback && action.kind === 'write') {
           for (let i = 0; i < action.target_files.length; i++) {
@@ -137,19 +158,138 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
         }
       }
 
-      // Tier 0 + Tier 1 zero-browser visual imagination gate on UI file edits
-      if (enableVisualGuard && action.kind === 'write' && action.target_files.length > 0) {
+      // Modality routing: keep shell commands on P2 + deterministic L1 (never send to V3.0c)
+      if (action.kind === 'shell') {
+        onDecisionTelemetry?.({
+          kind: 'shell_bypassed_to_p2',
+          action: 'allow',
+          toolName: exec.name,
+        })
+        return next()
+      }
+
+      // Default V3.0c unified write-action decision gate
+      if (action.kind === 'write') {
         const uiTarget = action.target_files.find(f => isVisualFile(f, visualExtensions))
-        if (uiTarget) {
+        const primaryTarget = uiTarget ?? action.target_files[0] ?? ''
+        const absTargetFile = primaryTarget ? resolveAbsoluteFilePath(primaryTarget, repoRoot) : ''
+        const isVisual = Boolean(uiTarget)
+        const diffText = extractActionDiff(action.raw_arguments, absTargetFile, repoRoot)
+        let v3Handled = false
+
+        if (enableWorldV3Guard && diffText.trim().length > 0) {
+          let dom0: readonly number[] | null = null
+          let currentImageBase64: string | undefined
+          if (isVisual) {
+            if (probeDom0 && absTargetFile) {
+              dom0 = await probeDom0(absTargetFile).catch(() => null)
+            }
+            if (enableVisualGuard && absTargetFile && existsSync(absTargetFile)) {
+              const basePng = await basePngCache.ensureBasePng(absTargetFile).catch(() => null)
+              if (basePng && existsSync(basePng)) {
+                try {
+                  const buf = readFileSync(basePng)
+                  if (buf.length > 0 && buf.length <= MAX_INLINE_BASE64_IMAGE_BYTES) {
+                    currentImageBase64 = buf.toString('base64')
+                  }
+                } catch {
+                  // ignore base PNG read errors
+                }
+              }
+            }
+          }
+          const eventModality = dom0 ? 'dom' : currentImageBase64 ? 'visual' : 'code'
+          try {
+            const v3Res = await client.worldV3Predict({
+              diff: diffText,
+              name: primaryTarget || exec.name,
+              ...(dom0 ? { dom0 } : {}),
+              ...(currentImageBase64 ? { currentImageBase64 } : {}),
+              eventModality,
+            })
+            if (!('skipped' in v3Res && v3Res.skipped)) {
+              v3Handled = true
+              const evalRes = evaluateWorldV3WriteDecision(v3Res, {
+                blockThreshold: worldV3BlockRiskThreshold,
+                askThreshold: worldV3AskRiskThreshold,
+                oodEpiThreshold: worldV3OodEpiThreshold,
+                isVisual,
+              })
+              onDecisionTelemetry?.({
+                kind: 'v3_write',
+                action: evalRes.action,
+                toolName: exec.name,
+                targetFile: primaryTarget || undefined,
+                checkpointVersion: v3Res.checkpoint_version ?? v3Res.model_version,
+                eventModality: v3Res.event_modality,
+                neuralRisk: v3Res.neural_risk,
+                combinedRisk: v3Res.combined_risk,
+                epiStd: v3Res.epi_std,
+                l1Flags: v3Res.l1_flags,
+                hardBlock: v3Res.hard_block,
+                needsPostVerify: evalRes.needsPostVerify,
+                latencyMs: v3Res.latency_ms,
+              })
+              if (evalRes.action === 'deny') {
+                for (let i = 0; i < action.target_files.length; i++) {
+                  snapshotStore.discard(`${exec.callId}::${i}`)
+                }
+                return {
+                  kind: 'deny',
+                  reason: evalRes.reason,
+                  info: { name: 'JepaWorldV3GateError', code: 'JEPA_WORLD_V3_DENIED' },
+                }
+              }
+              if (isVisual && absTargetFile && evalRes.needsPostVerify) {
+                let q = pendingVisualVerify.get(sessionId)
+                if (!q) {
+                  q = new Map<string, string>()
+                  pendingVisualVerify.set(sessionId, q)
+                }
+                q.set(
+                  absTargetFile,
+                  `v3 epi=${v3Res.epi_std.toFixed(4)} risk=${v3Res.combined_risk.toFixed(4)}`,
+                )
+              }
+              if (evalRes.action === 'ask') {
+                return {
+                  kind: 'ask',
+                  reason: evalRes.reason,
+                }
+              }
+            }
+          } catch (v3Err: unknown) {
+            ctx.logger?.warn(`jepa-world-model: world-v3/predict unavailable, falling back: ${String(v3Err)}`)
+            onDecisionTelemetry?.({
+              kind: 'v3_fallback_legacy',
+              action: 'allow',
+              toolName: exec.name,
+              targetFile: primaryTarget || undefined,
+            })
+            if (!worldV3FallbackToLegacyVisual && client.failMode === 'closed') {
+              for (let i = 0; i < action.target_files.length; i++) {
+                snapshotStore.discard(`${exec.callId}::${i}`)
+              }
+              return {
+                kind: 'deny',
+                reason: `JEPA World V3 unavailable in strict failMode=closed: ${String(v3Err)}`,
+                info: { name: 'JepaUnavailableError', code: 'JEPA_UNAVAILABLE' },
+              }
+            }
+          }
+        }
+
+        // Legacy Tier 0 + Tier 1 zero-browser visual imagination fallback on UI file edits
+        if (!v3Handled && worldV3FallbackToLegacyVisual && enableVisualGuard && action.target_files.length > 0 && uiTarget) {
           const absUiFile = resolveAbsoluteFilePath(uiTarget, repoRoot)
           if (existsSync(absUiFile)) {
-            const diffText = extractActionDiffForVisual(action.raw_arguments, absUiFile, repoRoot)
+            const visDiff = extractActionDiff(action.raw_arguments, absUiFile, repoRoot)
             const basePng = await basePngCache.ensureBasePng(absUiFile)
-            if (basePng && diffText.trim().length > 0) {
+            if (basePng && visDiff.trim().length > 0) {
               try {
                 const im = await client.imagineVisual({
                   currentImagePath: basePng,
-                  diff: diffText,
+                  diff: visDiff,
                   goalPrompt,
                   defectPrompt,
                   lambdaPeak,
@@ -360,5 +500,21 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
 
 export { JepaWorldModelClient } from './client.ts'
 export { classifyTool, extractCommand, extractTargetFiles, toolExecutionToAction } from './policy.ts'
-export { AtomicSnapshotStore, BasePngCache, buildCompactUnifiedDiff, extractActionDiffForVisual, isVisualFile } from './visual_loop.ts'
+export {
+  DecisionTelemetryCollector,
+  DEFAULT_WORLD_V3_ASK_THRESHOLD,
+  DEFAULT_WORLD_V3_BLOCK_THRESHOLD,
+  DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD,
+  evaluateWorldV3WriteDecision,
+  planSequenceWithV3,
+  rankAndSelectPatchWithV3,
+} from './v3_decision.ts'
+export {
+  AtomicSnapshotStore,
+  BasePngCache,
+  buildCompactUnifiedDiff,
+  extractActionDiff,
+  extractActionDiffForVisual,
+  isVisualFile,
+} from './visual_loop.ts'
 export type * from './types.ts'

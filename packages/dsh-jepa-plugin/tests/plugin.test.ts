@@ -733,3 +733,325 @@ test('dsh-jepa-plugin client calls /world-v3/predict and /world-v3/plan', async 
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('dsh-jepa-plugin default V3.0c write gate routes code/UI, skips legacy patch guard, and isolates shell to P2', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { DecisionTelemetryCollector } = await import('../src/index.ts')
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jepa-v3-gate-'))
+  const pyFile = path.join(tmpDir, 'service.py')
+  const htmlFile = path.join(tmpDir, 'page.html')
+  fs.writeFileSync(pyFile, 'def f(x):\n    return x\n', 'utf8')
+  fs.writeFileSync(htmlFile, '<html><body><h1>OK</h1></body></html>', 'utf8')
+
+  let v3Mode: 'allow' | 'ask' | 'deny' | 'ood' = 'allow'
+  const seenPredictBodies: Array<Record<string, unknown>> = []
+  const seenV3Bodies: Array<Record<string, unknown>> = []
+  let guardVisualHits = 0
+  let imagineVisualHits = 0
+
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/predict') {
+        seenPredictBodies.push(body)
+        res.end(JSON.stringify({
+          action: {},
+          prediction: {},
+          decision: { decision: 'allow', energy: 0.1, components: {}, reason: 'ok', suggested_probe: null, selected_action_id: 'a1', candidates: [] },
+        }))
+        return
+      }
+      if (req.url === '/world-v3/predict') {
+        seenV3Bodies.push(body)
+        const base = {
+          ok: true,
+          name: body.name ?? 'diff',
+          model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.0c_dom_adapter',
+          event_modality: body.event_modality ?? 'code',
+          modalities_present: body.dom_0 ? ['dom'] : ['code'],
+          value_cur: 0.5,
+          value_next: 0.6,
+          pred_err: 0.05,
+          event_temp: 0.4356,
+          l1_penalty: 0,
+          l1_flags: [],
+          hard_block: false,
+          latency_ms: 14.2,
+        }
+        if (v3Mode === 'deny') {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.91, combined_risk: 0.91, epi_std: 0.03, decision: 'deny' }))
+        } else if (v3Mode === 'ask') {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.61, combined_risk: 0.61, epi_std: 0.04, l1_flags: ['silent_except'], decision: 'ask' }))
+        } else if (v3Mode === 'ood') {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.22, combined_risk: 0.22, epi_std: 3.45, decision: 'allow' }))
+        } else {
+          res.end(JSON.stringify({ ...base, neural_risk: 0.08, combined_risk: 0.08, epi_std: 0.02, decision: 'allow' }))
+        }
+        return
+      }
+      if (req.url === '/imagine-visual') {
+        imagineVisualHits += 1
+        res.end(JSON.stringify({ ok: true, verdict: 'IMAGINED_OK', energy_delta: 0, needs_browser_verify: false, model_version: 'v2.5', latency_ms: 1 }))
+        return
+      }
+      if (req.url === '/guard-visual') {
+        guardVisualHits += 1
+        res.end(JSON.stringify({
+          ok: true, verdict: 'POOR_VISUAL', visual_score: 0.15, visual_risk: 0.85,
+          prompt_alignment: 0.1, prompt_cosine: 0.1, visual_aesthetics: 0.1, visual_integrity: 0.1,
+          visual_critiques: ['clipped container'], latency_ms: 20,
+        }))
+        return
+      }
+      if (req.url === '/calibrate') {
+        res.end(JSON.stringify({
+          surprise: { action_id: 'a1', surprise_score: 0.0, surprise_type: 'NONE', recommended_action: 'continue', discrepancies: [], lesson_learned: null },
+          memory_entry: null,
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+  })
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  const serverUrl = `http://127.0.0.1:${addr.port}`
+  const collector = new DecisionTelemetryCollector()
+  const dom0 = new Array<number>(20).fill(0.1)
+
+  try {
+    const ctx = new MockCordisContext()
+    apply(ctx, {
+      serverUrl,
+      snapshotDir: path.join(tmpDir, 'snaps'),
+      probeDom0: async () => dom0,
+      onDecisionTelemetry: ev => collector.record(ev),
+      renderBasePng: async (_fp, outPng) => {
+        fs.mkdirSync(path.dirname(outPng), { recursive: true })
+        fs.writeFileSync(outPng, Buffer.from('fake-png-bytes'))
+        return true
+      },
+    })
+    const { agent } = makeAgent()
+
+    // 1. Code write: allow, skip_legacy_patch_guard=true sent to /predict
+    v3Mode = 'allow'
+    const pyAllow = await ctx.runPreExecute({
+      callId: 'w-py-1',
+      name: 'write_file',
+      arguments: { path: pyFile, content: 'def f(x):\n    return x + 1\n' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(pyAllow.kind, 'allow')
+    assert.equal(seenPredictBodies[0].skip_legacy_patch_guard, true)
+    assert.equal(seenV3Bodies[0].event_modality, 'code')
+
+    // 2. Code write: ask
+    v3Mode = 'ask'
+    const pyAsk = await ctx.runPreExecute({
+      callId: 'w-py-2',
+      name: 'write_file',
+      arguments: { path: pyFile, content: 'def f(x):\n    try: return x\n    except: pass\n' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(pyAsk.kind, 'ask')
+
+    // 3. Code write: deny cleans up snapshot and reports JEPA_WORLD_V3_DENIED
+    v3Mode = 'deny'
+    const pyDeny = await ctx.runPreExecute({
+      callId: 'w-py-3',
+      name: 'write_file',
+      arguments: { path: pyFile, content: 'def f(x):\n    raise RuntimeError()\n' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(pyDeny.kind, 'deny')
+    if (pyDeny.kind === 'deny') {
+      assert.equal(pyDeny.info?.code, 'JEPA_WORLD_V3_DENIED')
+    }
+
+    // 4. Visual HTML write uses probeDom0 + currentImageBase64 (never currentImagePath)
+    const htmlDeny = await ctx.runPreExecute({
+      callId: 'w-html-1',
+      name: 'write_file',
+      arguments: { path: htmlFile, content: '<html><body style="max-height:20px;overflow:hidden">bad</body></html>' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(htmlDeny.kind, 'deny')
+    const lastV3 = seenV3Bodies[seenV3Bodies.length - 1]
+    assert.equal(lastV3.event_modality, 'dom')
+    assert.deepEqual(lastV3.dom_0, dom0)
+    assert.equal(typeof lastV3.current_image_base64, 'string')
+    assert.equal(lastV3.current_image_path, undefined)
+    assert.equal(imagineVisualHits, 0)
+
+    // 5. Elevated epistemic uncertainty queues Tier-2 /guard-visual & rolls back on POOR_VISUAL
+    v3Mode = 'ood'
+    const origHtml = fs.readFileSync(htmlFile, 'utf8')
+    const htmlOod = await ctx.runPreExecute({
+      callId: 'w-html-2',
+      name: 'write_file',
+      arguments: { path: htmlFile, content: '<html><body>ood-edit</body></html>' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(htmlOod.kind, 'allow')
+    fs.writeFileSync(htmlFile, '<html><body>ood-edit</body></html>', 'utf8')
+    const postVerify = await ctx.runPostExecute(
+      { callId: 'w-html-2', name: 'write_file', arguments: { path: htmlFile, content: '<html><body>ood-edit</body></html>' }, agent, signal: new AbortController().signal },
+      { isError: false, content: [{ type: 'text', text: 'wrote' }] },
+    )
+    assert.equal(postVerify.kind, 'block')
+    assert.equal(guardVisualHits, 1)
+    assert.equal(fs.readFileSync(htmlFile, 'utf8'), origHtml)
+
+    // 6. Shell command bypasses /world-v3/predict completely
+    const v3CountBeforeShell = seenV3Bodies.length
+    const shellDec = await ctx.runPreExecute({
+      callId: 's-1',
+      name: 'pwsh',
+      arguments: { command: 'python -m unittest' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    assert.equal(shellDec.kind, 'allow')
+    assert.equal(seenV3Bodies.length, v3CountBeforeShell)
+    assert.equal(seenPredictBodies[seenPredictBodies.length - 1].skip_legacy_patch_guard, undefined)
+
+    const snap = collector.snapshot()
+    assert.equal(snap.v3Evaluated, 5)
+    assert.equal(snap.v3Denied, 2)
+    assert.equal(snap.v3Asked, 1)
+    assert.equal(snap.v3Allowed, 2)
+    assert.equal(snap.v3OodFlagged, 1)
+    assert.equal(snap.shellBypassedToP2, 1)
+    assert.equal(snap.p95LatencyMs, 14.2)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
+
+test('dsh-jepa-plugin rankAndSelectPatchWithV3, planSequenceWithV3, and Bearer authToken headers', async () => {
+  const { JepaWorldModelClient, planSequenceWithV3, rankAndSelectPatchWithV3 } = await import('../src/index.ts')
+  const authHeaders: string[] = []
+  let rankMode: 'mixed' | 'all_blocked' = 'mixed'
+  let planMode: 'ok' | 'incomplete' = 'ok'
+
+  const server = http.createServer((req, res) => {
+    authHeaders.push(String(req.headers.authorization ?? ''))
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/health') {
+        res.end(JSON.stringify({ status: 'ok', rtx4060_guard: { v30_checkpoint: 'v3.0c_dom_adapter' } }))
+        return
+      }
+      if (req.url === '/world-v3/predict') {
+        if (rankMode === 'all_blocked') {
+          res.end(JSON.stringify({
+            ok: true,
+            ranked: [
+              {
+                name: 'bad1', rank: 1, model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.0c_dom_adapter',
+                event_modality: 'code', modalities_present: ['code'], neural_risk: 0.9, combined_risk: 0.9,
+                value_cur: 0.5, value_next: 0.2, epi_std: 0.05, pred_err: 0.1, event_temp: 1.0,
+                l1_penalty: 0.9, l1_flags: ['syntax_break'], hard_block: true, decision: 'deny', latency_ms: 10,
+              },
+            ],
+          }))
+          return
+        }
+        res.end(JSON.stringify({
+          ok: true,
+          ranked: [
+            {
+              name: 'blocked_first', rank: 1, model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.0c_dom_adapter',
+              event_modality: 'code', modalities_present: ['code'], neural_risk: 0.1, combined_risk: 0.95,
+              value_cur: 0.5, value_next: 0.4, epi_std: 0.02, pred_err: 0.1, event_temp: 1.0,
+              l1_penalty: 0.95, l1_flags: ['hard_contract'], hard_block: true, decision: 'deny', latency_ms: 10,
+            },
+            {
+              name: 'safe_second', rank: 2, model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.0c_dom_adapter',
+              event_modality: 'code', modalities_present: ['code'], neural_risk: 0.12, combined_risk: 0.12,
+              value_cur: 0.5, value_next: 0.7, epi_std: 0.04, pred_err: 0.05, event_temp: 1.0,
+              l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow', latency_ms: 11,
+            },
+          ],
+        }))
+        return
+      }
+      if (req.url === '/world-v3/plan') {
+        res.end(JSON.stringify({
+          ok: true, mode: 'zero_browser_omni_v3_beam_mpc', model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.0c_dom_adapter', event_modality: 'dom', modalities_present: ['dom'],
+          horizon: 2, beam_width: 4, requested_horizon: 2, requested_beam_width: 4,
+          steps_planned: planMode === 'ok' ? 2 : 1, incomplete: planMode !== 'ok', n_candidates: 2,
+          best_plan: {
+            actions: planMode === 'ok' ? ['a', 'b'] : ['a'], action_indices: planMode === 'ok' ? [0, 1] : [0],
+            steps_planned: planMode === 'ok' ? 2 : 1, requested_horizon: 2, effective_horizon: 2,
+            incomplete: planMode !== 'ok', plan_score: 0.3, final_value: 0.7,
+            max_risk: 0.05, mean_risk: 0.04, step_risks: [0.03, 0.05], step_neural_risks: [0.03, 0.05],
+            step_values: [0.6, 0.7], step_epis: [0.02, 0.03], l1_flags: [], any_hard_block: false,
+          },
+          plans: [], latency_ms: 18,
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  try {
+    const client = new JepaWorldModelClient({
+      baseUrl: `http://127.0.0.1:${addr.port}`,
+      authToken: 'test-secret-token',
+    })
+    await client.health()
+
+    rankMode = 'mixed'
+    const sel = await rankAndSelectPatchWithV3(client, [
+      { name: 'blocked_first', diff: '-x\n+y' },
+      { name: 'safe_second', diff: '-x\n+x' },
+    ])
+    assert.equal(sel.allBlocked, false)
+    assert.equal(sel.selected?.name, 'safe_second')
+    assert.equal(sel.rejected.length, 1)
+
+    rankMode = 'all_blocked'
+    const selBlocked = await rankAndSelectPatchWithV3(client, [{ name: 'bad1', diff: '-x' }])
+    assert.equal(selBlocked.allBlocked, true)
+    assert.equal(selBlocked.selected, null)
+    assert.equal(selBlocked.needsVerification, true)
+
+    planMode = 'ok'
+    const planOk = await planSequenceWithV3(client, [{ name: 'a', diff: '+a' }, { name: 'b', diff: '+b' }])
+    assert.equal(planOk.approved, true)
+    assert.equal(planOk.needsVerification, false)
+
+    planMode = 'incomplete'
+    const planInc = await planSequenceWithV3(client, [{ name: 'a', diff: '+a' }])
+    assert.equal(planInc.approved, false)
+    assert.equal(planInc.needsVerification, true)
+
+    assert.ok(authHeaders.length >= 5)
+    assert.ok(authHeaders.every(h => h === 'Bearer test-secret-token'))
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

@@ -372,10 +372,51 @@ export interface CordisContextLike {
   on(event: string, listener: (...args: any[]) => any): () => void
 }
 
+export interface WorldV3DecisionTelemetry {
+  readonly kind: 'v3_write' | 'v3_fallback_legacy' | 'shell_bypassed_to_p2'
+  readonly action: 'allow' | 'ask' | 'deny'
+  readonly toolName: string
+  readonly targetFile?: string
+  readonly checkpointVersion?: string
+  readonly eventModality?: string
+  readonly neuralRisk?: number
+  readonly combinedRisk?: number
+  readonly epiStd?: number
+  readonly l1Flags?: readonly string[]
+  readonly hardBlock?: boolean
+  readonly needsPostVerify?: boolean
+  readonly latencyMs?: number
+}
+
+export interface WorldV3WriteDecisionEvaluation {
+  readonly action: 'allow' | 'ask' | 'deny'
+  readonly needsPostVerify: boolean
+  readonly oodFlagged: boolean
+  readonly reason: string
+}
+
+export interface WorldV3CandidateSelectionResult {
+  readonly selected: WorldV3PredictResult | null
+  readonly ranked: WorldV3PredictResult[]
+  readonly rejected: WorldV3PredictResult[]
+  readonly allBlocked: boolean
+  readonly needsVerification: boolean
+  readonly reason: string
+}
+
+export interface WorldV3PlanSelectionResult {
+  readonly selectedPlan: WorldV3PlanItem | null
+  readonly response: WorldV3PlanResponse
+  readonly approved: boolean
+  readonly needsVerification: boolean
+  readonly reason: string
+}
+
 export interface JepaPluginConfig {
   readonly serverUrl?: string
   readonly timeoutMs?: number
   readonly failMode?: FailMode
+  readonly authToken?: string
   readonly injectOnStart?: boolean
   readonly maxStopSteersPerTurn?: number
   readonly enableVisualGuard?: boolean
@@ -387,4 +428,11 @@ export interface JepaPluginConfig {
   readonly snapshotDir?: string
   readonly verifyOnTurnStop?: boolean
   readonly renderBasePng?: (filePath: string, outPngPath: string) => Promise<boolean>
+  readonly enableWorldV3Guard?: boolean
+  readonly worldV3FallbackToLegacyVisual?: boolean
+  readonly worldV3BlockRiskThreshold?: number
+  readonly worldV3AskRiskThreshold?: number
+  readonly worldV3OodEpiThreshold?: number
+  readonly probeDom0?: (filePath: string) => Promise<readonly number[] | null>
+  readonly onDecisionTelemetry?: (event: WorldV3DecisionTelemetry) => void
 }

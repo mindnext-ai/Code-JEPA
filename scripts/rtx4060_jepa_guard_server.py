@@ -1653,6 +1653,7 @@ def create_rtx4060_server(
 
                 if parsed.path == "/predict":
                     raw_action = body.get("action") or body
+                    skip_legacy_patch_guard = bool(body.get("skip_legacy_patch_guard", False))
                     action, prediction, decision = wm_engine.predict_and_gate(
                         session_id=session_id,
                         raw_action=raw_action,
@@ -1662,7 +1663,7 @@ def create_rtx4060_server(
                     neural_guard: dict[str, Any] | None = None
 
                     # 1. RTX 4060 Dual-Expert Patch Guard on write/edit/apply_patch actions
-                    if action.kind == "write":
+                    if action.kind == "write" and not skip_legacy_patch_guard:
                         diff_txt = _extract_diff_from_raw_action(raw_action, repo_root=repo_root)
                         if diff_txt:
                             pg = guard.score_patch_diff(diff_txt, name=action.tool_name)
