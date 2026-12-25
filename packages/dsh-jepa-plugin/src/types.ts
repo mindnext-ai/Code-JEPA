@@ -435,6 +435,7 @@ export interface JepaPluginConfig {
   readonly worldV3BlockRiskThreshold?: number
   readonly worldV3AskRiskThreshold?: number
   readonly worldV3OodEpiThreshold?: number
+  readonly domNeuralOnlyPolicy?: 'deny' | 'ask_verify'
   readonly probeDom0?: (filePath: string) => Promise<readonly number[] | null>
   readonly domProbeTimeoutMs?: number
   readonly allowedImageRoots?: readonly string[]

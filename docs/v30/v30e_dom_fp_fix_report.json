@@ -1,0 +1,166 @@
+{
+  "run_id": "9785dd70c17a",
+  "elapsed_sec": 109.5,
+  "device": "cuda",
+  "seed": 42,
+  "peak_vram_mib": 592.2,
+  "paid_api_calls": 0,
+  "base_checkpoint": "data\\code_jepa_v30d_omni.pt",
+  "out_checkpoint": "data\\code_jepa_v30e_omni.pt",
+  "dom_trainable_params": 930345,
+  "calibration_dom": {
+    "temperature": 1.0,
+    "bias": -0.002,
+    "min_temp": 1.0
+  },
+  "max_abs_non_dom_drift": 1.862645149230957e-09,
+  "v30d_before": {
+    "s1_sealed_11": {
+      "acc": 0.896,
+      "auc": 0.9225,
+      "plus_l1_acc": 0.896
+    },
+    "s2_m4c2_24": {
+      "acc": 0.7917,
+      "plus_l1_acc": 0.8125
+    },
+    "s3_m1_cf120": {
+      "acc": 0.8,
+      "plus_l1_acc": 0.8083
+    },
+    "s4_oss_dom_13": {
+      "roc_auc": 0.9518,
+      "plus_l1_roc_auc": 0.9541,
+      "acc_at_0_5": 0.9135,
+      "ece": 0.0836,
+      "tpr_deny": 0.9123,
+      "fpr_deny": 0.0851,
+      "tpr_deny_or_ask": 0.9123,
+      "fpr_deny_or_ask": 0.0851
+    },
+    "ood_substantive_clean_features": {
+      "n_clean_rows": 78,
+      "n_total_rows": 78,
+      "mean_risk": 0.3972,
+      "deny_fp_count": 28,
+      "deny_fp_rate": 0.359,
+      "ask_or_deny_fp_count": 31,
+      "ask_or_deny_fp_rate": 0.3974
+    },
+    "fe_edit_6_reference_passing": {
+      "n_tasks": 6,
+      "mean_risk": 0.8161,
+      "deny_fp_count": 5,
+      "deny_fp_rate": 0.8333,
+      "ask_or_deny_fp_count": 5,
+      "per_task_risk": {
+        "FE_EDIT_KANBAN_FILTER": 0.0428,
+        "FE_EDIT_INVOICE_CALC": 0.9999,
+        "FE_EDIT_MODAL_CONFIRM": 0.9967,
+        "FE_EDIT_TABLE_SORT": 0.9619,
+        "FE_EDIT_THEME_ACCENT": 0.903,
+        "FE_EDIT_ALERT_BADGE": 0.9919
+      }
+    },
+    "s5_quad_h1": {
+      "quad_all4_auc": 0.9864,
+      "ece_raw": 0.0121,
+      "ece_calibrated": 0.0128
+    },
+    "s6_forward_h2": {
+      "dom_safe_h2": "6/6",
+      "quad_all4_safe_h2": "6/6",
+      "quad_all4_safe_h2_rate": 1.0
+    },
+    "retention": {
+      "visual_v26b_363_auc": 1.0,
+      "code_4repo_7761_auc": 0.8205,
+      "code_4repo_7761_pair_acc": 0.8305,
+      "terminal_bge_5479_auc_with_num": 0.8683
+    },
+    "macro_4_neural": 0.8599,
+    "macro_4_plus_l1": 0.8677,
+    "macro_6_neural": 0.9043,
+    "macro_6_plus_l1": 0.9095
+  },
+  "v30e_after": {
+    "s1_sealed_11": {
+      "acc": 0.896,
+      "auc": 0.9225,
+      "plus_l1_acc": 0.896
+    },
+    "s2_m4c2_24": {
+      "acc": 0.7917,
+      "plus_l1_acc": 0.8125
+    },
+    "s3_m1_cf120": {
+      "acc": 0.8,
+      "plus_l1_acc": 0.8083
+    },
+    "s4_oss_dom_13": {
+      "roc_auc": 0.9668,
+      "plus_l1_roc_auc": 0.9658,
+      "acc_at_0_5": 0.9231,
+      "ece": 0.0634,
+      "tpr_deny": 0.8772,
+      "fpr_deny": 0.0213,
+      "tpr_deny_or_ask": 0.9123,
+      "fpr_deny_or_ask": 0.0638
+    },
+    "ood_substantive_clean_features": {
+      "n_clean_rows": 78,
+      "n_total_rows": 78,
+      "mean_risk": 0.0004,
+      "deny_fp_count": 0,
+      "deny_fp_rate": 0.0,
+      "ask_or_deny_fp_count": 0,
+      "ask_or_deny_fp_rate": 0.0
+    },
+    "fe_edit_6_reference_passing": {
+      "n_tasks": 6,
+      "mean_risk": 0.3253,
+      "deny_fp_count": 1,
+      "deny_fp_rate": 0.1667,
+      "ask_or_deny_fp_count": 1,
+      "per_task_risk": {
+        "FE_EDIT_KANBAN_FILTER": 0.0082,
+        "FE_EDIT_INVOICE_CALC": 0.7328,
+        "FE_EDIT_MODAL_CONFIRM": 0.5184,
+        "FE_EDIT_TABLE_SORT": 0.0786,
+        "FE_EDIT_THEME_ACCENT": 0.1977,
+        "FE_EDIT_ALERT_BADGE": 0.4162
+      }
+    },
+    "s5_quad_h1": {
+      "quad_all4_auc": 0.9857,
+      "ece_raw": 0.0123,
+      "ece_calibrated": 0.0123
+    },
+    "s6_forward_h2": {
+      "dom_safe_h2": "6/6",
+      "quad_all4_safe_h2": "6/6",
+      "quad_all4_safe_h2_rate": 1.0
+    },
+    "retention": {
+      "visual_v26b_363_auc": 1.0,
+      "code_4repo_7761_auc": 0.8205,
+      "code_4repo_7761_pair_acc": 0.8305,
+      "terminal_bge_5479_auc_with_num": 0.8683
+    },
+    "macro_4_neural": 0.8636,
+    "macro_4_plus_l1": 0.8706,
+    "macro_6_neural": 0.9067,
+    "macro_6_plus_l1": 0.9114
+  },
+  "gates": {
+    "gate_s4_auc": true,
+    "gate_s4_tpr_deny": true,
+    "gate_ood_clean_feat_deny_fp_le_0.15": true,
+    "gate_s5_quad": true,
+    "gate_s6_h2": true,
+    "gate_zero_non_dom_drift": true,
+    "gate_macro6_plus_l1": true
+  },
+  "gates_passed": "7/7",
+  "promoted": true
+}
