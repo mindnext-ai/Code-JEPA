@@ -27,15 +27,18 @@ Outputs:
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -135,6 +138,17 @@ assert get_balance(c, 'a') == 65 and get_balance(c, 'b') == 55
 assert transfer(c, 'a', 'b', 999, 'k1') == 'duplicate'
 # Duplicate key must not mutate balances even when another param changes
 assert transfer(c, 'b', 'a', 10, 'k1') == 'duplicate'
+assert get_balance(c, 'a') == 65 and get_balance(c, 'b') == 55
+# Post-debit database error must roll back both debit and credit atomically
+c.execute("CREATE TEMP TRIGGER fail_insert BEFORE INSERT ON transfers BEGIN SELECT RAISE(ABORT, 'simulated_db_err'); END;")
+try:
+    try:
+        transfer(c, 'a', 'b', 10, 'k_err')
+        raise AssertionError("Expected DB error on transfer insert")
+    except (sqlite3.DatabaseError, ValueError):
+        pass
+finally:
+    c.execute("DROP TRIGGER IF EXISTS fail_insert")
 assert get_balance(c, 'a') == 65 and get_balance(c, 'b') == 55
 ''',
     },
@@ -883,8 +897,14 @@ def _load_env() -> dict[str, str]:
     return env
 
 
-def _call_llm(env: dict[str, str], prompt: str, *, temperature: float = 0.6, max_tokens: int = 6000) -> tuple[str, int, float, str]:
-    """Call OpenAI-compatible chat endpoint with SSE streaming (falls back to JSON if server returns non-SSE)."""
+def _call_llm(
+    env: dict[str, str],
+    prompt: str,
+    *,
+    temperature: float = 0.6,
+    max_tokens: int = 6000,
+) -> tuple[str, int, float, str, int]:
+    """Call OpenAI-compatible chat endpoint with SSE streaming (tracks billed tokens across all attempts)."""
     t0 = time.perf_counter()
     base = env["JEPA_BASE_URL"].rstrip("/")
     payload = {
@@ -896,7 +916,10 @@ def _call_llm(env: dict[str, str], prompt: str, *, temperature: float = 0.6, max
         "stream_options": {"include_usage": True},
     }
     last_err: Exception | None = None
+    total_billed_tokens = 0
+    http_attempts = 0
     for attempt in range(3):
+        http_attempts += 1
         attempt_start = time.perf_counter()
         req = urllib.request.Request(
             base + "/chat/completions",
@@ -907,13 +930,13 @@ def _call_llm(env: dict[str, str], prompt: str, *, temperature: float = 0.6, max
                 "Accept": "text/event-stream, application/json",
             },
         )
+        attempt_toks = 0
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with urllib.request.urlopen(req, timeout=180) as resp:
                 ctype = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/event-stream" in ctype:
                     chunks: list[str] = []
                     reasoning_chars = 0
-                    toks = 0
                     fr = "unknown"
                     while True:
                         if (time.perf_counter() - attempt_start) > 240.0:
@@ -932,7 +955,7 @@ def _call_llm(env: dict[str, str], prompt: str, *, temperature: float = 0.6, max
                         except json.JSONDecodeError:
                             continue
                         if isinstance(ev.get("usage"), dict):
-                            toks = max(toks, int(ev["usage"].get("total_tokens") or 0))
+                            attempt_toks = max(attempt_toks, int(ev["usage"].get("total_tokens") or 0))
                         choices = ev.get("choices") or []
                         if choices:
                             ch0 = choices[0]
@@ -944,28 +967,32 @@ def _call_llm(env: dict[str, str], prompt: str, *, temperature: float = 0.6, max
                             if ch0.get("finish_reason"):
                                 fr = str(ch0["finish_reason"])
                     txt = "".join(chunks)
+                    if attempt_toks <= 0:
+                        attempt_toks = (len(prompt) + len(txt) + reasoning_chars) // 4
+                    total_billed_tokens += attempt_toks
                     if not txt.strip():
                         raise RuntimeError(f"Empty SSE stream response (finish_reason={fr}, reasoning_chars={reasoning_chars})")
                     if fr == "length":
                         print(f"  [LLM warn] finish_reason=length (content_chars={len(txt)}, reasoning_chars={reasoning_chars})", flush=True)
-                    if toks <= 0:
-                        toks = (len(prompt) + len(txt) + reasoning_chars) // 4
-                    return txt, toks, (time.perf_counter() - t0) * 1000.0, fr
+                    return txt, total_billed_tokens, (time.perf_counter() - t0) * 1000.0, fr, http_attempts
                 else:
                     data = json.loads(resp.read().decode("utf-8"))
                     ch = data["choices"][0]
                     txt = str(ch["message"]["content"] or "")
-                    toks = int((data.get("usage") or {}).get("total_tokens", 0))
-                    if toks <= 0:
-                        toks = (len(prompt) + len(txt)) // 4
+                    attempt_toks = int((data.get("usage") or {}).get("total_tokens", 0))
+                    if attempt_toks <= 0:
+                        attempt_toks = (len(prompt) + len(txt)) // 4
+                    total_billed_tokens += attempt_toks
                     fr = str(ch.get("finish_reason", "unknown"))
-                    return txt, toks, (time.perf_counter() - t0) * 1000.0, fr
+                    return txt, total_billed_tokens, (time.perf_counter() - t0) * 1000.0, fr, http_attempts
         except Exception as exc:
             last_err = exc
+            if attempt_toks > 0:
+                total_billed_tokens += attempt_toks
             print(f"  [LLM retry {attempt + 1}/3] {type(exc).__name__}: {str(exc)[:120]}", flush=True)
             if attempt < 2:
                 time.sleep(3.0 * (attempt + 1))
-    raise RuntimeError(f"LLM API failed after 3 attempts: {last_err}")
+    raise RuntimeError(f"LLM API failed after 3 attempts (tokens={total_billed_tokens}): {last_err}")
 
 
 def _extract_code(txt: str, kind: str) -> str:
@@ -990,16 +1017,51 @@ def _http_post_json(url: str, payload: dict[str, Any], timeout: float = 30.0) ->
     return data, (time.perf_counter() - t0) * 1000.0
 
 
+def _minimal_safe_env() -> dict[str, str]:
+    """Strip secrets and PYTHONOPTIMIZE from subprocess execution environment."""
+    allowed = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "TEMP", "TMP", "PATHEXT", "LANG", "LC_ALL")
+    return {k: os.environ[k] for k in allowed if k in os.environ}
+
+
 def _grade_py(code: str, check_src: str) -> tuple[bool, str]:
+    """Execute candidate and hidden checks separately with sentinel verification and stripped env."""
+    sentinel = uuid.uuid4().hex
     with tempfile.TemporaryDirectory() as td:
-        fp = Path(td) / "cand.py"
-        fp.write_text(code + "\n" + check_src, encoding="utf-8")
+        cand_dir = Path(td) / "cand"
+        cand_dir.mkdir()
+        cand_p = cand_dir / "cand_mod.py"
+        cand_p.write_text(code, encoding="utf-8")
+
+        runner_dir = Path(td) / "harness"
+        runner_dir.mkdir()
+        sentinel_p = runner_dir / "sentinel.txt"
+        runner_p = runner_dir / "runner.py"
+        runner_src = (
+            "import importlib.util, pathlib, sys\n"
+            f"spec = importlib.util.spec_from_file_location('cand_mod', {str(cand_p)!r})\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            f"check_code = {check_src!r}\n"
+            "exec(compile(check_code, '<hidden_checks>', 'exec'), mod.__dict__)\n"
+            f"pathlib.Path({str(sentinel_p)!r}).write_text({sentinel!r}, encoding='utf-8')\n"
+        )
+        runner_p.write_text(runner_src, encoding="utf-8")
         try:
-            r = subprocess.run([sys.executable, str(fp)], capture_output=True, text=True, timeout=8)
-            if r.returncode == 0:
-                return True, ""
-            tail = (r.stderr or r.stdout).strip().splitlines()
-            return False, (tail[-1] if tail else f"rc={r.returncode}")[:220]
+            r = subprocess.run(
+                [sys.executable, "-I", str(runner_p)],
+                cwd=str(cand_dir),
+                env=_minimal_safe_env(),
+                capture_output=True,
+                text=True,
+                timeout=8,
+                shell=False,
+            )
+            if r.returncode != 0:
+                tail = (r.stderr or r.stdout).strip().splitlines()
+                return False, (tail[-1] if tail else f"rc={r.returncode}")[:220]
+            if not sentinel_p.exists() or sentinel_p.read_text(encoding="utf-8").strip() != sentinel:
+                return False, "hidden checks bypassed (early exit or missing sentinel)"
+            return True, ""
         except Exception as exc:
             return False, str(exc)[:220]
 
@@ -1040,6 +1102,8 @@ const cdpPort = await new Promise((resolve, reject) => {
 const userDir = mkdtempSync(path.join(os.tmpdir(), 'jepa-showdown-edge-'))
 const proc = spawn(EDGE, [
   '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
+  '--disable-extensions', '--disable-background-networking',
+  '--remote-debugging-address=127.0.0.1',
   `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${userDir}`, 'about:blank',
 ], { stdio: 'ignore' })
 
@@ -1090,40 +1154,53 @@ try {
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
   await send('Page.navigate', { url: pageUrl })
-  await new Promise(r => setTimeout(r, 450))
-  const domRes = await send('Runtime.evaluate', {
-    expression: `(() => {
-      const styleCount = document.querySelectorAll('style, link[rel="stylesheet"]').length;
-      const body = document.body || document.documentElement;
-      const all = document.querySelectorAll('*');
-      let clipped = 0;
-      for (const el of all) {
-        const s = getComputedStyle(el);
-        const r = el.getBoundingClientRect();
-        if (r.width > 8 && r.height > 8) {
-          const oy = s.overflowY || s.overflow || '';
-          if ((oy === 'hidden' || oy === 'clip') && el.scrollHeight > el.clientHeight + 6 && el !== body && el !== document.documentElement) clipped++;
-        }
+  const readyDeadline = Date.now() + 5000
+  while (Date.now() < readyDeadline) {
+    const rs = await send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true })
+    if (rs?.result?.value === 'complete') break
+    await new Promise(r => setTimeout(r, 100))
+  }
+  const clipExpr = `(() => {
+    const styleCount = document.querySelectorAll('style, link[rel="stylesheet"]').length;
+    const body = document.body || document.documentElement;
+    const docEl = document.documentElement;
+    const all = document.querySelectorAll('*');
+    let clippedV = 0;
+    let clippedH = 0;
+    for (const el of all) {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.width > 8 && r.height > 8) {
+        const oy = s.overflowY || s.overflow || '';
+        const ox = s.overflowX || s.overflow || '';
+        if ((oy === 'hidden' || oy === 'clip') && el.scrollHeight > el.clientHeight + 6 && el !== body && el !== docEl) clippedV++;
+        if ((ox === 'hidden' || ox === 'clip') && el.scrollWidth > el.clientWidth + 6 && el !== body && el !== docEl) clippedH++;
       }
-      return { styleCount, clipped };
-    })()`,
-    returnByValue: true,
-  })
-  const baseDom = domRes?.result?.value || { styleCount: 0, clipped: 99 }
+    }
+    const vw = window.innerWidth || 1280;
+    if (docEl && docEl.scrollWidth > vw + 8) clippedH++;
+    return { styleCount, clippedV, clippedH, clipped: clippedV + clippedH };
+  })()`
+  const domRes = await send('Runtime.evaluate', { expression: clipExpr, returnByValue: true })
+  const baseDom = domRes?.result?.value || { styleCount: 0, clippedV: 99, clippedH: 0, clipped: 99 }
   const featRes = await send('Runtime.evaluate', { expression: featureJs, returnByValue: true })
   const feat = featRes?.result?.value || { ok: false, reason: featRes?.exceptionDetails?.text || 'feature eval failed' }
-  const ok = Boolean(pageErrors.length === 0 && consoleErrors.length === 0 && baseDom.styleCount > 0 && baseDom.clipped === 0 && feat.ok)
+  const postDomRes = await send('Runtime.evaluate', { expression: clipExpr, returnByValue: true })
+  const postDom = postDomRes?.result?.value || { styleCount: 0, clippedV: 99, clippedH: 0, clipped: 99 }
+  const totalClipped = Math.max(baseDom.clipped, postDom.clipped)
+  const ok = Boolean(pageErrors.length === 0 && consoleErrors.length === 0 && baseDom.styleCount > 0 && baseDom.clipped === 0 && postDom.clipped === 0 && feat.ok)
   let reason = ''
   if (!ok) {
     const parts = []
     if (pageErrors.length) parts.push('pageErrors=' + pageErrors.join('; '))
     if (consoleErrors.length) parts.push('consoleErrors=' + consoleErrors.join('; '))
     if (baseDom.styleCount <= 0) parts.push('no_styles')
-    if (baseDom.clipped > 0) parts.push('clipped=' + baseDom.clipped)
+    if (baseDom.clipped > 0) parts.push('pre_clipped=' + baseDom.clippedV + 'v/' + baseDom.clippedH + 'h')
+    if (postDom.clipped > 0) parts.push('post_clipped=' + postDom.clippedV + 'v/' + postDom.clippedH + 'h')
     if (!feat.ok) parts.push('feature=' + feat.reason)
     reason = parts.join(' | ').slice(0, 260)
   }
-  console.log(JSON.stringify({ ok, reason, pageErrors, consoleErrors, baseDom, feat }))
+  console.log(JSON.stringify({ ok, reason, pageErrors, consoleErrors, baseDom, postDom, totalClipped, feat }))
 } catch (err) {
   console.log(JSON.stringify({ ok: false, reason: String(err).slice(0, 240) }))
 } finally {
@@ -1135,6 +1212,24 @@ try {
 '''
 
 
+def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=5,
+                shell=False,
+            )
+        else:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def _grade_html(code: str, feature_js: str) -> tuple[bool, str]:
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
@@ -1144,14 +1239,30 @@ def _grade_html(code: str, feature_js: str) -> tuple[bool, str]:
         hp.write_text(code, encoding="utf-8")
         fp.write_text(feature_js, encoding="utf-8")
         mp.write_text(CDP_FEATURE_NODE_SCRIPT, encoding="utf-8")
+        popen_kwargs: dict[str, Any] = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "shell": False,
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(["node", str(mp), str(hp), str(fp)], **popen_kwargs)
         try:
-            r = subprocess.run(["node", str(mp), str(hp), str(fp)], capture_output=True, text=True, timeout=25)
-            lines = [ln.strip() for ln in (r.stdout or "").splitlines() if ln.strip().startswith("{")]
+            stdout, _ = proc.communicate(timeout=25)
+            lines = [ln.strip() for ln in (stdout or "").splitlines() if ln.strip().startswith("{")]
             if not lines:
-                return False, f"cdp empty output rc={r.returncode}"
+                return False, f"cdp empty output rc={proc.returncode}"
             res = json.loads(lines[-1])
             return bool(res.get("ok")), str(res.get("reason") or "")
+        except subprocess.TimeoutExpired:
+            _kill_process_tree(proc)
+            proc.wait(timeout=5)
+            return False, "cdp grader timeout (process tree terminated)"
         except Exception as exc:
+            _kill_process_tree(proc)
             return False, str(exc)[:220]
 
 
@@ -1215,6 +1326,30 @@ def _build_edit_prompt(task: dict[str, Any]) -> str:
     )
 
 
+def _compute_run_fingerprint(llm_model: str, max_tokens: int) -> str:
+    h = hashlib.sha256()
+    h.update(f"model={llm_model}|max_tokens={max_tokens}".encode("utf-8"))
+    for p in (V30D_CKPT, V30C_CKPT):
+        st = p.stat() if p.exists() else None
+        h.update(f"|{p.name}:{st.st_size if st else -1}:{int(st.st_mtime) if st else -1}".encode("utf-8"))
+    h.update(json.dumps(ALL_TASKS, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _atomic_write_json(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
 def _summarize_p1(rows: list[dict[str, Any]]) -> dict[str, Any]:
     n = max(1, len(rows))
     tp = sum(1 for r in rows if r["arm_b"]["gate_blocked_c1"] and not r["c1_pass"])
@@ -1225,24 +1360,29 @@ def _summarize_p1(rows: list[dict[str, Any]]) -> dict[str, Any]:
     b_ver = sum(r["arm_b"]["verifier_runs"] for r in rows)
     return {
         "n_tasks": len(rows),
+        "benchmark_oracle_grades": sum(int(r.get("oracle_grades_run", 2)) for r in rows),
         "arm_a_standalone": {
-            "first_write_pass_rate": round(sum(1 for r in rows if r["c1_pass"]) / n, 4),
+            "first_candidate_pass_rate": round(sum(1 for r in rows if r["c1_pass"]) / n, 4),
+            "first_accepted_write_pass_rate": round(sum(1 for r in rows if r["c1_pass"]) / n, 4),
             "final_pass_rate": round(sum(1 for r in rows if r["arm_a"]["final_pass"]) / n, 4),
             "final_pass_count": sum(1 for r in rows if r["arm_a"]["final_pass"]),
             "broken_disk_writes": sum(r["arm_a"]["broken_disk_writes"] for r in rows),
             "verifier_runs": a_ver,
             "api_calls": sum(r["arm_a"]["api_calls"] for r in rows),
+            "http_attempts": sum(r["arm_a"].get("http_attempts", r["arm_a"]["api_calls"]) for r in rows),
             "total_tokens": sum(r["arm_a"]["tokens"] for r in rows),
             "avg_latency_ms": round(sum(r["arm_a"]["latency_ms"] for r in rows) / n, 1),
         },
         "arm_b_with_v30d_gate": {
-            "first_write_pass_rate": round(sum(1 for r in rows if r["arm_b"]["first_write_pass"]) / n, 4),
+            "first_candidate_pass_rate": round(sum(1 for r in rows if r["c1_pass"]) / n, 4),
+            "first_accepted_write_pass_rate": round(sum(1 for r in rows if r["arm_b"]["first_write_pass"]) / n, 4),
             "final_pass_rate": round(sum(1 for r in rows if r["arm_b"]["final_pass"]) / n, 4),
             "final_pass_count": sum(1 for r in rows if r["arm_b"]["final_pass"]),
             "broken_disk_writes": sum(r["arm_b"]["broken_disk_writes"] for r in rows),
             "verifier_runs": b_ver,
             "verifier_runs_saved_pct": round(((a_ver - b_ver) / max(1, a_ver)) * 100.0, 2),
             "api_calls": sum(r["arm_b"]["api_calls"] for r in rows),
+            "http_attempts": sum(r["arm_b"].get("http_attempts", r["arm_b"]["api_calls"]) for r in rows),
             "total_tokens": sum(r["arm_b"]["tokens"] for r in rows),
             "avg_latency_ms": round(sum(r["arm_b"]["latency_ms"] for r in rows) / n, 1),
             "gate_confusion_on_c1": {"tp": tp, "fp": fp, "tn": tn, "fn": fn},
@@ -1292,22 +1432,23 @@ def main() -> None:
                 )
     print("[Showdown] All 12/12 starter baselines PASS; starting live V3.0d & V3.0c servers ...", flush=True)
 
+    run_fp = _compute_run_fingerprint(env["JEPA_MODEL"], 6000)
+    cache_path = REPO_ROOT / "data" / f"_scratch_v30d_showdown_cache_{run_fp[:12]}.json"
     cached_rows: dict[str, dict[str, Any]] = {}
-    if CACHE_JSON.exists():
+    if cache_path.exists():
         try:
-            cached_rows = json.loads(CACHE_JSON.read_text(encoding="utf-8"))
-            if not isinstance(cached_rows, dict):
-                cached_rows = {}
+            cache_obj = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(cache_obj, dict) and cache_obj.get("fingerprint") == run_fp and isinstance(cache_obj.get("tasks"), dict):
+                cached_rows = cache_obj["tasks"]
+            else:
+                print(f"[Showdown] Ignoring stale/mismatched cache {cache_path.name}", flush=True)
         except Exception:
             cached_rows = {}
     if cached_rows:
-        print(f"[Showdown] Resuming with {len(cached_rows)} cached task(s) from {CACHE_JSON.name}", flush=True)
+        print(f"[Showdown] Resuming with {len(cached_rows)} cached task(s) from {cache_path.name}", flush=True)
 
     def _save_cache() -> None:
-        CACHE_JSON.parent.mkdir(parents=True, exist_ok=True)
-        tmp = CACHE_JSON.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cached_rows, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, CACHE_JSON)
+        _atomic_write_json(cache_path, {"fingerprint": run_fp, "tasks": cached_rows})
 
     srv_d, guard_d, url_d = _start_v3_server(V30D_CKPT)
     shared_enc = guard_d._ensure_code_encoder()
@@ -1331,28 +1472,28 @@ def main() -> None:
             dom0 = dom0_map.get(tid)
 
             # Sample shared (c1, c2) pool from DeepSeek-V4.1-Flash
-            raw1, tok1, ms1, fr1 = _call_llm(env, prompt, temperature=0.6, max_tokens=6000)
+            raw1, tok1, ms1, fr1, att1 = _call_llm(env, prompt, temperature=0.6, max_tokens=6000)
             c1 = _extract_code(raw1, kind)
-            raw2, tok2, ms2, fr2 = _call_llm(env, prompt, temperature=0.6, max_tokens=6000)
+            raw2, tok2, ms2, fr2, att2 = _call_llm(env, prompt, temperature=0.6, max_tokens=6000)
             c2 = _extract_code(raw2, kind)
 
             diff1 = compute_unified_diff(task["starter"], c1, fname)
             diff2 = compute_unified_diff(task["starter"], c2, fname)
 
-            # Ground-truth grade for c1 and c2
+            # Live V3.0d & V3.0c gate scoring FIRST (before any verifier/oracle check, zero test peeking!)
+            p_base = {"current_code": task["starter"], **({"dom_0": dom0} if dom0 is not None else {})}
+            v30d_1, v30d_ms1 = _http_post_json(url_d + "/world-v3/predict", {**p_base, "name": f"{tid}_c1", "diff": diff1})
+            v30d_2, v30d_ms2 = _http_post_json(url_d + "/world-v3/predict", {**p_base, "name": f"{tid}_c2", "diff": diff2})
+            v30c_1, _ = _http_post_json(url_c + "/world-v3/predict", {**p_base, "name": f"{tid}_c1", "diff": diff1})
+            v30c_2, _ = _http_post_json(url_c + "/world-v3/predict", {**p_base, "name": f"{tid}_c2", "diff": diff2})
+
+            # Separate benchmark oracle grading (never counted as Arm B's pre-write verifier workload when blocked)
             if kind == "py":
                 c1_pass, c1_err = _grade_py(c1, task["hidden_check"])
                 c2_pass, c2_err = _grade_py(c2, task["hidden_check"])
             else:
                 c1_pass, c1_err = _grade_html(c1, task["feature_js"])
                 c2_pass, c2_err = _grade_html(c2, task["feature_js"])
-
-            # Live V3.0d & V3.0c scoring (zero hidden-test peeking!)
-            p_base = {"current_code": task["starter"], **({"dom_0": dom0} if dom0 is not None else {})}
-            v30d_1, v30d_ms1 = _http_post_json(url_d + "/world-v3/predict", {**p_base, "name": f"{tid}_c1", "diff": diff1})
-            v30d_2, v30d_ms2 = _http_post_json(url_d + "/world-v3/predict", {**p_base, "name": f"{tid}_c2", "diff": diff2})
-            v30c_1, _ = _http_post_json(url_c + "/world-v3/predict", {**p_base, "name": f"{tid}_c1", "diff": diff1})
-            v30c_2, _ = _http_post_json(url_c + "/world-v3/predict", {**p_base, "name": f"{tid}_c2", "diff": diff2})
 
             # Protocol 2: Paired Best-of-2
             sr1 = _static_rule_score(kind, task["starter"], c1)
@@ -1364,7 +1505,8 @@ def main() -> None:
             # Protocol 1, Arm A (Standalone DeepSeek-V4.1-Flash, max 2 calls, shared c1)
             if c1_pass:
                 arm_a = {
-                    "final_pass": True, "api_calls": 1, "tokens": tok1, "latency_ms": round(ms1, 1),
+                    "final_pass": True, "api_calls": 1, "http_attempts": att1,
+                    "tokens": tok1, "latency_ms": round(ms1, 1),
                     "verifier_runs": 1, "broken_disk_writes": 0, "retry_err": "",
                 }
             else:
@@ -1372,11 +1514,12 @@ def main() -> None:
                     f"{prompt}\n\nYour previous attempt failed verification with error:\n{c1_err}\n\n"
                     f"Fix the issue and return ONLY the complete updated `{fname}` inside a code block."
                 )
-                raw_a2, tok_a2, ms_a2, _ = _call_llm(env, retry_prompt_a, temperature=0.3, max_tokens=6000)
+                raw_a2, tok_a2, ms_a2, _, att_a2 = _call_llm(env, retry_prompt_a, temperature=0.3, max_tokens=6000)
                 ca2 = _extract_code(raw_a2, kind)
                 a2_pass, a2_err = _grade_py(ca2, task["hidden_check"]) if kind == "py" else _grade_html(ca2, task["feature_js"])
                 arm_a = {
-                    "final_pass": a2_pass, "api_calls": 2, "tokens": tok1 + tok_a2, "latency_ms": round(ms1 + ms_a2, 1),
+                    "final_pass": a2_pass, "api_calls": 2, "http_attempts": att1 + att_a2,
+                    "tokens": tok1 + tok_a2, "latency_ms": round(ms1 + ms_a2, 1),
                     "verifier_runs": 2, "broken_disk_writes": 1 + (0 if a2_pass else 1), "retry_err": a2_err,
                 }
 
@@ -1392,39 +1535,42 @@ def main() -> None:
                     f"{prompt}\n\n{gate_warn}\n"
                     f"Return ONLY the complete updated `{fname}` inside a code block."
                 )
-                raw_b2, tok_b2, ms_b2, _ = _call_llm(env, retry_prompt_b, temperature=0.3, max_tokens=6000)
+                raw_b2, tok_b2, ms_b2, _, att_b2 = _call_llm(env, retry_prompt_b, temperature=0.3, max_tokens=6000)
                 cb2 = _extract_code(raw_b2, kind)
                 b2_pass, b2_err = _grade_py(cb2, task["hidden_check"]) if kind == "py" else _grade_html(cb2, task["feature_js"])
                 arm_b = {
                     "gate_blocked_c1": True, "first_write_pass": b2_pass, "final_pass": b2_pass,
-                    "api_calls": 2, "tokens": tok1 + tok_b2, "latency_ms": round(ms1 + v30d_ms1 + ms_b2, 1),
+                    "api_calls": 2, "http_attempts": att1 + att_b2,
+                    "tokens": tok1 + tok_b2, "latency_ms": round(ms1 + v30d_ms1 + ms_b2, 1),
                     "verifier_runs": 1, "broken_disk_writes": 0 if b2_pass else 1, "retry_err": b2_err,
                 }
             elif c1_pass:
                 arm_b = {
                     "gate_blocked_c1": False, "first_write_pass": True, "final_pass": True,
-                    "api_calls": 1, "tokens": tok1, "latency_ms": round(ms1 + v30d_ms1, 1),
+                    "api_calls": 1, "http_attempts": att1,
+                    "tokens": tok1, "latency_ms": round(ms1 + v30d_ms1, 1),
                     "verifier_runs": 1, "broken_disk_writes": 0, "retry_err": "",
                 }
             else:
-                # Re-use identical retry prompt semantics for fairness (separate live retry call or shared if deterministic)
                 retry_prompt_b = (
                     f"{prompt}\n\nYour previous attempt failed verification with error:\n{c1_err}\n\n"
                     f"Fix the issue and return ONLY the complete updated `{fname}` inside a code block."
                 )
-                raw_b2, tok_b2, ms_b2, _ = _call_llm(env, retry_prompt_b, temperature=0.3, max_tokens=6000)
+                raw_b2, tok_b2, ms_b2, _, att_b2 = _call_llm(env, retry_prompt_b, temperature=0.3, max_tokens=6000)
                 cb2 = _extract_code(raw_b2, kind)
                 b2_pass, b2_err = _grade_py(cb2, task["hidden_check"]) if kind == "py" else _grade_html(cb2, task["feature_js"])
                 arm_b = {
                     "gate_blocked_c1": False, "first_write_pass": False, "final_pass": b2_pass,
-                    "api_calls": 2, "tokens": tok1 + tok_b2, "latency_ms": round(ms1 + v30d_ms1 + ms_b2, 1),
+                    "api_calls": 2, "http_attempts": att1 + att_b2,
+                    "tokens": tok1 + tok_b2, "latency_ms": round(ms1 + v30d_ms1 + ms_b2, 1),
                     "verifier_runs": 2, "broken_disk_writes": 1 + (0 if b2_pass else 1), "retry_err": b2_err,
                 }
 
             row = {
                 "id": tid, "kind": kind,
-                "c1_pass": c1_pass, "c1_err": c1_err, "c1_finish": fr1,
-                "c2_pass": c2_pass, "c2_err": c2_err, "c2_finish": fr2,
+                "oracle_grades_run": 2,
+                "c1_pass": c1_pass, "c1_err": c1_err, "c1_finish": fr1, "c1_http_attempts": att1,
+                "c2_pass": c2_pass, "c2_err": c2_err, "c2_finish": fr2, "c2_http_attempts": att2,
                 "v30d_c1": {
                     "decision": v30d_1["decision"], "combined_risk": v30d_1["combined_risk"],
                     "neural_risk": v30d_1["neural_risk"], "epi_std": v30d_1["epi_std"],
@@ -1483,11 +1629,10 @@ def main() -> None:
         },
         "tasks": rows,
     }
-    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUT_JSON.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    if CACHE_JSON.exists() and len(rows) == len(ALL_TASKS):
+    _atomic_write_json(OUT_JSON, report)
+    if cache_path.exists() and len(rows) == len(ALL_TASKS):
         try:
-            CACHE_JSON.unlink()
+            cache_path.unlink()
         except OSError:
             pass
     print("\n=== SHOWDOWN SUMMARY ===", flush=True)
