@@ -24,22 +24,38 @@ export interface JepaClientOptions {
   readonly baseUrl: string
   readonly timeoutMs?: number
   readonly failMode?: FailMode
+  readonly authToken?: string
 }
 
 export class JepaWorldModelClient {
   readonly baseUrl: string
   readonly timeoutMs: number
   readonly failMode: FailMode
+  private readonly authToken: string | undefined
 
   constructor(options: JepaClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.timeoutMs = options.timeoutMs ?? 8000
     this.failMode = options.failMode ?? 'open'
+    const resolvedToken = options.authToken ?? process.env.JEPA_GUARD_API_TOKEN
+    this.authToken = resolvedToken && resolvedToken.trim().length > 0 ? resolvedToken.trim() : undefined
+  }
+
+  private buildHeaders(hasJsonBody: boolean): Record<string, string> {
+    const headers: Record<string, string> = {}
+    if (hasJsonBody) {
+      headers['Content-Type'] = 'application/json'
+    }
+    if (this.authToken) {
+      headers.Authorization = `Bearer ${this.authToken}`
+    }
+    return headers
   }
 
   async health(): Promise<Record<string, unknown>> {
     const res = await fetch(`${this.baseUrl}/health`, {
       method: 'GET',
+      headers: this.buildHeaders(false),
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     if (!res.ok) {
@@ -80,11 +96,13 @@ export class JepaWorldModelClient {
     readonly sessionId: string
     readonly repoRoot: string
     readonly action: AbstractAction
+    readonly skipLegacyPatchGuard?: boolean
   }): Promise<PredictResponse> {
     return this.post<PredictResponse>('/predict', {
       session_id: params.sessionId,
       repo_root: params.repoRoot,
       action: params.action,
+      ...(params.skipLegacyPatchGuard === true ? { skip_legacy_patch_guard: true } : {}),
     })
   }
 
@@ -134,6 +152,21 @@ export class JepaWorldModelClient {
       action_id: params.actionId,
       outcome: params.outcome,
     })
+  }
+
+  async cancelPrediction(params: {
+    readonly sessionId: string
+    readonly repoRoot: string
+    readonly actionId: string
+  }): Promise<{ readonly ok: boolean; readonly cancelled: boolean; readonly action_id?: string }> {
+    return this.post<{ readonly ok: boolean; readonly cancelled: boolean; readonly action_id?: string }>(
+      '/cancel-prediction',
+      {
+        session_id: params.sessionId,
+        repo_root: params.repoRoot,
+        action_id: params.actionId,
+      },
+    )
   }
 
   async guardDiff(params: {
@@ -329,7 +362,7 @@ export class JepaWorldModelClient {
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal
     const res = await fetch(`${this.baseUrl}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildHeaders(true),
       body: JSON.stringify(body),
       signal,
     })

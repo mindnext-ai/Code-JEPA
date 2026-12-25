@@ -194,6 +194,17 @@ class JEPAWorldModelEngine:
         self._save_session(ctx)
         return action, prediction, decision
 
+    def cancel_prediction(self, session_id: str, action_id: str, repo_root: str = ".") -> bool:
+        """Remove a pending prediction that was rejected pre-execution and will never be calibrated."""
+        ctx = self._load_session(session_id, repo_root)
+        if ctx is None:
+            return False
+        if action_id in ctx.pending_predictions:
+            ctx.pending_predictions.pop(action_id, None)
+            self._save_session(ctx)
+            return True
+        return False
+
     def plan_fork(
         self,
         session_id: str,

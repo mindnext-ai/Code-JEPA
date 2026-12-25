@@ -319,6 +319,222 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         dom_changed = any(not torch.equal(v, dom_tgt_before[k]) for k, v in self.model.target_enc.dom_branch.state_dict().items())
         self.assertTrue(dom_changed)
 
+    def test_predict_skip_legacy_patch_guard_option(self) -> None:
+        import json
+        import sys
+        import threading
+        import urllib.request
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        scripts_dir = str(Path(__file__).resolve().parents[3] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import create_rtx4060_server
+
+        calls = {"patch": 0, "shell": 0}
+
+        class _FakeDecision:
+            def to_dict(self) -> dict:
+                return {"decision": "allow", "energy": 0.1, "components": {}, "reason": "ok"}
+
+        class _FakeAction:
+            def __init__(self, kind: str, command: str | None) -> None:
+                self.kind = kind
+                self.tool_name = "edit_file" if kind == "write" else "pwsh"
+                self.command = command
+
+            def to_dict(self) -> dict:
+                return {"kind": self.kind, "tool_name": self.tool_name, "command": self.command}
+
+        class _FakeEngine:
+            def __init__(self) -> None:
+                self.llm_provider = SimpleNamespace(name="fake", is_configured=lambda: False, list_models=lambda: [])
+                self.config = SimpleNamespace(llm=SimpleNamespace(model="fake"))
+
+            def predict_and_gate(self, session_id: str, raw_action: dict, repo_root: str):
+                kind = str(raw_action.get("kind") or "write")
+                cmd = raw_action.get("command")
+                return _FakeAction(kind, cmd), SimpleNamespace(to_dict=lambda: {}), _FakeDecision()
+
+        class _FakeGuard:
+            device = torch.device("cpu")
+            patch_guard = None
+            visual_guard = None
+            spatial_true_jepa_v2 = None
+            v27c_model = None
+            v28b_model = None
+            v29c_model = None
+            v30_model = None
+            p2_model = None
+            patch_scores = 0
+            visual_scores = 0
+            shell_scores = 0
+            started_at = 0.0
+            patch_block_threshold = 0.72
+            patch_ask_threshold = 0.55
+            shell_ask_threshold = 0.82
+            _v27c_ckpt = Path("__missing__")
+            _v28b_ckpt = Path("__missing__")
+            _v29c_ckpt = Path("__missing__")
+
+            def _select_spatial_ckpt(self):
+                return None, "none"
+
+            def _candidate_v30_ckpts(self):
+                return []
+
+            def _active_v30_checkpoint_version(self):
+                return "none"
+
+            def score_patch_diff(self, diff_text: str, name: str = "diff"):
+                calls["patch"] += 1
+                return {
+                    "regression_risk": 0.2,
+                    "struct_risk": 0.1,
+                    "semantic_1tok_risk": 0.1,
+                    "structural_flags": [],
+                    "latency_ms": 1.0,
+                }
+
+            def score_shell_action(self, session_id: str, tool_name: str, command: str):
+                calls["shell"] += 1
+                return {"step_risk": 0.2, "future_risk": 0.2, "latency_ms": 1.0}
+
+        srv = create_rtx4060_server("127.0.0.1", 0, _FakeEngine(), _FakeGuard(), auth_token="")
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            def _post(payload: dict) -> dict:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/predict",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+
+            write_action = {
+                "kind": "write",
+                "tool_name": "edit_file",
+                "raw_arguments": {"diff": "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a=1\n+a=2\n"},
+            }
+            # skip_legacy_patch_guard=True skips legacy patch scorer
+            _post({"session_id": "s1", "repo_root": ".", "action": write_action, "skip_legacy_patch_guard": True})
+            self.assertEqual(calls["patch"], 0)
+            # default (False) preserves legacy patch scorer
+            _post({"session_id": "s1", "repo_root": ".", "action": write_action})
+            self.assertEqual(calls["patch"], 1)
+            # shell action still routes to P2 terminal guard
+            shell_action = {"kind": "shell", "tool_name": "pwsh", "command": "python -m unittest"}
+            _post({"session_id": "s1", "repo_root": ".", "action": shell_action, "skip_legacy_patch_guard": True})
+            self.assertEqual(calls["shell"], 1)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_cancel_prediction_endpoint_and_engine(self) -> None:
+        import json
+        import sys
+        import tempfile
+        import threading
+        import urllib.request
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from jepa_world_model.config import WorldModelConfig
+        from jepa_world_model.engine import JEPAWorldModelEngine
+
+        scripts_dir = str(Path(__file__).resolve().parents[3] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import create_rtx4060_server
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = WorldModelConfig.from_env(dotenv_path=None)
+            cfg.use_llm_predictor = False
+            cfg.state_dir = Path(td)
+            engine = JEPAWorldModelEngine(config=cfg)
+            action_id = "act-cancel-1"
+            engine.predict_and_gate(
+                session_id="s-cancel",
+                raw_action={
+                    "action_id": action_id,
+                    "tool_name": "write_file",
+                    "kind": "write",
+                    "target_files": ["a.py"],
+                    "raw_arguments": {"content": "x = 1\n"},
+                },
+                repo_root=td,
+            )
+            ctx = engine._load_session("s-cancel", td)
+            self.assertIsNotNone(ctx)
+            self.assertIn(action_id, ctx.pending_predictions)
+
+            class _FakeGuard:
+                device = torch.device("cpu")
+                patch_guard = None
+                visual_guard = None
+                spatial_true_jepa_v2 = None
+                v27c_model = None
+                v28b_model = None
+                v29c_model = None
+                v30_model = None
+                p2_model = None
+                patch_scores = 0
+                visual_scores = 0
+                shell_scores = 0
+                started_at = 0.0
+                patch_block_threshold = 0.72
+                patch_ask_threshold = 0.55
+                shell_ask_threshold = 0.82
+                _v27c_ckpt = Path("__missing__")
+                _v28b_ckpt = Path("__missing__")
+                _v29c_ckpt = Path("__missing__")
+
+                def _select_spatial_ckpt(self):
+                    return None, "none"
+
+                def _candidate_v30_ckpts(self):
+                    return []
+
+                def _active_v30_checkpoint_version(self):
+                    return "none"
+
+            srv = create_rtx4060_server("127.0.0.1", 0, engine, _FakeGuard(), auth_token="")
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/cancel-prediction",
+                    data=json.dumps({"session_id": "s-cancel", "repo_root": td, "action_id": action_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(res, {"ok": True, "cancelled": True, "action_id": action_id})
+                after_ctx = engine._load_session("s-cancel", td)
+                self.assertIsNotNone(after_ctx)
+                self.assertNotIn(action_id, after_ctx.pending_predictions)
+
+                # Cancelling again returns cancelled=False
+                req2 = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/cancel-prediction",
+                    data=json.dumps({"session_id": "s-cancel", "repo_root": td, "action_id": action_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req2, timeout=5) as resp2:
+                    res2 = json.loads(resp2.read().decode("utf-8"))
+                self.assertEqual(res2, {"ok": True, "cancelled": False, "action_id": action_id})
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

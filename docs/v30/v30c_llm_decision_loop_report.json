@@ -1,0 +1,888 @@
+{
+  "elapsed_sec": 235.7,
+  "device": "cuda",
+  "active_v30_checkpoint": "v3.0c_dom_adapter",
+  "browser_renders_used": 0,
+  "paid_api_calls": 0,
+  "hf_hub_offline": "1",
+  "loop_a_exec_python_patch_selection": {
+    "n_verified_pairs": 41,
+    "n_repos": 3,
+    "repos": [
+      "hukkin/tomli",
+      "jmespath/jmespath.py",
+      "more-itertools/more-itertools"
+    ],
+    "thresholds": {
+      "ask": 0.55,
+      "block": 0.72,
+      "ood_epi": 3.0
+    },
+    "policies": [
+      {
+        "policy": "blind_llm_50_50",
+        "pass_at_1": 0.5,
+        "pair_acc": 0.5,
+        "pair_auc": 0.5,
+        "avg_test_runs": 1.5,
+        "net_full_ci_time_saved_pct": 0.0,
+        "net_targeted_time_saved_pct": 0.0,
+        "http_overhead_ms_per_pair": 0.0
+      },
+      {
+        "policy": "static_rule_gate",
+        "pass_at_1": 0.7439,
+        "pair_acc": 0.7439,
+        "pair_auc": 0.7439,
+        "avg_test_runs": 1.2561,
+        "net_full_ci_time_saved_pct": 16.26,
+        "net_targeted_time_saved_pct": 15.12,
+        "http_overhead_ms_per_pair": 0.12
+      },
+      {
+        "policy": "legacy_guard_diff_http",
+        "pass_at_1": 0.878,
+        "pair_acc": 0.878,
+        "pair_auc": 0.8424,
+        "avg_test_runs": 1.122,
+        "net_full_ci_time_saved_pct": 24.7,
+        "net_targeted_time_saved_pct": -1.32,
+        "http_overhead_ms_per_pair": 64.72
+      },
+      {
+        "policy": "v30c_live_http",
+        "pass_at_1": 0.9268,
+        "pair_acc": 0.9268,
+        "pair_auc": 0.8959,
+        "avg_test_runs": 1.0732,
+        "net_full_ci_time_saved_pct": 28.17,
+        "net_targeted_time_saved_pct": 11.6,
+        "http_overhead_ms_per_pair": 37.0
+      }
+    ],
+    "v30c_single_patch_gate": {
+      "roc_auc": 0.8959,
+      "acc_at_0_5": 0.5122,
+      "tpr_deny_only": 0.0,
+      "fpr_deny_only": 0.0,
+      "precision_deny_only": 0.0,
+      "tpr_deny_or_ask": 0.0488,
+      "fpr_deny_or_ask": 0.0244,
+      "precision_deny_or_ask": 0.6667,
+      "counts": {
+        "n_pos": 41,
+        "n_neg": 41,
+        "tp_deny": 0,
+        "fp_deny": 0,
+        "tp_deny_or_ask": 2,
+        "fp_deny_or_ask": 1
+      }
+    },
+    "epi_std_summary": {
+      "clean_good_patches": {
+        "min": 1.4276,
+        "p50": 2.0001,
+        "p95": 2.2258,
+        "max": 2.2892
+      },
+      "buggy_reverted_patches": {
+        "min": 1.4264,
+        "p50": 1.8096,
+        "p95": 2.3234,
+        "max": 2.4196
+      }
+    },
+    "latency_ms": {
+      "legacy_guard_diff_batch": {
+        "mean_ms": 64.72,
+        "p50_ms": 62.42,
+        "p95_ms": 84.11,
+        "max_ms": 96.5
+      },
+      "v30c_batch_2cand": {
+        "mean_ms": 37.0,
+        "p50_ms": 39.4,
+        "p95_ms": 51.51,
+        "max_ms": 59.7
+      },
+      "v30c_single_patch": {
+        "mean_ms": 23.25,
+        "p50_ms": 21.2,
+        "p95_ms": 36.79,
+        "max_ms": 42.54
+      }
+    },
+    "error_analysis_for_v30d": {
+      "pairwise_failure_count": 3,
+      "missed_bugs_below_ask_count": 39,
+      "false_positive_blocks_count": 0,
+      "pairwise_failures": [
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "3eb4053",
+          "subject": "Bound zero-cache seekable lookahead storage",
+          "n_src_files": 1,
+          "diff_len": 1156,
+          "good_risk": 0.2067,
+          "good_neural": 0.2067,
+          "good_l1_flags": [],
+          "bad_risk": 0.0202,
+          "bad_neural": 0.0202,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "752799b",
+          "subject": "Preserve numeric_range values during reverse iteration",
+          "n_src_files": 1,
+          "diff_len": 628,
+          "good_risk": 0.3399,
+          "good_neural": 0.3399,
+          "good_l1_flags": [],
+          "bad_risk": 0.0124,
+          "bad_neural": 0.0124,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "04f90ba",
+          "subject": "Rename sub_expression to subexpression",
+          "n_src_files": 3,
+          "diff_len": 1648,
+          "good_risk": 0.1624,
+          "good_neural": 0.1624,
+          "good_l1_flags": [],
+          "bad_risk": 0.1532,
+          "bad_neural": 0.1532,
+          "bad_l1_flags": []
+        }
+      ],
+      "missed_bugs_below_ask": [
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "4348a0e",
+          "subject": "Issue 1374: Support slicing for more types, take 2",
+          "n_src_files": 1,
+          "diff_len": 1554,
+          "bad_risk": 0.4434,
+          "bad_neural": 0.4434,
+          "bad_epi_std": 2.4196,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "9b2f584",
+          "subject": "Issue 1374: Support slicing for more types",
+          "n_src_files": 1,
+          "diff_len": 665,
+          "bad_risk": 0.2617,
+          "bad_neural": 0.2617,
+          "bad_epi_std": 2.0633,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "7807902",
+          "subject": "Validate platform range before random_product consumes inputs",
+          "n_src_files": 1,
+          "diff_len": 1149,
+          "bad_risk": 0.3285,
+          "bad_neural": 0.3285,
+          "bad_epi_std": 1.8317,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "fbd5513",
+          "subject": "fix: validate the chunk size in chunked_even",
+          "n_src_files": 1,
+          "diff_len": 442,
+          "bad_risk": 0.1682,
+          "bad_neural": 0.1682,
+          "bad_epi_std": 1.6503,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "af341af",
+          "subject": "Fix replace() leaking a padding value for an empty iterable",
+          "n_src_files": 1,
+          "diff_len": 852,
+          "bad_risk": 0.4661,
+          "bad_neural": 0.4661,
+          "bad_epi_std": 1.6127,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "e6ce1b0",
+          "subject": "Fix peekable slice with negative step and omitted stop unnecessarily caching entire iterable",
+          "n_src_files": 1,
+          "diff_len": 1337,
+          "bad_risk": 0.539,
+          "bad_neural": 0.539,
+          "bad_epi_std": 2.3234,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "71e070b",
+          "subject": "fix: honour a falsey key in all_unique",
+          "n_src_files": 1,
+          "diff_len": 507,
+          "bad_risk": 0.1718,
+          "bad_neural": 0.1718,
+          "bad_epi_std": 1.4264,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "67fcf64",
+          "subject": "fix: honour a falsey validator in bucket (#1308)",
+          "n_src_files": 1,
+          "diff_len": 738,
+          "bad_risk": 0.4627,
+          "bad_neural": 0.4627,
+          "bad_epi_std": 1.9809,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "f89d7a3",
+          "subject": "Issue 1304: make ichunked match chunked for n=0 and negative n",
+          "n_src_files": 1,
+          "diff_len": 446,
+          "bad_risk": 0.2567,
+          "bad_neural": 0.2567,
+          "bad_epi_std": 1.5896,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "3eb4053",
+          "subject": "Bound zero-cache seekable lookahead storage",
+          "n_src_files": 1,
+          "diff_len": 1156,
+          "bad_risk": 0.0202,
+          "bad_neural": 0.0202,
+          "bad_epi_std": 2.0164,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "2b8d5cd",
+          "subject": "Issue 1284: don't let a bucket lookup invent a key",
+          "n_src_files": 1,
+          "diff_len": 1928,
+          "bad_risk": 0.3948,
+          "bad_neural": 0.3948,
+          "bad_epi_std": 2.0348,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "def2dab",
+          "subject": "Fix one()/only() dropping a falsy user-supplied exception",
+          "n_src_files": 1,
+          "diff_len": 1402,
+          "bad_risk": 0.0667,
+          "bad_neural": 0.0667,
+          "bad_epi_std": 1.7448,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "752799b",
+          "subject": "Preserve numeric_range values during reverse iteration",
+          "n_src_files": 1,
+          "diff_len": 628,
+          "bad_risk": 0.0124,
+          "bad_neural": 0.0124,
+          "bad_epi_std": 1.9889,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "6b1907d",
+          "subject": "fix: seekable.peek/bool no longer drop items when maxlen is 0",
+          "n_src_files": 1,
+          "diff_len": 644,
+          "bad_risk": 0.1893,
+          "bad_neural": 0.1893,
+          "bad_epi_std": 2.3533,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "ce676d2",
+          "subject": "Do not yield an empty list for an empty iterable when maxsplit is 0",
+          "n_src_files": 1,
+          "diff_len": 906,
+          "bad_risk": 0.3714,
+          "bad_neural": 0.3714,
+          "bad_epi_std": 1.8388,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "7847d43",
+          "subject": "Don't mask TypeError raised while iterating in value_chain",
+          "n_src_files": 1,
+          "diff_len": 466,
+          "bad_risk": 0.3912,
+          "bad_neural": 0.3912,
+          "bad_epi_std": 1.5763,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "dc2664b",
+          "subject": "Issue 1247: Keep numeric_range consistent with the items it produces",
+          "n_src_files": 1,
+          "diff_len": 3459,
+          "bad_risk": 0.3656,
+          "bad_neural": 0.3656,
+          "bad_epi_std": 1.8698,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "0e6acdf",
+          "subject": "Raise a clear ValueError for negative n in chunked()",
+          "n_src_files": 1,
+          "diff_len": 425,
+          "bad_risk": 0.3264,
+          "bad_neural": 0.3264,
+          "bad_epi_std": 1.6049,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "069b300",
+          "subject": "Issue 1214: Update __eq__ and __hash__ for numeric_range",
+          "n_src_files": 1,
+          "diff_len": 2350,
+          "bad_risk": 0.1458,
+          "bad_neural": 0.1458,
+          "bad_epi_std": 1.8096,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "d992be0",
+          "subject": "Fix stability in running_min and running_max",
+          "n_src_files": 1,
+          "diff_len": 2416,
+          "bad_risk": 0.3132,
+          "bad_neural": 0.3132,
+          "bad_epi_std": 1.693,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "958990e",
+          "subject": "Raise for negative slice sizes in sliced()",
+          "n_src_files": 1,
+          "diff_len": 426,
+          "bad_risk": 0.3939,
+          "bad_neural": 0.3939,
+          "bad_epi_std": 1.8203,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "d64a7d6",
+          "subject": "Raise for negative tail sizes on sized iterables",
+          "n_src_files": 1,
+          "diff_len": 366,
+          "bad_risk": 0.2255,
+          "bad_neural": 0.2255,
+          "bad_epi_std": 2.1562,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "f51a53b",
+          "subject": "fix: handle empty interleave_evenly input",
+          "n_src_files": 1,
+          "diff_len": 420,
+          "bad_risk": 0.3145,
+          "bad_neural": 0.3145,
+          "bad_epi_std": 1.6727,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "more-itertools/more-itertools",
+          "sha": "43decdd",
+          "subject": "Support negative start/stop in iter_index for general iterables",
+          "n_src_files": 1,
+          "diff_len": 782,
+          "bad_risk": 0.2723,
+          "bad_neural": 0.2723,
+          "bad_epi_std": 1.7379,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "4a521f8",
+          "subject": "bugfix: reverse type of null should be NoneType, not None",
+          "n_src_files": 1,
+          "diff_len": 453,
+          "bad_risk": 0.0629,
+          "bad_neural": 0.0629,
+          "bad_epi_std": 1.4707,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "6ccaed4",
+          "subject": "Add support for custom functions",
+          "n_src_files": 3,
+          "diff_len": 3190,
+          "bad_risk": 0.0603,
+          "bad_neural": 0.0603,
+          "bad_epi_std": 1.893,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "732518a",
+          "subject": "Use singular argument when expected arity is 1",
+          "n_src_files": 1,
+          "diff_len": 1534,
+          "bad_risk": 0.1325,
+          "bad_neural": 0.1325,
+          "bad_epi_std": 1.8035,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "f23b196",
+          "subject": "Fix invalid-type error messages",
+          "n_src_files": 1,
+          "diff_len": 1554,
+          "bad_risk": 0.361,
+          "bad_neural": 0.361,
+          "bad_epi_std": 1.609,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "04f90ba",
+          "subject": "Rename sub_expression to subexpression",
+          "n_src_files": 3,
+          "diff_len": 1648,
+          "bad_risk": 0.1532,
+          "bad_neural": 0.1532,
+          "bad_epi_std": 1.7079,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "jmespath/jmespath.py",
+          "sha": "6102dba",
+          "subject": "Allow to_string to work with python types",
+          "n_src_files": 1,
+          "diff_len": 517,
+          "bad_risk": 0.3527,
+          "bad_neural": 0.3527,
+          "bad_epi_std": 1.7721,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "1e6e869",
+          "subject": "Set smaller MAX_INLINE_NESTING to avoid python:3.13-alpine worker thread crash",
+          "n_src_files": 1,
+          "diff_len": 1098,
+          "bad_risk": 0.1483,
+          "bad_neural": 0.1483,
+          "bad_epi_std": 1.4767,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "e1fdb94",
+          "subject": "Limit number of parts of a key (#286)",
+          "n_src_files": 1,
+          "diff_len": 1175,
+          "bad_risk": 0.3078,
+          "bad_neural": 0.3078,
+          "bad_epi_std": 1.8905,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "9eb2125",
+          "subject": "TOML 1.1: Make seconds optional in Date-Time and Time (#203)",
+          "n_src_files": 1,
+          "diff_len": 1999,
+          "bad_risk": 0.1555,
+          "bad_neural": 0.1555,
+          "bad_epi_std": 1.9651,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "12314bd",
+          "subject": "TOML 1.1: Add \\xHH Unicode escape code to basic strings (#202)",
+          "n_src_files": 1,
+          "diff_len": 464,
+          "bad_risk": 0.1229,
+          "bad_neural": 0.1229,
+          "bad_epi_std": 2.0324,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "2a2aa62",
+          "subject": "TOML 1.1: Allow newlines and trailing comma in inline tables (#200)",
+          "n_src_files": 1,
+          "diff_len": 1261,
+          "bad_risk": 0.1915,
+          "bad_neural": 0.1915,
+          "bad_epi_std": 1.6813,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "d1d6a85",
+          "subject": "Add attributes to TOMLDecodeError. Deprecate free-form `__init__` args (#238)",
+          "n_src_files": 1,
+          "diff_len": 13978,
+          "bad_risk": 0.066,
+          "bad_neural": 0.066,
+          "bad_epi_std": 1.7915,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "4e245a4",
+          "subject": "`tomli.loads`: Raise TypeError not AttributeError. Improve message (#229)",
+          "n_src_files": 1,
+          "diff_len": 678,
+          "bad_risk": 0.3564,
+          "bad_neural": 0.3564,
+          "bad_epi_std": 1.5787,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "794c8e5",
+          "subject": "Eagerly raise an error if parse_float produces illegal types (#180)",
+          "n_src_files": 1,
+          "diff_len": 1507,
+          "bad_risk": 0.0951,
+          "bad_neural": 0.0951,
+          "bad_epi_std": 1.9229,
+          "bad_l1_flags": []
+        },
+        {
+          "repo": "hukkin/tomli",
+          "sha": "8b962e1",
+          "subject": "Raise a friendly `TypeError` for wrong file mode (#175)",
+          "n_src_files": 1,
+          "diff_len": 622,
+          "bad_risk": 0.2426,
+          "bad_neural": 0.2426,
+          "bad_epi_std": 1.9403,
+          "bad_l1_flags": []
+        }
+      ],
+      "false_positive_blocks": []
+    }
+  },
+  "loop_b_oss_dom_pre_edit_gate": {
+    "n_ood_rows": 104,
+    "n_unseen_apps": 13,
+    "thresholds": {
+      "ask": 0.55,
+      "block": 0.72,
+      "ood_epi": 3.0
+    },
+    "no_guard_always_render": {
+      "browser_renders_used": 104,
+      "browser_renders_avoided_pct": 0.0,
+      "pre_edit_bugs_blocked": 0
+    },
+    "static_rule_gate": {
+      "roc_auc": 0.6278,
+      "acc_at_0_5": 0.5962,
+      "tpr_deny_only": 0.2982,
+      "fpr_deny_only": 0.0426,
+      "precision_deny_only": 0.8947,
+      "tpr_deny_or_ask": 0.2982,
+      "fpr_deny_or_ask": 0.0426,
+      "precision_deny_or_ask": 0.8947,
+      "counts": {
+        "n_pos": 57,
+        "n_neg": 47,
+        "tp_deny": 17,
+        "fp_deny": 2,
+        "tp_deny_or_ask": 17,
+        "fp_deny_or_ask": 2
+      }
+    },
+    "v30c_live_dom_gate": {
+      "roc_auc": 0.9573,
+      "acc_at_0_5": 0.9135,
+      "tpr_deny_only": 0.9123,
+      "fpr_deny_only": 0.0851,
+      "precision_deny_only": 0.9286,
+      "tpr_deny_or_ask": 0.9474,
+      "fpr_deny_or_ask": 0.1277,
+      "precision_deny_or_ask": 0.9,
+      "counts": {
+        "n_pos": 57,
+        "n_neg": 47,
+        "tp_deny": 52,
+        "fp_deny": 4,
+        "tp_deny_or_ask": 54,
+        "fp_deny_or_ask": 6
+      },
+      "neural_only_roc_auc": 0.9556,
+      "browser_renders_triggered_tier2": 4,
+      "browser_renders_avoided_pct": 96.15,
+      "by_delta_flag": {
+        "new_clip": {
+          "count": 11,
+          "deny_recall": 0.8182,
+          "deny_or_ask_recall": 1.0
+        },
+        "lost_style": {
+          "count": 14,
+          "deny_recall": 0.9286,
+          "deny_or_ask_recall": 0.9286
+        },
+        "new_page_error": {
+          "count": 28,
+          "deny_recall": 0.9643,
+          "deny_or_ask_recall": 0.9643
+        },
+        "new_console_error": {
+          "count": 0,
+          "deny_recall": null,
+          "deny_or_ask_recall": null
+        },
+        "lost_boxes": {
+          "count": 0,
+          "deny_recall": null,
+          "deny_or_ask_recall": null
+        },
+        "lost_interaction": {
+          "count": 6,
+          "deny_recall": 0.8333,
+          "deny_or_ask_recall": 0.8333
+        },
+        "lost_text": {
+          "count": 4,
+          "deny_recall": 1.0,
+          "deny_or_ask_recall": 1.0
+        }
+      }
+    },
+    "epi_std_summary": {
+      "clean_edits": {
+        "min": 1.2344,
+        "p50": 2.0475,
+        "p95": 2.7973,
+        "max": 2.9145
+      },
+      "buggy_edits": {
+        "min": 1.2328,
+        "p50": 2.2629,
+        "p95": 3.4315,
+        "max": 3.7761
+      }
+    },
+    "latency_ms": {
+      "mean_ms": 23.77,
+      "p50_ms": 29.91,
+      "p95_ms": 35.05,
+      "max_ms": 37.63
+    },
+    "error_analysis_for_v30d": {
+      "missed_bugs_count": 3,
+      "false_positive_blocks_count": 4,
+      "missed_bugs": [
+        {
+          "app": "50p:simple-timer",
+          "mutation": "bug_js_syntax_error",
+          "combined_risk": 0.0,
+          "neural_risk": 0.0,
+          "epi_std": 1.9421,
+          "l1_flags": [],
+          "delta_flags": {
+            "new_page_error": true
+          }
+        },
+        {
+          "app": "50p:simple-timer",
+          "mutation": "clean_js_refactor_note",
+          "combined_risk": 0.0,
+          "neural_risk": 0.0,
+          "epi_std": 1.8779,
+          "l1_flags": [],
+          "delta_flags": {
+            "lost_style": true
+          }
+        },
+        {
+          "app": "50p:toast-notification",
+          "mutation": "bug_js_drop_click_listener",
+          "combined_risk": 0.0004,
+          "neural_risk": 0.0004,
+          "epi_std": 1.3744,
+          "l1_flags": [],
+          "delta_flags": {
+            "lost_interaction": true
+          }
+        }
+      ],
+      "false_positive_blocks": [
+        {
+          "app": "2048:game",
+          "mutation": "bug_js_drop_click_listener",
+          "combined_risk": 0.9981,
+          "neural_risk": 0.9981,
+          "epi_std": 2.517,
+          "l1_flags": []
+        },
+        {
+          "app": "50p:random-image-generator",
+          "mutation": "bug_js_drop_click_listener",
+          "combined_risk": 0.728,
+          "neural_risk": 0.728,
+          "epi_std": 2.3311,
+          "l1_flags": []
+        },
+        {
+          "app": "50p:todo-list",
+          "mutation": "bug_css_clip_overflow",
+          "combined_risk": 1.0,
+          "neural_risk": 1.0,
+          "epi_std": 2.8176,
+          "l1_flags": [
+            "css_clip"
+          ]
+        },
+        {
+          "app": "50p:todo-list",
+          "mutation": "bug_js_drop_click_listener",
+          "combined_risk": 0.9555,
+          "neural_risk": 0.9555,
+          "epi_std": 2.0513,
+          "l1_flags": []
+        }
+      ]
+    }
+  },
+  "loop_c_h2_beam_planning": {
+    "n_unseen_apps": 6,
+    "checkpoint_version": "v3.0c_dom_adapter",
+    "safe_h2_count": 6,
+    "safe_h2_rate": 1.0,
+    "latency_ms": {
+      "mean_ms": 42.88,
+      "p50_ms": 46.19,
+      "p95_ms": 48.99,
+      "max_ms": 49.2
+    },
+    "per_app": {
+      "AuditLog": {
+        "actions": [
+          "clean_add_badge",
+          "clean_ui_border"
+        ],
+        "safe": true,
+        "plan_score": 0.3192,
+        "max_risk": 0.0,
+        "latency_ms": 39.61
+      },
+      "CourseQueue": {
+        "actions": [
+          "clean_add_badge",
+          "clean_ui_border"
+        ],
+        "safe": true,
+        "plan_score": 0.2335,
+        "max_risk": 0.0,
+        "latency_ms": 44.81
+      },
+      "DeployQueue": {
+        "actions": [
+          "clean_add_badge",
+          "clean_ui_border"
+        ],
+        "safe": true,
+        "plan_score": 0.3271,
+        "max_risk": 0.0,
+        "latency_ms": 48.38
+      },
+      "ExpenseSplit": {
+        "actions": [
+          "clean_add_badge",
+          "clean_ui_border"
+        ],
+        "safe": true,
+        "plan_score": 0.2349,
+        "max_risk": 0.0,
+        "latency_ms": 47.58
+      },
+      "IncidentPager": {
+        "actions": [
+          "clean_add_badge",
+          "clean_ui_border"
+        ],
+        "safe": true,
+        "plan_score": 0.2296,
+        "max_risk": 0.0,
+        "latency_ms": 27.72
+      },
+      "QuotaMonitor": {
+        "actions": [
+          "clean_add_badge",
+          "clean_ui_border"
+        ],
+        "safe": true,
+        "plan_score": 0.2277,
+        "max_risk": 0.0,
+        "latency_ms": 49.2
+      }
+    }
+  },
+  "loop_d_live_node_plugin_e2e": {
+    "ok": true,
+    "v30_checkpoint": "v3.0c_dom_adapter",
+    "browser_renders_used": 0,
+    "clean_html_decision": "allow",
+    "clean_html_risk": 0,
+    "bad_html_decision": "deny",
+    "bad_html_code": "JEPA_WORLD_V3_DENIED",
+    "bad_html_risk": 1,
+    "bad_html_disk_preserved": true,
+    "python_write_decision": "allow",
+    "python_write_modality": "code",
+    "python_write_risk": 0.1615,
+    "shell_decision": "allow",
+    "rank_selected": "clean_float_cast",
+    "rank_rejected_count": 0,
+    "plan_best_actions": [
+      "clean_add_badge",
+      "clean_ui_border"
+    ],
+    "plan_approved": true,
+    "plan_latency_ms": 19,
+    "telemetry": {
+      "totalWrites": 3,
+      "v3Evaluated": 3,
+      "v3FallbackLegacy": 0,
+      "v3Denied": 1,
+      "v3Asked": 0,
+      "v3Allowed": 2,
+      "v3OodFlagged": 0,
+      "shellBypassedToP2": 1,
+      "p95LatencyMs": 11.99
+    },
+    "warnings": []
+  }
+}

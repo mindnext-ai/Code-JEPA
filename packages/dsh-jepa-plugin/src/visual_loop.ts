@@ -138,7 +138,7 @@ export function buildCompactUnifiedDiff(oldText: string, newText: string, fileNa
   return out.join('\n') + '\n'
 }
 
-export function extractActionDiffForVisual(
+export function extractActionDiff(
   rawArgs: Record<string, unknown>,
   absFilePath: string,
   repoRoot: string,
@@ -148,6 +148,9 @@ export function extractActionDiffForVisual(
     if (typeof val === 'string' && (val.includes('@@') || val.includes('\n+') || val.includes('\n-'))) {
       return val
     }
+  }
+  if (!absFilePath) {
+    return ''
   }
   const relName = path.relative(repoRoot, absFilePath).replace(/\\/g, '/') || path.basename(absFilePath)
   const oldStr = rawArgs.old_str ?? rawArgs.Target ?? rawArgs.TargetContent
@@ -169,6 +172,8 @@ export function extractActionDiffForVisual(
   }
   return ''
 }
+
+export const extractActionDiffForVisual = extractActionDiff
 
 export class AtomicSnapshotStore {
   private readonly dir: string
