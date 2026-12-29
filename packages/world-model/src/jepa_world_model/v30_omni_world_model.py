@@ -85,7 +85,7 @@ def score_with_orthogonal_l1(neural_risk: float, diff_text: str) -> dict[str, An
     l1 = evaluate_orthogonal_l1_contract_gate(diff_text)
     nr = float(max(0.0, min(1.0, neural_risk)))
     l1_pen = float(l1["l1_penalty"])
-    combined = 1.0 if l1["hard_block"] else min(1.0, max(nr, 0.55 * nr + 0.45 * l1_pen))
+    combined = 1.0 if l1["hard_block"] else min(1.0, 1.0 - (1.0 - nr) * (1.0 - l1_pen))
     return {
         "neural_risk": round(nr, 4),
         "combined_risk": round(combined, 4),

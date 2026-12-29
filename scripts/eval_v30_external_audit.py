@@ -47,12 +47,18 @@ from train_code_world_model import FrozenCodeEncoder  # noqa: E402
 from train_v27_m3 import _load_m1_pairs_cached  # noqa: E402
 from train_v28_broad_fullstack import (  # noqa: E402
     V28_SEALED_JSONL,
-    _combine_l1,
     _group_sealed_pairs,
     _load_jsonl,
     _pair_acc,
     _pair_auc,
 )
+
+
+def _combine_l1(neural: np.ndarray, l1_pen: np.ndarray) -> np.ndarray:
+    """V3.1 probabilistic Noisy-OR orthogonal L1 fusion (matches score_with_orthogonal_l1)."""
+    n = np.clip(neural, 0.0, 1.0)
+    l = np.clip(l1_pen, 0.0, 1.0)
+    return np.clip(1.0 - (1.0 - n) * (1.0 - l), 0.0, 1.0)
 
 V30_CKPT = REPO_ROOT / "data" / "code_jepa_v30_omni.pt"
 V30_REPORT = REPO_ROOT / "docs" / "v30" / "v30_ablation_report.json"

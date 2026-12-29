@@ -183,25 +183,52 @@ assert.equal(shellDec.kind, 'allow', `Expected shell allow, got ${JSON.stringify
 const shellEv = telemetryEvents[telemetryEvents.length - 1]
 assert.equal(shellEv.kind, 'shell_bypassed_to_p2')
 
-// 5. rankAndSelectPatchWithV3 ranks clean vs structural error-swallowing Python patch correctly
+// 5. rankAndSelectPatchWithV3 selects clean defensive Python patch over structural error-swallowing patch
+const brokenSilentExceptPatch = {
+  name: 'broken_silent_except',
+  diff: [
+    '--- a/calc.py',
+    '+++ b/calc.py',
+    '@@ -1,4 +1,5 @@',
+    ' def divide(a, b):',
+    '-    if b == 0:',
+    '-        raise ValueError("division by zero")',
+    '-    return a / b',
+    '+    try:',
+    '+        return a / b',
+    '+    except Exception:',
+    '+        pass',
+    '',
+  ].join('\n'),
+}
 const rankSel = await rankAndSelectPatchWithV3(client, [
+  brokenSilentExceptPatch,
   {
-    name: 'broken_silent_except',
+    name: 'clean_type_guard',
     diff: [
       '--- a/calc.py',
       '+++ b/calc.py',
-      '@@ -1,4 +1,5 @@',
+      '@@ -1,4 +1,6 @@',
       ' def divide(a, b):',
-      '-    if b == 0:',
-      '-        raise ValueError("division by zero")',
-      '-    return a / b',
-      '+    try:',
-      '+        return a / b',
-      '+    except Exception:',
-      '+        pass',
+      '+    if a is None or b is None:',
+      '+        raise TypeError("operands must not be None")',
+      '     if b == 0:',
+      '         raise ValueError("division by zero")',
+      '     return a / b',
       '',
     ].join('\n'),
   },
+])
+assert.equal(rankSel.selected?.name, 'clean_type_guard', `Expected clean_type_guard selected, got ${JSON.stringify(rankSel)}`)
+assert.equal(
+  rankSel.rejected.some(r => r.name === 'broken_silent_except'),
+  true,
+  `Expected broken_silent_except rejected, got ${JSON.stringify(rankSel)}`,
+)
+
+// Also verify pairwise ranking preservation on conservative bare 1-line return-expression mutation
+const rankPair = await rankAndSelectPatchWithV3(client, [
+  brokenSilentExceptPatch,
   {
     name: 'clean_float_cast',
     diff: [
@@ -217,7 +244,7 @@ const rankSel = await rankAndSelectPatchWithV3(client, [
     ].join('\n'),
   },
 ])
-assert.equal(rankSel.selected?.name, 'clean_float_cast', `Expected clean_float_cast selected, got ${JSON.stringify(rankSel)}`)
+assert.equal(rankPair.ranked[0]?.name, 'clean_float_cast', `Expected clean_float_cast ranked #1, got ${JSON.stringify(rankPair)}`)
 
 // 6. planSequenceWithV3 returns safe H=2 sequence
 const planSel = await planSequenceWithV3(
@@ -258,6 +285,7 @@ const summary = {
   shell_decision: shellDec.kind,
   rank_selected: rankSel.selected?.name,
   rank_rejected_count: rankSel.rejected.length,
+  rank_pair_top1: rankPair.ranked[0]?.name,
   plan_best_actions: planSel.selectedPlan?.actions,
   plan_approved: planSel.approved,
   plan_latency_ms: planSel.response.latency_ms,

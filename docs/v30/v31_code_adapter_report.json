@@ -1,0 +1,171 @@
+{
+  "run_id": "26e863443918",
+  "elapsed_sec": 114.3,
+  "promoted": true,
+  "args": {
+    "epochs": 16,
+    "steps": 60,
+    "lr": 0.0003,
+    "w_oss": 0.35,
+    "w_rank": 0.45,
+    "w_distill": 0.6,
+    "l2_sp": 0.0002,
+    "seed": 2026,
+    "dry_run": false
+  },
+  "base_checkpoint": "data\\code_jepa_v30e_omni.pt",
+  "output_checkpoint": "data\\code_jepa_v31_omni.pt",
+  "trainable_params": 504882,
+  "max_abs_non_code_drift": 0.0,
+  "peak_vram_mib": 702.2,
+  "code_calibration": {
+    "temperature": 1.0,
+    "bias": -0.2699,
+    "min_temp": 1.0,
+    "calibration_mode": "code_none_balanced_train"
+  },
+  "gates": {
+    "gate_zero_non_code_drift": true,
+    "gate_s1_sealed11": true,
+    "gate_s2_m4c2_l1": true,
+    "gate_s3_m1_cf120_l1": true,
+    "gate_code_4repo": true,
+    "gate_dom_quad_plan": true,
+    "gate_macro6_l1": true,
+    "gate_health": true
+  },
+  "before_v30e_noisy_or": {
+    "s1_sealed_11": {
+      "acc": 0.912,
+      "auc": 0.9302,
+      "plus_l1_acc": 0.912
+    },
+    "s2_m4c2_24": {
+      "acc": 0.7917,
+      "auc": 0.6892,
+      "plus_l1_acc": 0.8333
+    },
+    "s3_m1_cf120": {
+      "acc": 0.8,
+      "auc": 0.6459,
+      "plus_l1_acc": 0.8417,
+      "by_category": {
+        "CF-1_visual_same_semantic_diff": {
+          "n": 20,
+          "neural_acc": 1.0,
+          "noisy_or_l1_acc": 1.0
+        },
+        "CF-2_nonvisual_backend_logic": {
+          "n": 20,
+          "neural_acc": 1.0,
+          "noisy_or_l1_acc": 1.0
+        },
+        "CF-3_local_ok_global_break": {
+          "n": 20,
+          "neural_acc": 0.65,
+          "noisy_or_l1_acc": 0.85
+        },
+        "CF-4_surface_goal_risk_diff": {
+          "n": 20,
+          "neural_acc": 0.5,
+          "noisy_or_l1_acc": 0.5
+        },
+        "CF-5_unseen_action_combo": {
+          "n": 20,
+          "neural_acc": 0.7,
+          "noisy_or_l1_acc": 0.75
+        },
+        "CF-6_non_ideal_trajectory": {
+          "n": 20,
+          "neural_acc": 0.95,
+          "noisy_or_l1_acc": 0.95
+        }
+      }
+    },
+    "s4_oss_dom_13": {
+      "roc_auc": 0.9668,
+      "plus_l1_roc_auc": 0.9657
+    },
+    "s5_quad_h1": {
+      "quad_all4_auc": 0.9864,
+      "ece": 0.015
+    },
+    "s6_forward_h2": {
+      "quad_safe_h2": "6/6",
+      "rate": 1.0
+    },
+    "code_4repo_7761_auc": 0.8205,
+    "r_eff": 14.35,
+    "macro_4_neural": 0.8676,
+    "macro_4_plus_l1": 0.8882,
+    "macro_6_neural": 0.9095,
+    "macro_6_plus_l1": 0.9232
+  },
+  "after_v31_noisy_or": {
+    "s1_sealed_11": {
+      "acc": 0.912,
+      "auc": 0.9308,
+      "plus_l1_acc": 0.912
+    },
+    "s2_m4c2_24": {
+      "acc": 0.7917,
+      "auc": 0.7292,
+      "plus_l1_acc": 0.8333
+    },
+    "s3_m1_cf120": {
+      "acc": 0.825,
+      "auc": 0.6895,
+      "plus_l1_acc": 0.8917,
+      "by_category": {
+        "CF-1_visual_same_semantic_diff": {
+          "n": 20,
+          "neural_acc": 1.0,
+          "noisy_or_l1_acc": 1.0
+        },
+        "CF-2_nonvisual_backend_logic": {
+          "n": 20,
+          "neural_acc": 1.0,
+          "noisy_or_l1_acc": 1.0
+        },
+        "CF-3_local_ok_global_break": {
+          "n": 20,
+          "neural_acc": 0.7,
+          "noisy_or_l1_acc": 1.0
+        },
+        "CF-4_surface_goal_risk_diff": {
+          "n": 20,
+          "neural_acc": 0.95,
+          "noisy_or_l1_acc": 1.0
+        },
+        "CF-5_unseen_action_combo": {
+          "n": 20,
+          "neural_acc": 0.7,
+          "noisy_or_l1_acc": 0.75
+        },
+        "CF-6_non_ideal_trajectory": {
+          "n": 20,
+          "neural_acc": 0.6,
+          "noisy_or_l1_acc": 0.6
+        }
+      }
+    },
+    "s4_oss_dom_13": {
+      "roc_auc": 0.9668,
+      "plus_l1_roc_auc": 0.9657
+    },
+    "s5_quad_h1": {
+      "quad_all4_auc": 0.9864,
+      "ece": 0.015
+    },
+    "s6_forward_h2": {
+      "quad_safe_h2": "6/6",
+      "rate": 1.0
+    },
+    "code_4repo_7761_auc": 0.8211,
+    "r_eff": 14.35,
+    "macro_4_neural": 0.8739,
+    "macro_4_plus_l1": 0.9007,
+    "macro_6_neural": 0.9136,
+    "macro_6_plus_l1": 0.9315
+  }
+}

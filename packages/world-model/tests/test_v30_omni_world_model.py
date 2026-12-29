@@ -158,6 +158,18 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         self.assertTrue(res["l1_gate"]["hard_block"])
         self.assertEqual(res["combined_risk"], 1.0)
 
+        # V3.1 Noisy-OR properties
+        clean_diff = "--- a/app.py\n+++ b/app.py\n@@ -1,1 +1,1 @@\n-x = 1\n+x = 2\n"
+        res_clean = score_with_orthogonal_l1(0.82, clean_diff)
+        self.assertEqual(res_clean["l1_gate"]["l1_penalty"], 0.0)
+        self.assertEqual(res_clean["combined_risk"], 0.82)
+
+        sig_diff = "--- a/app.py\n+++ b/app.py\n@@ -1,1 +1,1 @@\n-def send(msg, level, ch):\n+def send(msg, level):\n"
+        res_sig = score_with_orthogonal_l1(0.78, sig_diff)
+        self.assertEqual(res_sig["l1_gate"]["l1_penalty"], 0.5)
+        self.assertAlmostEqual(res_sig["combined_risk"], 0.89, places=4)
+        self.assertGreater(res_sig["combined_risk"], res_clean["combined_risk"])
+
     def test_beam_planner_h2_h4_and_hard_block_ordering(self) -> None:
         self.model.eval()
         planner = OmniWorldV3BeamPlanner(self.model, device="cpu")
