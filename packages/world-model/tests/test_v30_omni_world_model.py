@@ -817,23 +817,28 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             self.assertTrue(torch.allclose(o0["event_logit"], o1["event_logit"], atol=1e-6))
             self.assertTrue(torch.allclose(o0["event_risk"], o1["event_risk"], atol=1e-6))
 
-            # Activate code_context_head + code_context_logit_bias
+            # Activate code_context_head + code_context_logit_bias + non-zero code_context_log_temp
+            import math
             m_ctx.code_context_head[-1].weight.fill_(0.05)  # type: ignore[index]
             m_ctx.code_context_logit_bias.fill_(0.5)  # type: ignore[union-attr]
+            m_ctx.code_context_log_temp.fill_(math.log(2.0))  # type: ignore[union-attr]
             c_a = m_ctx.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
             c_b = m_ctx.predict(code=code_b, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
             self.assertGreater((c_a["event_logit"] - c_b["event_logit"]).abs().max().item(), 1e-4)
+            self.assertAlmostEqual(float(c_a["event_temp"].item()), 2.0, places=5)
 
-            # code=None AND code=act (self-state) remain bit-identical to m_base on BOTH logit and risk
+            # code=None AND code=act (self-state) remain bit-identical to m_base on BOTH logit and risk (event_temp=1.0)
             n0 = m_base.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
             n1 = m_ctx.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
             self.assertTrue(torch.equal(n0["event_logit"], n1["event_logit"]))
             self.assertTrue(torch.equal(n0["event_risk"], n1["event_risk"]))
+            self.assertAlmostEqual(float(n1["event_temp"].item()), 1.0, places=5)
 
             s0 = m_base.predict(code=act, code_hunk_mask=amask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
             s1 = m_ctx.predict(code=act, code_hunk_mask=amask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
             self.assertTrue(torch.equal(s0["event_logit"], s1["event_logit"]))
             self.assertTrue(torch.equal(s0["event_risk"], s1["event_risk"]))
+            self.assertAlmostEqual(float(s1["event_temp"].item()), 1.0, places=5)
 
             # Non-code modalities remain bit-identical
             d0 = m_base.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="dom")
@@ -858,6 +863,29 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
                 horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
             )
             self.assertNotEqual(p_base[0]["step_neural_risks"], p_ctx[0]["step_neural_risks"])
+
+    def test_guard_bundle_explicit_v30_ckpt_canonical_tag(self) -> None:
+        import sys
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[3]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import RTX4060GuardBundle
+
+        v31_path = repo_root / "data" / "code_jepa_v31_omni.pt"
+        v32_path = repo_root / "data" / "code_jepa_v32_omni.pt"
+        if not (v31_path.exists() and v32_path.exists()):
+            self.skipTest("Requires local V3.1 and V3.2 checkpoints")
+
+        g31 = RTX4060GuardBundle(v1_ckpt=repo_root / "data" / "missing_v1.pt", v2_ckpt=None, v3_ckpt=None, v30_ckpt=v31_path)
+        self.assertEqual(g31._candidate_v30_ckpts(), [(v31_path, "v3.1_code_cal_noisy_or")])
+        self.assertEqual(g31._active_v30_checkpoint_version(), "v3.1_code_cal_noisy_or")
+
+        g32 = RTX4060GuardBundle(v1_ckpt=repo_root / "data" / "missing_v1.pt", v2_ckpt=None, v3_ckpt=None, v30_ckpt=v32_path)
+        self.assertEqual(g32._candidate_v30_ckpts(), [(v32_path, "v3.2_ctx_greenfield_cal")])
+        self.assertEqual(g32._active_v30_checkpoint_version(), "v3.2_ctx_greenfield_cal")
 
 
 if __name__ == "__main__":

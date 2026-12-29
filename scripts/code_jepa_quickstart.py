@@ -65,13 +65,11 @@ def _start_guard_server(host: str, port: int, ckpt_path: Path, auth_token: str =
     cfg = WorldModelConfig.from_env(dotenv_path=None)
     cfg.use_llm_predictor = False
     engine = JEPAWorldModelEngine(config=cfg)
-    default_resolved = DEFAULT_CKPT.resolve()
-    explicit_ckpt = None if ckpt_path.resolve() == default_resolved else ckpt_path
     guard = RTX4060GuardBundle(
         v1_ckpt=REPO_ROOT / "data" / "missing_v1.pt",
         v2_ckpt=None,
         v3_ckpt=None,
-        v30_ckpt=explicit_ckpt,
+        v30_ckpt=ckpt_path,
         patch_block_threshold=0.72,
         patch_ask_threshold=0.55,
     )

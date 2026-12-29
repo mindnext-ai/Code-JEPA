@@ -633,7 +633,7 @@ class OmniWorldJEPAV3(nn.Module):
         )
         return has_ctx_bool
 
-    def _compute_event_logit_residual(
+    def _compute_event_logit_residual_and_ctx_mask(
         self,
         *,
         event_modality: str,
@@ -645,12 +645,13 @@ class OmniWorldJEPAV3(nn.Module):
         term: torch.Tensor | None = None,
         term_num: torch.Tensor | None = None,
         term_act_num: torch.Tensor | None = None,
-    ) -> torch.Tensor | None:
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
         ev_key = event_modality if event_modality in self.event_heads else "shared"
         if ev_key == "code" and self.code_direct_head is not None and self.code_direct_pool is not None:
             pooled_c = self.code_direct_pool(act_code, hunk_mask=act_hunk_mask)
             topo_t = topo.to(device=pooled_c.device, dtype=pooled_c.dtype)
             res = self.code_direct_head(torch.cat([pooled_c, topo_t], dim=-1)).squeeze(-1)
+            ctx_mask: torch.Tensor | None = None
             if self.code_context_head is not None and code is not None:
                 ctx_feat, act_feat, ctx_diff, has_ctx_bool = self._compute_code_context_features_and_mask(
                     code=code,
@@ -659,11 +660,12 @@ class OmniWorldJEPAV3(nn.Module):
                     act_hunk_mask=act_hunk_mask,
                     pooled_c=pooled_c,
                 )
+                ctx_mask = has_ctx_bool
                 if bool(has_ctx_bool.any().item()):
                     ctx_in = torch.cat([ctx_feat, act_feat, ctx_diff, topo_t], dim=-1)
                     ctx_delta = self.code_context_head(ctx_in).squeeze(-1)
                     res = res + has_ctx_bool.to(dtype=pooled_c.dtype) * ctx_delta
-            return res
+            return res, ctx_mask
         if ev_key == "terminal" and self.term_telemetry_head is not None:
             Bsz, dev, dt = act_code.shape[0], act_code.device, act_code.dtype
             tdim = self.cfg.term_dim
@@ -693,8 +695,34 @@ class OmniWorldJEPAV3(nn.Module):
                 t_an = torch.cat([t_an, torch.zeros((Bsz, self.cfg.term_act_num_dim - t_an.shape[-1]), device=dev, dtype=dt)], dim=-1)
             elif t_an.shape[-1] > self.cfg.term_act_num_dim:
                 t_an = t_an[:, : self.cfg.term_act_num_dim]
-            return self.term_telemetry_head(torch.cat([t_s0, t_a_sem, t_sn, t_an], dim=-1)).squeeze(-1)
-        return None
+            return self.term_telemetry_head(torch.cat([t_s0, t_a_sem, t_sn, t_an], dim=-1)).squeeze(-1), None
+        return None, None
+
+    def _compute_event_logit_residual(
+        self,
+        *,
+        event_modality: str,
+        act_code: torch.Tensor,
+        topo: torch.Tensor,
+        act_hunk_mask: torch.Tensor | None = None,
+        code: torch.Tensor | None = None,
+        code_hunk_mask: torch.Tensor | None = None,
+        term: torch.Tensor | None = None,
+        term_num: torch.Tensor | None = None,
+        term_act_num: torch.Tensor | None = None,
+    ) -> torch.Tensor | None:
+        ev_res, _ = self._compute_event_logit_residual_and_ctx_mask(
+            event_modality=event_modality,
+            act_code=act_code,
+            topo=topo,
+            act_hunk_mask=act_hunk_mask,
+            code=code,
+            code_hunk_mask=code_hunk_mask,
+            term=term,
+            term_num=term_num,
+            term_act_num=term_act_num,
+        )
+        return ev_res
 
     def predict_from_latent(
         self,
@@ -727,6 +755,7 @@ class OmniWorldJEPAV3(nn.Module):
         temp = self.get_temperature(ev_key).to(device=event_logit.device, dtype=event_logit.dtype)
         bias = self.event_logit_bias[ev_key].to(device=event_logit.device, dtype=event_logit.dtype)
         calibrated_logit = (event_logit + bias) / temp
+        effective_temp = temp
         if (
             ev_key == "code"
             and context_active_mask is not None
@@ -740,6 +769,8 @@ class OmniWorldJEPAV3(nn.Module):
                 )
                 ctx_b = (bias + self.code_context_logit_bias.to(device=event_logit.device, dtype=event_logit.dtype))
                 calibrated_logit = torch.where(m_ctx, (event_logit + ctx_b) / ctx_t, calibrated_logit)
+                if bool(m_ctx.all().item()):
+                    effective_temp = ctx_t
 
         pred_err = F.softplus(self.err_head(torch.cat([za, epi_std.unsqueeze(-1).detach()], dim=-1)).squeeze(-1))
         value_next = torch.sigmoid(self.value_head(z_hat_next).squeeze(-1))
@@ -754,7 +785,7 @@ class OmniWorldJEPAV3(nn.Module):
             "event_logit": event_logit,
             "calibrated_logit": calibrated_logit,
             "event_risk": torch.sigmoid(calibrated_logit),
-            "event_temp": temp,
+            "event_temp": effective_temp,
             "pred_err": pred_err,
             "value_next": value_next,
         }
@@ -790,7 +821,7 @@ class OmniWorldJEPAV3(nn.Module):
             batch_size=inferred_bsz,
         )
         act_emb = self.encode_action(act_code, topo, act_hunk_mask=act_hunk_mask)
-        ev_res = self._compute_event_logit_residual(
+        ev_res, ctx_mask = self._compute_event_logit_residual_and_ctx_mask(
             event_modality=event_modality,
             act_code=act_code,
             topo=topo,
@@ -800,13 +831,6 @@ class OmniWorldJEPAV3(nn.Module):
             term=term,
             term_num=term_num,
             term_act_num=term_act_num,
-        )
-        ctx_mask = self._has_distinct_code_context(
-            event_modality=event_modality,
-            code=code,
-            code_hunk_mask=code_hunk_mask,
-            act_code=act_code,
-            act_hunk_mask=act_hunk_mask,
         )
         step_out = self.predict_from_latent(
             z0["z_shared"],
@@ -854,7 +878,7 @@ class OmniWorldJEPAV3(nn.Module):
         for h, (ac, tp, mk) in enumerate(zip(act_codes, topos, masks)):
             act_emb = self.encode_action(ac, tp, act_hunk_mask=mk)
             tan_h = term_act_nums[h] if term_act_nums is not None and h < len(term_act_nums) else None
-            ev_res = self._compute_event_logit_residual(
+            ev_res, ctx_mask_h = self._compute_event_logit_residual_and_ctx_mask(
                 event_modality=event_modality,
                 act_code=ac,
                 topo=tp,
@@ -864,13 +888,6 @@ class OmniWorldJEPAV3(nn.Module):
                 term=term_0 if h == 0 else None,
                 term_num=term_num_0 if h == 0 else None,
                 term_act_num=tan_h,
-            )
-            ctx_mask_h = self._has_distinct_code_context(
-                event_modality=event_modality,
-                code=code_0 if h == 0 else None,
-                code_hunk_mask=code_hunk_mask_0 if h == 0 else None,
-                act_code=ac,
-                act_hunk_mask=mk,
             )
             out_h = self.predict_from_latent(
                 z_cur,
@@ -1191,7 +1208,8 @@ class OmniWorldV3BeamPlanner:
                 if tan.ndim == 1:
                     tan = tan.unsqueeze(0)
             act_embs.append(self.model.encode_action(ac, tp, act_hunk_mask=am).squeeze(0))
-            ev_res = self.model._compute_event_logit_residual(
+            # Reuse initial code_0 context across H>=2 steps because intermediate mutated files are not materialized.
+            ev_res, cm_cand = self.model._compute_event_logit_residual_and_ctx_mask(
                 event_modality=event_modality,
                 act_code=ac,
                 topo=tp,
@@ -1203,13 +1221,6 @@ class OmniWorldV3BeamPlanner:
                 term_act_num=tan,
             )
             ev_res_list.append(ev_res.squeeze(0) if ev_res is not None else None)
-            cm_cand = self.model._has_distinct_code_context(
-                event_modality=event_modality,
-                code=c0,
-                code_hunk_mask=cm0,
-                act_code=ac,
-                act_hunk_mask=am,
-            )
             ctx_mask_list.append(cm_cand.squeeze(0) if cm_cand is not None else None)
             l1_gates.append(evaluate_orthogonal_l1_contract_gate(diff_txt))
         act_bank = torch.stack(act_embs, dim=0)  # (N, S)

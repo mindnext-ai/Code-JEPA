@@ -77,16 +77,11 @@ def main() -> None:
             cfg.use_llm_predictor = False
             engine = JEPAWorldModelEngine(config=cfg)
             ckpt_path = Path(args.ckpt)
-            known_defaults = {
-                (REPO_ROOT / "data" / "code_jepa_v32_omni.pt").resolve(),
-                (REPO_ROOT / "data" / "code_jepa_v31_omni.pt").resolve(),
-            }
-            explicit_ckpt = None if ckpt_path.resolve() in known_defaults else ckpt_path
             guard = RTX4060GuardBundle(
                 v1_ckpt=REPO_ROOT / "data" / "missing_v1.pt",
                 v2_ckpt=None,
                 v3_ckpt=None,
-                v30_ckpt=explicit_ckpt,
+                v30_ckpt=ckpt_path,
                 patch_block_threshold=0.72,
                 patch_ask_threshold=0.55,
             )
