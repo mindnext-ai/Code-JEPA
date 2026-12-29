@@ -267,6 +267,24 @@ class TestV27M3WorldModel(unittest.TestCase):
         d_clip_ml = "--- a/s.css\n+++ b/s.css\n@@ -1,1 +1,4 @@\n+.panel {\n+  height: 120px;\n+  overflow: hidden;\n+}\n"
         self.assertIn("css_clip", evaluate_orthogonal_l1_contract_gate(d_clip_ml)["flags"])
 
+        # V3.0g: single-line minified <style> strip must trigger style_strip + hard_block
+        d_style_strip_1l = (
+            "--- a/index.html\n+++ b/index.html\n@@ -1 +1 @@\n"
+            "-<!doctype html><html><head><style>body{background:#0f172a;color:#e2e8f0;padding:24px}.card{padding:16px;border-radius:8px}</style></head><body><div class='card'>A</div></body></html>\n"
+            "+<!doctype html><html><head></head><body><div class='card'>A</div></body></html>\n"
+        )
+        g_strip = evaluate_orthogonal_l1_contract_gate(d_style_strip_1l)
+        self.assertIn("style_strip", g_strip["flags"])
+        self.assertTrue(g_strip["hard_block"])
+
+        # Benign single-line <style> polish must stay clean
+        d_style_good_1l = (
+            "--- a/index.html\n+++ b/index.html\n@@ -1 +1 @@\n"
+            "-<!doctype html><html><head><style>body{background:#0f172a;color:#e2e8f0;padding:24px}.card{padding:16px;border-radius:8px}</style></head><body><div class='card'>A</div></body></html>\n"
+            "+<!doctype html><html><head><style>body{background:#0b1120;color:#f8fafc;padding:24px}.card{padding:18px;border-radius:10px;border:1px solid #334155}</style></head><body><div class='card'>A</div></body></html>\n"
+        )
+        self.assertEqual(evaluate_orthogonal_l1_contract_gate(d_style_good_1l)["flags"], [])
+
     def test_dual_expert_diff_router(self) -> None:
         from jepa_world_model.v27_world_model import classify_diff_route
 

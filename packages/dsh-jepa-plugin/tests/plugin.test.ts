@@ -815,7 +815,16 @@ test('dsh-jepa-plugin default V3.0c write gate routes code/UI, skips legacy patc
           latency_ms: 14.2,
         }
         if (v3Mode === 'deny') {
-          res.end(JSON.stringify({ ...base, neural_risk: 0.91, combined_risk: 0.91, epi_std: 0.03, decision: 'deny' }))
+          const isDom = (body.event_modality ?? 'code') === 'dom'
+          res.end(JSON.stringify({
+            ...base,
+            neural_risk: 0.91,
+            combined_risk: 0.91,
+            epi_std: 0.03,
+            l1_penalty: isDom ? 0.45 : 0,
+            l1_flags: isDom ? ['css_clip'] : [],
+            decision: 'deny',
+          }))
         } else if (v3Mode === 'ask') {
           res.end(JSON.stringify({ ...base, neural_risk: 0.61, combined_risk: 0.61, epi_std: 0.04, l1_flags: ['silent_except'], decision: 'ask' }))
         } else if (v3Mode === 'ood') {
@@ -1343,23 +1352,26 @@ test('dsh-jepa-plugin Sourcery hardening: closed mode, dual-gate fallback, overs
     )
     assert.equal(evalLoosened.action, 'allow')
 
-    // Optional domNeuralOnlyPolicy='ask_verify' downgrades unflagged neural-only DOM denies to ask+verify
+    // Default domNeuralOnlyPolicy='ask_verify' downgrades unflagged neural-only DOM denies to ask+verify
     const unflaggedDomDeny = {
       name: 'ui-feat', model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.0e_dom_fp_fix',
       event_modality: 'dom', modalities_present: ['code', 'dom'], neural_risk: 0.95, combined_risk: 0.95,
       value_cur: 0.5, value_next: 0.4, epi_std: 1.8, pred_err: 0.1, event_temp: 1.0,
       l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'deny' as const, latency_ms: 12,
     }
-    assert.equal(evaluateWorldV3WriteDecision(unflaggedDomDeny).action, 'deny')
+    const defaultEscalated = evaluateWorldV3WriteDecision(unflaggedDomDeny)
+    assert.equal(defaultEscalated.action, 'ask')
+    assert.equal(defaultEscalated.needsPostVerify, true)
+    assert.equal(evaluateWorldV3WriteDecision(unflaggedDomDeny, { domNeuralOnlyPolicy: 'deny' }).action, 'deny')
     const escalated = evaluateWorldV3WriteDecision(unflaggedDomDeny, { domNeuralOnlyPolicy: 'ask_verify' })
     assert.equal(escalated.action, 'ask')
     assert.equal(escalated.needsPostVerify, true)
     assert.equal(
-      evaluateWorldV3WriteDecision({ ...unflaggedDomDeny, l1_flags: ['css_clip'] }, { domNeuralOnlyPolicy: 'ask_verify' }).action,
+      evaluateWorldV3WriteDecision({ ...unflaggedDomDeny, l1_flags: ['css_clip'] }).action,
       'deny',
     )
     assert.equal(
-      evaluateWorldV3WriteDecision({ ...unflaggedDomDeny, hard_block: true }, { domNeuralOnlyPolicy: 'ask_verify' }).action,
+      evaluateWorldV3WriteDecision({ ...unflaggedDomDeny, hard_block: true }).action,
       'deny',
     )
 

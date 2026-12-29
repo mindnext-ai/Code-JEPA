@@ -552,6 +552,28 @@ class RTX4060GuardBundle:
                 else:
                     ev_mod = "code"
 
+            if not txt and ev_mod != "terminal":
+                return {
+                    "name": name,
+                    "model_version": "v3.0_omni_world_model",
+                    "checkpoint_version": self._v30_checkpoint_version,
+                    "event_modality": ev_mod,
+                    "modalities_present": modalities_present,
+                    "neural_risk": 0.0,
+                    "combined_risk": 0.0,
+                    "value_cur": 0.5,
+                    "value_next": 0.5,
+                    "epi_std": 0.0,
+                    "pred_err": 0.0,
+                    "event_temp": 1.0,
+                    "l1_penalty": 0.0,
+                    "l1_flags": [],
+                    "hard_block": False,
+                    "decision": "allow",
+                    "is_noop": True,
+                    "latency_ms": round((time.time() - t0) * 1000.0, 2),
+                }
+
             c0_t: torch.Tensor | None = None
             c0_hm: torch.Tensor | None = None
             if ev_mod == "terminal":
