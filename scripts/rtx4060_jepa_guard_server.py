@@ -167,6 +167,7 @@ class RTX4060GuardBundle:
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
         self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
+        self._v32_ckpt = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
         self._v31_ckpt = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
         self._v30e_ckpt = REPO_ROOT / "data" / "code_jepa_v30e_omni.pt"
         self._v30d_ckpt = REPO_ROOT / "data" / "code_jepa_v30d_omni.pt"
@@ -288,19 +289,23 @@ class RTX4060GuardBundle:
         return self.v29c_model, self._v29c_extra
 
     def _candidate_v30_ckpts(self) -> list[tuple[Path, str]]:
+        known_pairs = (
+            (self._v32_ckpt, "v3.2_ctx_greenfield_cal"),
+            (self._v31_ckpt, "v3.1_code_cal_noisy_or"),
+            (self._v30e_ckpt, "v3.0e_dom_fp_fix"),
+            (self._v30d_ckpt, "v3.0d_term_code_adapters"),
+            (self._v30c_ckpt, "v3.0c_dom_adapter"),
+            (self._v30_ckpt, "v3.0_omni_base"),
+        )
         if self._v30_ckpt_explicit:
-            return [(self._v30_ckpt, self._v30_ckpt.stem)] if self._v30_ckpt.exists() else []
-        return [
-            (p, tag)
-            for p, tag in (
-                (self._v31_ckpt, "v3.1_code_cal_noisy_or"),
-                (self._v30e_ckpt, "v3.0e_dom_fp_fix"),
-                (self._v30d_ckpt, "v3.0d_term_code_adapters"),
-                (self._v30c_ckpt, "v3.0c_dom_adapter"),
-                (self._v30_ckpt, "v3.0_omni_base"),
-            )
-            if p.exists()
-        ]
+            if not self._v30_ckpt.exists():
+                return []
+            target = self._v30_ckpt.resolve()
+            for p, tag in known_pairs:
+                if p.resolve() == target:
+                    return [(self._v30_ckpt, tag)]
+            return [(self._v30_ckpt, self._v30_ckpt.stem)]
+        return [(p, tag) for p, tag in known_pairs if p.exists()]
 
     def _active_v30_checkpoint_version(self) -> str:
         if self.v30_model is not None:

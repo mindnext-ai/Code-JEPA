@@ -41,9 +41,14 @@ def main() -> None:
         action="store_true",
         help="Lazily launch an embedded loopback Guard server inside the MCP process",
     )
+    default_ckpt_auto = (
+        REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
+        if (REPO_ROOT / "data" / "code_jepa_v32_omni.pt").exists()
+        else REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
+    )
     parser.add_argument(
         "--ckpt",
-        default=str(REPO_ROOT / "data" / "code_jepa_v31_omni.pt"),
+        default=str(default_ckpt_auto),
         help="Checkpoint path used when --in-process is set",
     )
     args = parser.parse_args()
@@ -72,13 +77,11 @@ def main() -> None:
             cfg.use_llm_predictor = False
             engine = JEPAWorldModelEngine(config=cfg)
             ckpt_path = Path(args.ckpt)
-            default_ckpt = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
-            explicit_ckpt = None if ckpt_path.resolve() == default_ckpt.resolve() else ckpt_path
             guard = RTX4060GuardBundle(
                 v1_ckpt=REPO_ROOT / "data" / "missing_v1.pt",
                 v2_ckpt=None,
                 v3_ckpt=None,
-                v30_ckpt=explicit_ckpt,
+                v30_ckpt=ckpt_path,
                 patch_block_threshold=0.72,
                 patch_ask_threshold=0.55,
             )

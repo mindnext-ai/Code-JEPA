@@ -23,7 +23,11 @@ for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-DEFAULT_CKPT = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
+DEFAULT_CKPT = (
+    REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
+    if (REPO_ROOT / "data" / "code_jepa_v32_omni.pt").exists()
+    else REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
+)
 
 
 def _build_mcp_configs(server_url: str, ckpt_path: Path) -> dict[str, Any]:
@@ -61,13 +65,11 @@ def _start_guard_server(host: str, port: int, ckpt_path: Path, auth_token: str =
     cfg = WorldModelConfig.from_env(dotenv_path=None)
     cfg.use_llm_predictor = False
     engine = JEPAWorldModelEngine(config=cfg)
-    default_resolved = DEFAULT_CKPT.resolve()
-    explicit_ckpt = None if ckpt_path.resolve() == default_resolved else ckpt_path
     guard = RTX4060GuardBundle(
         v1_ckpt=REPO_ROOT / "data" / "missing_v1.pt",
         v2_ckpt=None,
         v3_ckpt=None,
-        v30_ckpt=explicit_ckpt,
+        v30_ckpt=ckpt_path,
         patch_block_threshold=0.72,
         patch_ask_threshold=0.55,
     )
@@ -121,7 +123,7 @@ def _run_smoke(ckpt_path: Path, out_path: Path | None) -> dict[str, Any]:
         health_res = _rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "jepa_health", "arguments": {}}})
         h_obj = health_res["result"]["structuredContent"]
         ckpt_ver = str((h_obj.get("rtx4060_guard") or {}).get("v30_checkpoint") or "")
-        assert ckpt_ver == "v3.1_code_cal_noisy_or", f"Unexpected checkpoint: {ckpt_ver}"
+        assert ckpt_ver in ("v3.2_ctx_greenfield_cal", "v3.1_code_cal_noisy_or"), f"Unexpected checkpoint: {ckpt_ver}"
 
         # 3. jepa_predict_write: empty diff no-op allow + clean HTML allow + destructive CSS clip deny + unflagged DOM ask_verify
         noop_res = _rpc({

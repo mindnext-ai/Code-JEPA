@@ -782,6 +782,111 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_v32_code_context_adapter_zero_init_parity_and_isolation(self) -> None:
+        torch.manual_seed(7)
+        cfg_base = OmniWorldV3Config(
+            branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+            enable_term_telemetry_adapter=True, enable_code_direct_adapter=True,
+            enable_code_context_adapter=False,
+        )
+        m_base = OmniWorldJEPAV3(cfg_base).eval()
+        cfg_ctx = OmniWorldV3Config(**{**cfg_base.to_dict(), "enable_code_context_adapter": True})
+        m_ctx = OmniWorldJEPAV3(cfg_ctx).eval()
+        # Loading legacy state_dict with strict=False leaves zero-init code_context_* untouched
+        missing, unexpected = m_ctx.load_state_dict(m_base.state_dict(), strict=False)
+        self.assertTrue(all(k.startswith("code_context_") for k in missing))
+        self.assertEqual(unexpected, [])
+
+        # Requires enable_code_direct_adapter=True
+        with self.assertRaises(ValueError):
+            OmniWorldJEPAV3(OmniWorldV3Config(branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1, enable_code_context_adapter=True))
+
+        code_a = torch.randn(2, 3, 768)
+        code_b = torch.randn(2, 3, 768)
+        mask = torch.tensor([[True, True, False], [True, False, False]])
+        act = torch.randn(2, 2, 768)
+        amask = torch.tensor([[True, True], [True, False]])
+        topo = torch.randn(2, 24)
+        dom = torch.randn(2, 20)
+        term = torch.randn(2, 384)
+
+        with torch.no_grad():
+            o0 = m_base.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            o1 = m_ctx.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            # Zero-init step-0 exact parity on BOTH logit and risk with distinct code context
+            self.assertTrue(torch.allclose(o0["event_logit"], o1["event_logit"], atol=1e-6))
+            self.assertTrue(torch.allclose(o0["event_risk"], o1["event_risk"], atol=1e-6))
+
+            # Activate code_context_head + code_context_logit_bias + non-zero code_context_log_temp
+            import math
+            m_ctx.code_context_head[-1].weight.fill_(0.05)  # type: ignore[index]
+            m_ctx.code_context_logit_bias.fill_(0.5)  # type: ignore[union-attr]
+            m_ctx.code_context_log_temp.fill_(math.log(2.0))  # type: ignore[union-attr]
+            c_a = m_ctx.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            c_b = m_ctx.predict(code=code_b, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            self.assertGreater((c_a["event_logit"] - c_b["event_logit"]).abs().max().item(), 1e-4)
+            self.assertAlmostEqual(float(c_a["event_temp"].item()), 2.0, places=5)
+
+            # code=None AND code=act (self-state) remain bit-identical to m_base on BOTH logit and risk (event_temp=1.0)
+            n0 = m_base.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            n1 = m_ctx.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            self.assertTrue(torch.equal(n0["event_logit"], n1["event_logit"]))
+            self.assertTrue(torch.equal(n0["event_risk"], n1["event_risk"]))
+            self.assertAlmostEqual(float(n1["event_temp"].item()), 1.0, places=5)
+
+            s0 = m_base.predict(code=act, code_hunk_mask=amask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            s1 = m_ctx.predict(code=act, code_hunk_mask=amask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            self.assertTrue(torch.equal(s0["event_logit"], s1["event_logit"]))
+            self.assertTrue(torch.equal(s0["event_risk"], s1["event_risk"]))
+            self.assertAlmostEqual(float(s1["event_temp"].item()), 1.0, places=5)
+
+            # Non-code modalities remain bit-identical
+            d0 = m_base.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="dom")
+            d1 = m_ctx.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="dom")
+            t0 = m_base.predict(term=term, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="terminal")
+            t1 = m_ctx.predict(term=term, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="terminal")
+            self.assertTrue(torch.equal(d0["event_logit"], d1["event_logit"]))
+            self.assertTrue(torch.equal(t0["event_logit"], t1["event_logit"]))
+
+            # Beam planner forwards code_0 context and updates step_neural_risks when distinct
+            from jepa_world_model.v30_omni_world_model import OmniWorldV3BeamPlanner
+            cands = [
+                {"name": "a", "diff": "", "act_code": act[0], "act_hunk_mask": amask[0], "topo": topo[0]},
+                {"name": "b", "diff": "", "act_code": act[1], "act_hunk_mask": amask[1], "topo": topo[1]},
+            ]
+            p_base = OmniWorldV3BeamPlanner(m_base, device="cpu").plan_beam(
+                candidate_actions=cands, code_0=code_a[0], code_hunk_mask_0=mask[0],
+                horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
+            )
+            p_ctx = OmniWorldV3BeamPlanner(m_ctx, device="cpu").plan_beam(
+                candidate_actions=cands, code_0=code_a[0], code_hunk_mask_0=mask[0],
+                horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
+            )
+            self.assertNotEqual(p_base[0]["step_neural_risks"], p_ctx[0]["step_neural_risks"])
+
+    def test_guard_bundle_explicit_v30_ckpt_canonical_tag(self) -> None:
+        import sys
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[3]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import RTX4060GuardBundle
+
+        v31_path = repo_root / "data" / "code_jepa_v31_omni.pt"
+        v32_path = repo_root / "data" / "code_jepa_v32_omni.pt"
+        if not (v31_path.exists() and v32_path.exists()):
+            self.skipTest("Requires local V3.1 and V3.2 checkpoints")
+
+        g31 = RTX4060GuardBundle(v1_ckpt=repo_root / "data" / "missing_v1.pt", v2_ckpt=None, v3_ckpt=None, v30_ckpt=v31_path)
+        self.assertEqual(g31._candidate_v30_ckpts(), [(v31_path, "v3.1_code_cal_noisy_or")])
+        self.assertEqual(g31._active_v30_checkpoint_version(), "v3.1_code_cal_noisy_or")
+
+        g32 = RTX4060GuardBundle(v1_ckpt=repo_root / "data" / "missing_v1.pt", v2_ckpt=None, v3_ckpt=None, v30_ckpt=v32_path)
+        self.assertEqual(g32._candidate_v30_ckpts(), [(v32_path, "v3.2_ctx_greenfield_cal")])
+        self.assertEqual(g32._active_v30_checkpoint_version(), "v3.2_ctx_greenfield_cal")
+
 
 if __name__ == "__main__":
     unittest.main()
