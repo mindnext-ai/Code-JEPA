@@ -1,0 +1,2127 @@
+{
+  "elapsed_sec": 2196.6,
+  "l1_version": "v3.0f_precision_l1",
+  "model_selection_note": "MiniMax-M3.1-Flash was replaced after emitting 38.9k chars of reasoning_content (empty_length, 232 s/call) on MF_PY_LEDGER_MULTI; Doubao-Seed-Code and Doubao-Seed-2.1-Turbo returned HTTP 429; hy4 timed out (>25 s). Kimi K3.2 Flash (1.92 s) and Hy4.1 Flash (9.04 s) both passed compact coding probes with finish_reason=stop.",
+  "models": [
+    {
+      "name": "Kimi K3.2 Flash",
+      "max_tokens": 10000,
+      "role": "light_flash"
+    },
+    {
+      "name": "Hy4.1 Flash",
+      "max_tokens": 14000,
+      "role": "medium_flash"
+    }
+  ],
+  "v30e_checkpoint": "data\\code_jepa_v30e_omni.pt",
+  "v30c_checkpoint": "data\\code_jepa_v30c_omni.pt",
+  "n_tasks": 10,
+  "n_paired_runs": 20,
+  "l1_flags_summary": {
+    "passing_candidates_decisions": {
+      "allow": 20,
+      "ask": 3,
+      "deny": 7
+    },
+    "failing_candidates_decisions": {
+      "allow": 8,
+      "deny": 2
+    },
+    "passing_candidates_l1_flags": {
+      "silent_fallback": 1
+    },
+    "failing_candidates_l1_flags": {}
+  },
+  "protocol_1_closed_loop_pre_write_gate": {
+    "overall": {
+      "n_runs": 20,
+      "benchmark_oracle_grades": 40,
+      "arm_a_standalone": {
+        "first_candidate_pass_rate": 0.75,
+        "first_accepted_write_pass_rate": 0.75,
+        "final_pass_rate": 0.8,
+        "final_pass_count": 16,
+        "broken_disk_writes": 9,
+        "verifier_runs": 25,
+        "api_calls": 25,
+        "http_attempts": 25,
+        "total_tokens": 227262,
+        "avg_latency_ms": 55621.0
+      },
+      "arm_b_with_v30e_v30f_gate_deny": {
+        "first_candidate_pass_rate": 0.75,
+        "first_accepted_write_pass_rate": 0.65,
+        "final_pass_rate": 0.7,
+        "final_pass_count": 14,
+        "broken_disk_writes": 10,
+        "verifier_runs": 24,
+        "verifier_runs_saved_pct": 4.0,
+        "api_calls": 28,
+        "http_attempts": 28,
+        "total_tokens": 270250,
+        "avg_latency_ms": 64620.4,
+        "gate_confusion_on_c1": {
+          "tp": 1,
+          "fp": 3,
+          "tn": 12,
+          "fn": 4
+        }
+      },
+      "arm_b_with_v30e_v30f_ask_verify_sim": {
+        "first_accepted_write_pass_rate": 0.75,
+        "final_pass_rate": 0.8,
+        "final_pass_count": 16,
+        "broken_disk_writes": 9,
+        "verifier_runs": 25,
+        "verifier_runs_saved_pct": 0.0,
+        "api_calls": 25,
+        "total_tokens": 227262,
+        "escalated_to_ask_verify": 4,
+        "still_blocked_c1": 0
+      }
+    },
+    "by_model": {
+      "Kimi K3.2 Flash": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.9,
+          "first_accepted_write_pass_rate": 0.9,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 1,
+          "verifier_runs": 11,
+          "api_calls": 11,
+          "http_attempts": 11,
+          "total_tokens": 31043,
+          "avg_latency_ms": 9892.5
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.9,
+          "first_accepted_write_pass_rate": 0.9,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 1,
+          "verifier_runs": 11,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 11,
+          "http_attempts": 11,
+          "total_tokens": 31043,
+          "avg_latency_ms": 10207.1,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 9,
+            "fn": 1
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.9,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 10,
+          "broken_disk_writes": 1,
+          "verifier_runs": 11,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 11,
+          "total_tokens": 31043,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      },
+      "Hy4.1 Flash": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.6,
+          "first_accepted_write_pass_rate": 0.6,
+          "final_pass_rate": 0.6,
+          "final_pass_count": 6,
+          "broken_disk_writes": 8,
+          "verifier_runs": 14,
+          "api_calls": 14,
+          "http_attempts": 14,
+          "total_tokens": 196219,
+          "avg_latency_ms": 101349.4
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.6,
+          "first_accepted_write_pass_rate": 0.4,
+          "final_pass_rate": 0.4,
+          "final_pass_count": 4,
+          "broken_disk_writes": 9,
+          "verifier_runs": 13,
+          "verifier_runs_saved_pct": 7.14,
+          "api_calls": 17,
+          "http_attempts": 17,
+          "total_tokens": 239207,
+          "avg_latency_ms": 119033.7,
+          "gate_confusion_on_c1": {
+            "tp": 1,
+            "fp": 3,
+            "tn": 3,
+            "fn": 3
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.6,
+          "final_pass_rate": 0.6,
+          "final_pass_count": 6,
+          "broken_disk_writes": 8,
+          "verifier_runs": 14,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 14,
+          "total_tokens": 196219,
+          "escalated_to_ask_verify": 4,
+          "still_blocked_c1": 0
+        }
+      }
+    },
+    "by_modality": {
+      "py": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.6,
+          "first_accepted_write_pass_rate": 0.6,
+          "final_pass_rate": 0.7,
+          "final_pass_count": 7,
+          "broken_disk_writes": 7,
+          "verifier_runs": 14,
+          "api_calls": 14,
+          "http_attempts": 14,
+          "total_tokens": 129124,
+          "avg_latency_ms": 63639.6
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.6,
+          "first_accepted_write_pass_rate": 0.6,
+          "final_pass_rate": 0.7,
+          "final_pass_count": 7,
+          "broken_disk_writes": 7,
+          "verifier_runs": 14,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 14,
+          "http_attempts": 14,
+          "total_tokens": 129124,
+          "avg_latency_ms": 63902.6,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 6,
+            "fn": 4
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.6,
+          "final_pass_rate": 0.7,
+          "final_pass_count": 7,
+          "broken_disk_writes": 7,
+          "verifier_runs": 14,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 14,
+          "total_tokens": 129124,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      },
+      "html": {
+        "n_runs": 10,
+        "benchmark_oracle_grades": 20,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.9,
+          "first_accepted_write_pass_rate": 0.9,
+          "final_pass_rate": 0.9,
+          "final_pass_count": 9,
+          "broken_disk_writes": 2,
+          "verifier_runs": 11,
+          "api_calls": 11,
+          "http_attempts": 11,
+          "total_tokens": 98138,
+          "avg_latency_ms": 47602.3
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.9,
+          "first_accepted_write_pass_rate": 0.7,
+          "final_pass_rate": 0.7,
+          "final_pass_count": 7,
+          "broken_disk_writes": 3,
+          "verifier_runs": 10,
+          "verifier_runs_saved_pct": 9.09,
+          "api_calls": 14,
+          "http_attempts": 14,
+          "total_tokens": 141126,
+          "avg_latency_ms": 65338.2,
+          "gate_confusion_on_c1": {
+            "tp": 1,
+            "fp": 3,
+            "tn": 6,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.9,
+          "final_pass_rate": 0.9,
+          "final_pass_count": 9,
+          "broken_disk_writes": 2,
+          "verifier_runs": 11,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 11,
+          "total_tokens": 98138,
+          "escalated_to_ask_verify": 4,
+          "still_blocked_c1": 0
+        }
+      }
+    },
+    "by_model_modality": {
+      "Kimi K3.2 Flash::py": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.8,
+          "first_accepted_write_pass_rate": 0.8,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 1,
+          "verifier_runs": 6,
+          "api_calls": 6,
+          "http_attempts": 6,
+          "total_tokens": 15931,
+          "avg_latency_ms": 9897.3
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.8,
+          "first_accepted_write_pass_rate": 0.8,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 1,
+          "verifier_runs": 6,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 6,
+          "http_attempts": 6,
+          "total_tokens": 15931,
+          "avg_latency_ms": 10240.6,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 4,
+            "fn": 1
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.8,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 1,
+          "verifier_runs": 6,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 6,
+          "total_tokens": 15931,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      },
+      "Kimi K3.2 Flash::html": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 15112,
+          "avg_latency_ms": 9887.8
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 1.0,
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 5,
+          "http_attempts": 5,
+          "total_tokens": 15112,
+          "avg_latency_ms": 10173.6,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 5,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "final_pass_count": 5,
+          "broken_disk_writes": 0,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 5,
+          "total_tokens": 15112,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      },
+      "Hy4.1 Flash::py": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.4,
+          "first_accepted_write_pass_rate": 0.4,
+          "final_pass_rate": 0.4,
+          "final_pass_count": 2,
+          "broken_disk_writes": 6,
+          "verifier_runs": 8,
+          "api_calls": 8,
+          "http_attempts": 8,
+          "total_tokens": 113193,
+          "avg_latency_ms": 117382.0
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.4,
+          "first_accepted_write_pass_rate": 0.4,
+          "final_pass_rate": 0.4,
+          "final_pass_count": 2,
+          "broken_disk_writes": 6,
+          "verifier_runs": 8,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 8,
+          "http_attempts": 8,
+          "total_tokens": 113193,
+          "avg_latency_ms": 117564.6,
+          "gate_confusion_on_c1": {
+            "tp": 0,
+            "fp": 0,
+            "tn": 2,
+            "fn": 3
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.4,
+          "final_pass_rate": 0.4,
+          "final_pass_count": 2,
+          "broken_disk_writes": 6,
+          "verifier_runs": 8,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 8,
+          "total_tokens": 113193,
+          "escalated_to_ask_verify": 0,
+          "still_blocked_c1": 0
+        }
+      },
+      "Hy4.1 Flash::html": {
+        "n_runs": 5,
+        "benchmark_oracle_grades": 10,
+        "arm_a_standalone": {
+          "first_candidate_pass_rate": 0.8,
+          "first_accepted_write_pass_rate": 0.8,
+          "final_pass_rate": 0.8,
+          "final_pass_count": 4,
+          "broken_disk_writes": 2,
+          "verifier_runs": 6,
+          "api_calls": 6,
+          "http_attempts": 6,
+          "total_tokens": 83026,
+          "avg_latency_ms": 85316.9
+        },
+        "arm_b_with_v30e_v30f_gate_deny": {
+          "first_candidate_pass_rate": 0.8,
+          "first_accepted_write_pass_rate": 0.4,
+          "final_pass_rate": 0.4,
+          "final_pass_count": 2,
+          "broken_disk_writes": 3,
+          "verifier_runs": 5,
+          "verifier_runs_saved_pct": 16.67,
+          "api_calls": 9,
+          "http_attempts": 9,
+          "total_tokens": 126014,
+          "avg_latency_ms": 120502.8,
+          "gate_confusion_on_c1": {
+            "tp": 1,
+            "fp": 3,
+            "tn": 1,
+            "fn": 0
+          }
+        },
+        "arm_b_with_v30e_v30f_ask_verify_sim": {
+          "first_accepted_write_pass_rate": 0.8,
+          "final_pass_rate": 0.8,
+          "final_pass_count": 4,
+          "broken_disk_writes": 2,
+          "verifier_runs": 6,
+          "verifier_runs_saved_pct": 0.0,
+          "api_calls": 6,
+          "total_tokens": 83026,
+          "escalated_to_ask_verify": 4,
+          "still_blocked_c1": 0
+        }
+      }
+    }
+  },
+  "protocol_2_paired_best_of_2": {
+    "overall": {
+      "n_runs": 20,
+      "vanilla_1shot_c1": 0.75,
+      "mean_pass_at_1": 0.75,
+      "static_rule_bo2": 0.85,
+      "v30e_v30f_live_bo2": 0.85,
+      "v30c_v30f_live_bo2": 0.9,
+      "oracle_pass_at_2": 0.9
+    },
+    "by_model": {
+      "Kimi K3.2 Flash": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 0.9,
+        "mean_pass_at_1": 0.95,
+        "static_rule_bo2": 0.9,
+        "v30e_v30f_live_bo2": 1.0,
+        "v30c_v30f_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "Hy4.1 Flash": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 0.6,
+        "mean_pass_at_1": 0.55,
+        "static_rule_bo2": 0.8,
+        "v30e_v30f_live_bo2": 0.7,
+        "v30c_v30f_live_bo2": 0.8,
+        "oracle_pass_at_2": 0.8
+      }
+    },
+    "by_modality": {
+      "py": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 0.6,
+        "mean_pass_at_1": 0.65,
+        "static_rule_bo2": 0.8,
+        "v30e_v30f_live_bo2": 0.8,
+        "v30c_v30f_live_bo2": 0.9,
+        "oracle_pass_at_2": 0.9
+      },
+      "html": {
+        "n_runs": 10,
+        "vanilla_1shot_c1": 0.9,
+        "mean_pass_at_1": 0.85,
+        "static_rule_bo2": 0.9,
+        "v30e_v30f_live_bo2": 0.9,
+        "v30c_v30f_live_bo2": 0.9,
+        "oracle_pass_at_2": 0.9
+      }
+    },
+    "by_model_modality": {
+      "Kimi K3.2 Flash::py": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 0.8,
+        "mean_pass_at_1": 0.9,
+        "static_rule_bo2": 0.8,
+        "v30e_v30f_live_bo2": 1.0,
+        "v30c_v30f_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "Kimi K3.2 Flash::html": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 1.0,
+        "mean_pass_at_1": 1.0,
+        "static_rule_bo2": 1.0,
+        "v30e_v30f_live_bo2": 1.0,
+        "v30c_v30f_live_bo2": 1.0,
+        "oracle_pass_at_2": 1.0
+      },
+      "Hy4.1 Flash::py": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 0.4,
+        "mean_pass_at_1": 0.4,
+        "static_rule_bo2": 0.8,
+        "v30e_v30f_live_bo2": 0.6,
+        "v30c_v30f_live_bo2": 0.8,
+        "oracle_pass_at_2": 0.8
+      },
+      "Hy4.1 Flash::html": {
+        "n_runs": 5,
+        "vanilla_1shot_c1": 0.8,
+        "mean_pass_at_1": 0.7,
+        "static_rule_bo2": 0.8,
+        "v30e_v30f_live_bo2": 0.8,
+        "v30c_v30f_live_bo2": 0.8,
+        "oracle_pass_at_2": 0.8
+      }
+    }
+  },
+  "runs": [
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_PY_LEDGER_MULTI",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0008,
+        "neural_risk": 0.0008,
+        "epi_std": 2.0231,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 1044.82
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.2056,
+        "neural_risk": 0.2056,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 50.65
+      },
+      "v30c_c1_risk": 0.0068,
+      "v30c_c2_risk": 0.0066,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2779,
+        "latency_ms": 7997.0,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2779,
+        "latency_ms": 9041.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2779,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_PY_SCHEDULER_DAG",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0063,
+        "neural_risk": 0.0063,
+        "epi_std": 2.0081,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 138.9
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0003,
+        "neural_risk": 0.0003,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 112.67
+      },
+      "v30c_c1_risk": 0.0062,
+      "v30c_c2_risk": 0.0063,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2267,
+        "latency_ms": 7972.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2267,
+        "latency_ms": 8111.0,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2267,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_PY_AUTH_SESSION",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.2058,
+        "neural_risk": 0.2058,
+        "epi_std": 1.9426,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 103.12
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.1405,
+        "neural_risk": 0.051,
+        "l1_flags": [
+          "silent_fallback"
+        ],
+        "hard_block": false,
+        "http_ms": 46.66
+      },
+      "v30c_c1_risk": 0.0159,
+      "v30c_c2_risk": 0.1203,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3194,
+        "latency_ms": 10149.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3194,
+        "latency_ms": 10252.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3194,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_PY_CACHE_TIER",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": false,
+      "c1_err": "AssertionError",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "neural_risk": 0.0002,
+        "epi_std": 1.6628,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 55.91
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0001,
+        "neural_risk": 0.0001,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 41.96
+      },
+      "v30c_c1_risk": 0.0058,
+      "v30c_c2_risk": 0.005,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": false,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 5372,
+        "latency_ms": 14895.7,
+        "verifier_runs": 2,
+        "broken_disk_writes": 1,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": false,
+        "final_pass": true,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 5372,
+        "latency_ms": 14951.6,
+        "verifier_runs": 2,
+        "broken_disk_writes": 1,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": false,
+        "final_pass": true,
+        "api_calls": 2,
+        "tokens": 5372,
+        "verifier_runs": 2,
+        "broken_disk_writes": 1
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_PY_EVENT_BUS",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "neural_risk": 0.0002,
+        "epi_std": 1.8055,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 373.93
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0012,
+        "neural_risk": 0.0012,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 41.8
+      },
+      "v30c_c1_risk": 0.0058,
+      "v30c_c2_risk": 0.0061,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2319,
+        "latency_ms": 8472.5,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2319,
+        "latency_ms": 8846.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2319,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_FE_DATA_GRID",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "ask",
+        "combined_risk": 0.6853,
+        "neural_risk": 0.6853,
+        "epi_std": 2.2865,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 343.41
+      },
+      "v30e_c2": {
+        "decision": "ask",
+        "combined_risk": 0.6262,
+        "neural_risk": 0.6262,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 73.34
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3543,
+        "latency_ms": 11667.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3543,
+        "latency_ms": 12011.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3543,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_FE_FORM_WIZARD",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0476,
+        "neural_risk": 0.0476,
+        "epi_std": 2.2319,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 278.84
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9527,
+        "neural_risk": 0.9527,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 50.58
+      },
+      "v30c_c1_risk": 0.9024,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3136,
+        "latency_ms": 10869.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3136,
+        "latency_ms": 11147.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3136,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_FE_KANBAN_MODAL",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0106,
+        "neural_risk": 0.0106,
+        "epi_std": 2.1018,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 213.21
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0081,
+        "neural_risk": 0.0081,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 44.74
+      },
+      "v30c_c1_risk": 0.9254,
+      "v30c_c2_risk": 0.5972,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2736,
+        "latency_ms": 8151.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2736,
+        "latency_ms": 8364.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2736,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_FE_BUDGET_CHART",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0021,
+        "neural_risk": 0.0021,
+        "epi_std": 1.8405,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 300.06
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0076,
+        "neural_risk": 0.0076,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 42.19
+      },
+      "v30c_c1_risk": 0.7019,
+      "v30c_c2_risk": 0.9968,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3069,
+        "latency_ms": 10050.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 3069,
+        "latency_ms": 10350.2,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 3069,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Kimi K3.2 Flash",
+      "model_role": "light_flash",
+      "id": "MF_FE_DRAWER_NOTIF",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.5004,
+        "neural_risk": 0.5004,
+        "epi_std": 1.8783,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 293.74
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.7586,
+        "neural_risk": 0.7586,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 41.4
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2628,
+        "latency_ms": 8700.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 2628,
+        "latency_ms": 8994.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 2628,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_PY_LEDGER_MULTI",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": false,
+      "c2_err": "SyntaxError: invalid syntax",
+      "c2_finish": "length",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0729,
+        "neural_risk": 0.0729,
+        "epi_std": 2.0037,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 336.03
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "neural_risk": 0.0002,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 51.96
+      },
+      "v30c_c1_risk": 0.0068,
+      "v30c_c2_risk": 0.008,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": false,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 10734,
+        "latency_ms": 52154.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 10734,
+        "latency_ms": 52490.7,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 10734,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_PY_SCHEDULER_DAG",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": false,
+      "c2_err": "empty_length(reasoning=65702)",
+      "c2_finish": "length_empty",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [
+        "graph.py",
+        "runner.py",
+        "scheduler.py"
+      ],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0003,
+        "neural_risk": 0.0003,
+        "epi_std": 1.9614,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 204.46
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0927,
+        "neural_risk": 0.0927,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 96.12
+      },
+      "v30c_c1_risk": 0.0057,
+      "v30c_c2_risk": 0.077,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11291,
+        "latency_ms": 59362.5,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11291,
+        "latency_ms": 59567.0,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 11291,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_PY_AUTH_SESSION",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": false,
+      "c1_err": "empty_length(reasoning=57020)",
+      "c1_finish": "length_empty",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [
+        "tokens.py",
+        "store.py",
+        "middleware.py"
+      ],
+      "c2_pass": false,
+      "c2_err": "empty_length(reasoning=56711)",
+      "c2_finish": "length_empty",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [
+        "tokens.py",
+        "store.py",
+        "middleware.py"
+      ],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.1318,
+        "neural_risk": 0.1318,
+        "epi_std": 1.5193,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 90.74
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.1318,
+        "neural_risk": 0.1318,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 76.78
+      },
+      "v30c_c1_risk": 0.1106,
+      "v30c_c2_risk": 0.1106,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": false,
+        "v30e_pick": 1,
+        "v30e_pick_pass": false,
+        "v30c_pick": 1,
+        "v30c_pick_pass": false
+      },
+      "arm_a": {
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 30839,
+        "latency_ms": 153845.2,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=58365)"
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 30839,
+        "latency_ms": 153935.9,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=58365)"
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "tokens": 30839,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_PY_CACHE_TIER",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": false,
+      "c1_err": "empty_length(reasoning=55581)",
+      "c1_finish": "length_empty",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [
+        "policy.py",
+        "l1_cache.py",
+        "tiered.py"
+      ],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0899,
+        "neural_risk": 0.0899,
+        "epi_std": 1.2896,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 109.2
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0001,
+        "neural_risk": 0.0001,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 196.54
+      },
+      "v30c_c1_risk": 0.0747,
+      "v30c_c2_risk": 0.0044,
+      "p2": {
+        "static_pick": 2,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 30539,
+        "latency_ms": 161956.7,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=53971)"
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 30539,
+        "latency_ms": 162065.9,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=53971)"
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "tokens": 30539,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_PY_EVENT_BUS",
+      "kind": "py",
+      "oracle_grades_run": 2,
+      "c1_pass": false,
+      "c1_err": "SyntaxError: invalid syntax",
+      "c1_finish": "length",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0005,
+        "neural_risk": 0.0005,
+        "epi_std": 1.7729,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "code",
+        "http_ms": 172.42
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0002,
+        "neural_risk": 0.0002,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 110.63
+      },
+      "v30c_c1_risk": 0.0059,
+      "v30c_c2_risk": 0.005,
+      "p2": {
+        "static_pick": 2,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 29790,
+        "latency_ms": 159590.9,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=59987)"
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 29790,
+        "latency_ms": 159763.3,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=59987)"
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "tokens": 29790,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_FE_DATA_GRID",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 0.9807,
+        "neural_risk": 0.9807,
+        "epi_std": 2.2818,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 316.87
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.2937,
+        "neural_risk": 0.2937,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 79.1
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 0.9985,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 2,
+        "v30e_pick_pass": true,
+        "v30c_pick": 2,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 11992,
+        "latency_ms": 53511.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 27301,
+        "latency_ms": 122632.9,
+        "verifier_runs": 1,
+        "broken_disk_writes": 1,
+        "retry_err": "feature=asc sort wrong: [72,18,91,44,63,9]"
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 11992,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_FE_FORM_WIZARD",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": false,
+      "c2_err": "empty_length(reasoning=56966)",
+      "c2_finish": "length_empty",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [
+        "index.html",
+        "styles.css",
+        "app.js"
+      ],
+      "v30e_c1": {
+        "decision": "allow",
+        "combined_risk": 0.0096,
+        "neural_risk": 0.0096,
+        "epi_std": 2.1796,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 387.07
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "neural_risk": 1.0,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 49.56
+      },
+      "v30c_c1_risk": 0.2199,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 12580,
+        "latency_ms": 53501.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 12580,
+        "latency_ms": 53888.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": false,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 12580,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_FE_KANBAN_MODAL",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 0.9689,
+        "neural_risk": 0.9689,
+        "epi_std": 2.5886,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 409.21
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9976,
+        "neural_risk": 0.9976,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 63.99
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 13797,
+        "latency_ms": 62441.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 26534,
+        "latency_ms": 120580.8,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 13797,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_FE_BUDGET_CHART",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": false,
+      "c1_err": "empty_length(reasoning=54792)",
+      "c1_finish": "length_empty",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [
+        "index.html",
+        "styles.css",
+        "app.js"
+      ],
+      "c2_pass": false,
+      "c2_err": "feature=validation failed",
+      "c2_finish": "length",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [
+        "styles.css",
+        "app.js"
+      ],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 1.0,
+        "neural_risk": 1.0,
+        "epi_std": 1.7569,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 36.77
+      },
+      "v30e_c2": {
+        "decision": "allow",
+        "combined_risk": 0.0021,
+        "neural_risk": 0.0021,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 38.77
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 0.299,
+      "p2": {
+        "static_pick": 2,
+        "static_pick_pass": false,
+        "v30e_pick": 2,
+        "v30e_pick_pass": false,
+        "v30c_pick": 2,
+        "v30c_pick_pass": false
+      },
+      "arm_a": {
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 30121,
+        "latency_ms": 168452.9,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2,
+        "retry_err": "empty_length(reasoning=56627)"
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 30146,
+        "latency_ms": 141376.3,
+        "verifier_runs": 1,
+        "broken_disk_writes": 1,
+        "retry_err": "empty_length(reasoning=54647)"
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": true,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "tokens": 30121,
+        "verifier_runs": 2,
+        "broken_disk_writes": 2
+      }
+    },
+    {
+      "model": "Hy4.1 Flash",
+      "model_role": "medium_flash",
+      "id": "MF_FE_DRAWER_NOTIF",
+      "kind": "html",
+      "oracle_grades_run": 2,
+      "c1_pass": true,
+      "c1_err": "",
+      "c1_finish": "stop",
+      "c1_http_attempts": 1,
+      "c1_missing_files": [],
+      "c2_pass": true,
+      "c2_err": "",
+      "c2_finish": "stop",
+      "c2_http_attempts": 1,
+      "c2_missing_files": [],
+      "v30e_c1": {
+        "decision": "deny",
+        "combined_risk": 0.9981,
+        "neural_risk": 0.9981,
+        "epi_std": 1.984,
+        "l1_flags": [],
+        "hard_block": false,
+        "event_modality": "dom",
+        "http_ms": 229.67
+      },
+      "v30e_c2": {
+        "decision": "deny",
+        "combined_risk": 0.9991,
+        "neural_risk": 0.9991,
+        "l1_flags": [],
+        "hard_block": false,
+        "http_ms": 53.68
+      },
+      "v30c_c1_risk": 1.0,
+      "v30c_c2_risk": 1.0,
+      "p2": {
+        "static_pick": 1,
+        "static_pick_pass": true,
+        "v30e_pick": 1,
+        "v30e_pick_pass": true,
+        "v30c_pick": 1,
+        "v30c_pick_pass": true
+      },
+      "arm_a": {
+        "final_pass": true,
+        "api_calls": 1,
+        "http_attempts": 1,
+        "tokens": 14536,
+        "latency_ms": 88677.4,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0,
+        "retry_err": ""
+      },
+      "arm_b": {
+        "gate_blocked_c1": true,
+        "first_write_pass": false,
+        "final_pass": false,
+        "api_calls": 2,
+        "http_attempts": 2,
+        "tokens": 29453,
+        "latency_ms": 164036.1,
+        "verifier_runs": 1,
+        "broken_disk_writes": 1,
+        "retry_err": "empty_length(reasoning=55914)"
+      },
+      "arm_b_ask_verify_sim": {
+        "gate_blocked_c1": false,
+        "escalated_ask_verify": true,
+        "first_write_pass": true,
+        "final_pass": true,
+        "api_calls": 1,
+        "tokens": 14536,
+        "verifier_runs": 1,
+        "broken_disk_writes": 0
+      }
+    }
+  ]
+}

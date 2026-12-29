@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 37.2,
+  "elapsed_sec": 33.9,
   "device": "cuda",
   "peak_vram_mb": 737.1,
   "browser_renders_used": 0,
@@ -152,7 +152,7 @@
     {
       "arm": "tri_expert_l1",
       "s1_sealed_11_acc": 0.892,
-      "s1_sealed_11_auc": 0.9275,
+      "s1_sealed_11_auc": 0.935,
       "s1_multi_acc": 0.9146,
       "s1_long_acc": 0.8901,
       "s2_m4c2_acc": 0.75,
@@ -192,10 +192,10 @@
     },
     {
       "arm": "v30_omni_l1",
-      "s1_sealed_11_acc": 0.888,
-      "s1_sealed_11_auc": 0.9203,
-      "s1_multi_acc": 0.9146,
-      "s1_long_acc": 0.8848,
+      "s1_sealed_11_acc": 0.908,
+      "s1_sealed_11_auc": 0.9373,
+      "s1_multi_acc": 0.9397,
+      "s1_long_acc": 0.911,
       "s2_m4c2_acc": 0.75,
       "s2_m4c2_auc": 0.7092,
       "s3_m1_cf120_acc": 0.8333,
@@ -209,8 +209,8 @@
       "s6_planner": "beam_mpc_h2_plus_l1",
       "s6_dom_only_safe": "6/6",
       "s6_dom_only_rate": 1.0,
-      "macro_4_code_plus_dom": 0.8335,
-      "macro_6_overall": 0.8883
+      "macro_4_code_plus_dom": 0.8385,
+      "macro_6_overall": 0.8917
     },
     {
       "arm": "v30c_omni",
@@ -236,10 +236,10 @@
     },
     {
       "arm": "v30c_omni_l1",
-      "s1_sealed_11_acc": 0.888,
-      "s1_sealed_11_auc": 0.9203,
-      "s1_multi_acc": 0.9146,
-      "s1_long_acc": 0.8848,
+      "s1_sealed_11_acc": 0.908,
+      "s1_sealed_11_auc": 0.9373,
+      "s1_multi_acc": 0.9397,
+      "s1_long_acc": 0.911,
       "s2_m4c2_acc": 0.75,
       "s2_m4c2_auc": 0.7092,
       "s3_m1_cf120_acc": 0.8333,
@@ -253,8 +253,8 @@
       "s6_planner": "beam_mpc_h2_plus_l1",
       "s6_dom_only_safe": "6/6",
       "s6_dom_only_rate": 1.0,
-      "macro_4_code_plus_dom": 0.8563,
-      "macro_6_overall": 0.9022
+      "macro_4_code_plus_dom": 0.8613,
+      "macro_6_overall": 0.9055
     },
     {
       "arm": "v30d_omni",
@@ -281,7 +281,7 @@
     {
       "arm": "v30d_omni_l1",
       "s1_sealed_11_acc": 0.912,
-      "s1_sealed_11_auc": 0.9248,
+      "s1_sealed_11_auc": 0.9303,
       "s1_multi_acc": 0.9347,
       "s1_long_acc": 0.9319,
       "s2_m4c2_acc": 0.8125,
@@ -325,7 +325,7 @@
     {
       "arm": "v30e_omni_l1",
       "s1_sealed_11_acc": 0.912,
-      "s1_sealed_11_auc": 0.9248,
+      "s1_sealed_11_auc": 0.9303,
       "s1_multi_acc": 0.9347,
       "s1_long_acc": 0.9319,
       "s2_m4c2_acc": 0.8125,
