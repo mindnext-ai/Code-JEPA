@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 33.9,
+  "elapsed_sec": 37.8,
   "device": "cuda",
   "peak_vram_mb": 737.1,
   "browser_renders_used": 0,
@@ -281,7 +281,7 @@
     {
       "arm": "v30d_omni_l1",
       "s1_sealed_11_acc": 0.912,
-      "s1_sealed_11_auc": 0.9303,
+      "s1_sealed_11_auc": 0.9305,
       "s1_multi_acc": 0.9347,
       "s1_long_acc": 0.9319,
       "s2_m4c2_acc": 0.8125,
@@ -325,7 +325,7 @@
     {
       "arm": "v30e_omni_l1",
       "s1_sealed_11_acc": 0.912,
-      "s1_sealed_11_auc": 0.9303,
+      "s1_sealed_11_auc": 0.9305,
       "s1_multi_acc": 0.9347,
       "s1_long_acc": 0.9319,
       "s2_m4c2_acc": 0.8125,

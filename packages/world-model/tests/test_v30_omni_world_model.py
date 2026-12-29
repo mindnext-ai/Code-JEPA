@@ -732,6 +732,40 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             self.assertEqual(st_ok, 200)
             self.assertEqual(body_ok["event_modality"], "terminal")
             self.assertIn("pytest -q", [x for call in fake_term_enc.calls for x in call])
+
+            # V3.0g: empty/no-op diff short-circuits cleanly for DOM and code modalities
+            st_dom_noop, body_dom_noop = _post({
+                "diff": "",
+                "dom_0": [0.1] * 20,
+                "event_modality": "auto",
+            })
+            self.assertEqual(st_dom_noop, 200)
+            self.assertEqual(body_dom_noop["event_modality"], "dom")
+            self.assertEqual(body_dom_noop["decision"], "allow")
+            self.assertEqual(body_dom_noop["combined_risk"], 0.0)
+            self.assertTrue(body_dom_noop.get("is_noop"))
+
+            st_code_noop, body_code_noop = _post({
+                "diff": "   ",
+                "current_code": "x = 1",
+                "event_modality": "auto",
+            })
+            self.assertEqual(st_code_noop, 200)
+            self.assertEqual(body_code_noop["event_modality"], "code")
+            self.assertEqual(body_code_noop["decision"], "allow")
+            self.assertEqual(body_code_noop["combined_risk"], 0.0)
+            self.assertTrue(body_code_noop.get("is_noop"))
+
+            # Terminal telemetry with empty diff must STILL run inference
+            st_term_empty, body_term_empty = _post({
+                "diff": "",
+                "term_0": "2 failed",
+                "term_num": [0.3, 0.9],
+                "event_modality": "auto",
+            })
+            self.assertEqual(st_term_empty, 200)
+            self.assertEqual(body_term_empty["event_modality"], "terminal")
+            self.assertFalse(body_term_empty.get("is_noop", False))
         finally:
             srv.shutdown()
             srv.server_close()

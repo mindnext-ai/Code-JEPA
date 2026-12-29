@@ -40,7 +40,7 @@ export function evaluateWorldV3WriteDecision(
   const askThreshold = options.askThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
   const oodEpiThreshold = options.oodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
   const isVisual = options.isVisual ?? false
-  const domNeuralOnlyPolicy = options.domNeuralOnlyPolicy ?? 'deny'
+  const domNeuralOnlyPolicy = options.domNeuralOnlyPolicy ?? 'ask_verify'
 
   const ckpt = result.checkpoint_version ?? result.model_version
   const oodFlagged = result.epi_std >= oodEpiThreshold

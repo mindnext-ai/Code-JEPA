@@ -31,7 +31,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .spatial_true_jepa import extract_zero_truncation_diff_topology
+from .spatial_true_jepa import _CSS_PROP_RE, extract_zero_truncation_diff_topology
 from .torch_terminal_jepa import RMSNorm, sigreg_loss_torch
 
 CONTRACT_ACTION_DIM = 12
@@ -215,6 +215,9 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
     fb_in_except = 0
     fb_any_add = 0
     silent_except = 0.0
+    style_open_rem = style_open_add = 0
+    stylesheet_rem = stylesheet_add = 0
+    css_prop_rem = css_prop_add = 0
     defs_rem: dict[tuple[str, str], list[list[str]]] = {}
     defs_add: dict[tuple[str, str], list[list[str]]] = {}
     n_add = n_rem = 0
@@ -258,8 +261,14 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
             continue
         if raw.startswith("-"):
             line = raw[1:]
+            low = line.lower()
             hunk_lines.append(("-", line))
             n_rem += 1
+            if "<style" in low or "</style" in low:
+                style_open_rem += 1
+            if ("stylesheet" in low and "<link" in low) or ".css" in low:
+                stylesheet_rem += 1
+            css_prop_rem += len(_CSS_PROP_RE.findall(low))
             if _EVT_RE.search(line):
                 evt_rem += 1
             if _GUARD_RE.search(line):
@@ -272,8 +281,14 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
                 defs_rem.setdefault((cur_file, m.group(1)), []).append(_param_names(m.group(2)))
         elif raw.startswith("+"):
             line = raw[1:]
+            low = line.lower()
             hunk_lines.append(("+", line))
             n_add += 1
+            if "<style" in low or "</style" in low:
+                style_open_add += 1
+            if ("stylesheet" in low and "<link" in low) or ".css" in low:
+                stylesheet_add += 1
+            css_prop_add += len(_CSS_PROP_RE.findall(low))
             if _EVT_RE.search(line):
                 evt_add += 1
             if _GUARD_RE.search(line):
@@ -306,6 +321,15 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
             break
 
     topo = extract_zero_truncation_diff_topology(txt)
+    single_line_style_strip = (
+        1.0
+        if (
+            n_add > 0
+            and (style_open_rem > style_open_add or stylesheet_rem > stylesheet_add)
+            and css_prop_rem > css_prop_add + 2
+        )
+        else 0.0
+    )
     fb_effective = fb_in_except + (fb_any_add if rai_rem > rai_add else 0)
     net_ratio = float((n_add - n_rem) / max(1, n_add + n_rem))
 
@@ -318,7 +342,7 @@ def extract_cross_contract_action_features(diff_text: str) -> np.ndarray:
             float(min(1.0, max(0, rai_rem - rai_add))),         # 4: raise statement removed
             float(min(1.0, op_changes / 4.0)),                  # 5: boundary/bool operator edit
             float(min(1.0, max(0, clip_add - clip_rem) / 2.0)), # 6: CSS overflow clip w/ tight height or !important
-            float(topo[22]),                                     # 7: CSS <style> strip shock
+            float(max(float(topo[22]), single_line_style_strip)),  # 7: CSS <style> strip shock (incl. single-line HTML)
             float(min(1.0, dest_add)),                           # 8: destructive clear/drop added
             float(min(1.0, fb_effective)),                       # 9: silent fallback return added (CF-6)
             0.0,                                                 # 10: is_noop
