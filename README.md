@@ -12,32 +12,36 @@
 
 > **排版约定**：最新研究成果始终放在本节**最开头**，后续新增内容一律插入最前面，较早版本依次向后排列；下方 **第二部分（阶段 0–5）** 保持完整历史档案不动。
 
-### 1.1（最新）`V3.3` 解耦 Python AST-24 结构适配器与门控语义上下文适配器（`10/10` 晋升、`0.0` 漂移、绿地 OOD `AUC 0.8411`、`PY FPR@0.72 0.5000 -> 0.1667`、`H=3` 全净 `50% -> 75%`）
+### 1.1（最新）`V3.3` 解耦 Python AST-24 结构适配器与门控语义上下文适配器（`10/10` 晋升、`0.0` 漂移、光滑 `tanh` 门控、零 OOD 窥探嵌套 Group-CV 自动定标、绿地 OOD `AUC 0.8464` / `PY 0.8229`、`H=3` 全净 `50% -> 75%`）
 
-针对 `V3.2` 已记录的瓶颈（冻结 `125M` UniXcoder 在未见 Python 单字符/运算符翻转上的 `FPR@0.72 = 0.5000`），先在 **8 个 Python 绿地训练仓（`88` 条）上执行严格零 OOD 窥探的 4-fold Group-CV 证伪实验**，再基于冻结 `V3.1` 权重（`data/code_jepa_v31_omni.pt`）发布零干扰解耦双分支增量升级（`max_abs_non_code_drift = 0.0`，全部评测 `0` 付费 API 调用）：
+针对 `V3.2` 已记录的瓶颈（冻结 `125M` UniXcoder 在未见 Python 单字符/运算符翻转上的 `FPR@0.72 = 0.5000`）以及首版审查发现的局部 hunk AST 退化、门控死梯度与校准选择偏差风险，完成彻底修复并基于冻结 `V3.1` 权重（`data/code_jepa_v31_omni.pt`）执行严格零 OOD 窥探的解耦双分支重训（`max_abs_non_code_drift = 0.0`，全部评测 `0` 付费 API 调用）：
 
-1. **证伪实验与纯标准库 AST-24 遥测**：
+1. **证伪实验与纯标准库 AST-24 遥测加固**：
    - **被证伪假设**：Top-2-Layer UniXcoder LoRA（`r=8`，layers 10–11 `q/v`）在 4-fold Python 训练 Group-CV 上仅得 **`OOF AUC = 0.4971`**（接近随机，已淘汰）。
-   - **通过假设**：在 [spatial_true_jepa.py](packages/world-model/src/jepa_world_model/spatial_true_jepa.py) 新增纯标准库零监督特征 `extract_code_ast_telemetry(diff_text)`（`CODE_AST_DIM = 24`，`TOPO_DIM = 24` 保持冻结）；在 4-fold Python 训练 Group-CV 上达成 **`OOF AUC = 0.7015`、`TPR@0.72 = 0.3281`、`FPR@0.72 = 0.0000`**（`mean_risk_clean = 0.2771`、`mean_risk_bug = 0.5169`）。
-2. **解耦双分支架构与两阶段校准**：在 [v30_omni_world_model.py](packages/world-model/src/jepa_world_model/v30_omni_world_model.py) 新增 `enable_code_ast_adapter`（零初始化 `code_ast_head: 24 -> 32 -> 1`、`code_ast_gate: 31 -> 16 -> 1`、`code_ast_gate_strength`、`code_ast_log_temp`、`code_ast_logit_bias`），与语义分支 `code_context_head`（`2328 -> 128 -> 32 -> 1`）并行解耦并统一接入 `OmniWorldV3BeamPlanner.plan_beam`；无上下文调用与 `V3.1` 位级一致。训练脚本 [train_v33_ast_context_adapter.py](scripts/train_v33_ast_context_adapter.py) 共更新 `308,406` 个参数（`Stage A` Python AST 分支 `1,473` 参数，内部验证校准 `cal_neg_weight=4.0, eff_T=1.0, eff_bias=-1.1611`；`Stage B` 前端/非 Python 语义分支 `306,929` 参数，内部验证校准 `cal_neg_weight=0.65, eff_T=1.0, eff_bias=0.7993`；另含 `4` 个校准参数），以 `run_id=4c4d58a952a5` 通过 **`10/10` 晋升门禁**并原子发布 [code_jepa_v33_omni.pt](data/code_jepa_v33_omni.pt)（`92.76 MiB`，训练峰值显存 `592.2 MiB`，耗时 `58.3 s`）。
-   - **实现细节说明（如实记录）**：`code_ast_gate_strength` 初始化为 `0.0` 并裁剪于 `[0.0, 1.0]`，训练收敛后仍保持 `0.0000`，因此实际前向等价于加性残差 `res_ast = res_direct + code_ast_head`；未为放大门控权重做额外结构修改。
+   - **AST-24 工程修复**（[spatial_true_jepa.py](packages/world-model/src/jepa_world_model/spatial_true_jepa.py)）：新增 `_apply_unified_diff_to_source(current_code, diff_text)`（支持 `=== FILE: <name> ===` bundle 头剥离与 `±3` 行模糊上下文对齐）；`extract_code_ast_telemetry(diff_text, current_code="")` 截断 GNU `diff -u` `+++ ` 制表符时间戳、按文件独立解析多文件 Python diff，且对无 `current_code` 可重建的局部 hunk（`+new_start > 1`）不再误标 `SyntaxError`（回退至 `res_direct`），在 `v32_greenfield_exec_corpus.jsonl` 的 `110` 条 Python 样本上准确恢复为 `100` 正常解析 / `10` 真实语法错误缺陷；在 `v28` `60` 条真实局部 Python hunk 探针中，`safe_fallback=27` 集合 **`FPR@0.72 = 0.0000`**（全 `60` 条 `parsed_ok=27, syntax_err=8, safe_fallback=27`，`AUC = 0.9967`、`FPR@0.72 = 0.0667`、`TPR@0.72 = 0.9667`）。
+2. **光滑 `tanh` 门控、解耦双分支与纯训练集嵌套 Group-CV 自动定标**：
+   - **架构修复**（[v30_omni_world_model.py](packages/world-model/src/jepa_world_model/v30_omni_world_model.py) / [rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py)）：将 `code_ast_gate_strength` 由 `clamp(0.0, 1.0)`（零点梯度恒为 `0`）替换为光滑 **`torch.tanh(self.code_ast_gate_strength)`**（初值 `0.0` 保持第 0 步位级一致且零点梯度为 `1.0`）；在 `ast_active` 整批 Python 场景下跳过无谓的 `code_context_head` 前向计算；修复 `rollout()` 在 `h >= 1` 时复用 `code_0`（与 `OmniWorldV3BeamPlanner.plan_beam` 语义对齐）；服务端顶部导入 `extract_code_ast_telemetry` 并在 `/world-v3/predict` 与 `/world-v3/plan` 透传 `current_code`。
+   - **零 OOD 窥探自动定标**（[train_v33_ast_context_adapter.py](scripts/train_v33_ast_context_adapter.py)）：移除单仓验证集划分与手工负样本权重，统一使用 `--target-oof-fpr 0.125` 在全量训练集嵌套 Group-CV OOF 上执行标准无权 Platt 自动选参（`grid = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]`）：
+     - `Stage A`（Python AST 分支，`1,473` 参数，**8 个训练仓、`88` 条 4-fold Group-CV**）：`OOF AUC = 0.6771`、`Acc@0.5 = 0.6023`、`TPR@0.72 = 0.4062`、`FPR@0.72 = 0.1250`、`ECE = 0.2253`、各折门控 `[0.788, 0.7489, 0.7895, 0.7959]`；自动选中 `nw=3.0`（`eff_T=1.0, eff_bias=0.7149`），最终 **`tanh` 门控强度 `gate_strength = 0.7575`**。
+     - `Stage B`（前端/非 Python 语义分支，`306,929` 参数，**4 个训练仓、`44` 条 4-fold LORO Group-CV**）：`OOF AUC = 0.9375`、`Acc@0.5 = 0.8864`、`TPR@0.72 = 0.7812`、`FPR@0.72 = 0.0000`、`ECE = 0.1068`；自动选中 `nw=1.5`（`eff_T=1.0, eff_bias=0.9613`）。
+   - 共更新 `308,406` 个参数，以 `run_id=c1754202acb9` 通过 **`10/10` 晋升门禁**并原子发布 [code_jepa_v33_omni.pt](data/code_jepa_v33_omni.pt)（`92.76 MiB`，训练峰值显存 `592.2 MiB`，耗时 `73.6 s`）。
 3. **绿地 OOD 分域对比（`4` 个未见仓库，`0` 泄漏）**：
 
 | 绿地 OOD 切片 | `V3.1` `ROC-AUC` | `V3.2` `ROC-AUC` / `FPR@0.72` | **`V3.3` `ROC-AUC`** | **`Acc@0.5`** | **`TPR@0.72`** | **`FPR@0.72`** | **`ECE`** |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **总体（`n=44`：`32` 缺陷 / `12` 洁净）** | `0.5339` | `0.6953` / `0.2500` | **`0.8411`（`+30.72 pp` vs `V3.1`）** | **`0.7727`** | **`0.5938`** | **`0.0833`（`1/12`）** | **`0.1144`** |
-| **Python 后端（`n=22`：`16` 缺陷 / `6` 洁净）** | `0.5625` | `0.6771` / `0.5000` | **`0.7812`（`+21.87 pp` vs `V3.1`）** | `0.6818` | **`0.6250`** | **`0.1667`（`1/6`）** | `0.1833` |
-| **前端 HTML/CSS/JS（`n=22`：`16` 缺陷 / `6` 洁净）** | `0.4583` | `0.9167` / `0.0000` | **`0.9271`（`+46.88 pp` vs `V3.1`）** | **`0.8636`（`19/22`）** | **`0.5625`（`9/16`）** | **`0.0000`（`0/6`）** | `0.1672` |
+| **总体（`n=44`：`32` 缺陷 / `12` 洁净）** | `0.5339` | `0.6953` / `0.2500` | **`0.8464`（`+31.25 pp` vs `V3.1`）** | **`0.7955`** | **`0.6562`** | **`0.1667`（`2/12`）** | **`0.1202`** |
+| **Python 后端（`n=22`：`16` 缺陷 / `6` 洁净）** | `0.5625` | `0.6771` / `0.5000` | **`0.8229`（`+26.04 pp` vs `V3.1`）** | `0.6818` | **`0.6250`** | **`0.1667`（`1/6`）** | `0.1926` |
+| **前端 HTML/CSS/JS（`n=22`：`16` 缺陷 / `6` 洁净）** | `0.4583` | `0.9167` / `0.0000` | **`0.9271`（`+46.88 pp` vs `V3.1`）** | **`0.9091`（`20/22`）** | **`0.6875`（`11/16`）** | **`0.1667`（`1/6`）** | **`0.1378`** |
 | **无上下文门控复核（`code=None`）** | `0.5391` | `0.5391` / `0.0000` | `0.5391`（位级一致） | `0.2727` | `0.0000` | `0.0000` | `0.7046` |
 
 4. **`H=2/3/4` 长视野规划评测**（[v33_long_horizon_planning_report.json](docs/v30/v33_long_horizon_planning_report.json)）：
-   - 四模态未见应用（`6` 个应用）：`V3.1 / V3.2 / V3.3` 在 `H=2 / 3 / 4` 均保持 **`6/6`（`100%`）安全规划率**；`V3.3` `p95` 延迟为 `17.12 ms / 15.48 ms / 17.52 ms`。
-   - 绿地 OOD 顺序 `H=3` 规划（`4` 个未见仓库）：`V3.1` `0/4`（平均洁净步 `0.5833`）→ `V3.2` `2/4`（`0.7500`）→ **`V3.3` `3/4`（`75.0%`），平均洁净步占比 `0.9167`（`11/12` 步洁净），`p95 = 42.07 ms`**（`GF_FE_OOD_AUDIT_LOG`、`GF_FE_OOD_MD_PREVIEW`、`GF_PY_OOD_JSONPATH` 均达 `3/3` 全洁净；`GF_PY_OOD_MERKLE` 为 `2/3`）。
+   - 四模态未见应用（`6` 个应用）：`V3.1 / V3.2 / V3.3` 在 `H=2 / 3 / 4` 均保持 **`6/6`（`100%`）安全规划率**；`V3.3` `p95` 延迟为 `20.19 ms / 17.13 ms / 24.37 ms`。
+   - 绿地 OOD 顺序 `H=3` 规划（`4` 个未见仓库）：`V3.1` `0/4`（平均洁净步 `0.5833`）→ `V3.2` `2/4`（`0.7500`）→ **`V3.3` `3/4`（`75.0%`），平均洁净步占比 `0.9167`（`11/12` 步洁净），`p95 = 57.51 ms`**（`GF_FE_OOD_AUDIT_LOG`、`GF_FE_OOD_MD_PREVIEW`、`GF_PY_OOD_JSONPATH` 均达 `3/3` 全洁净；`GF_PY_OOD_MERKLE` 为 `2/3`）。
 5. **全套回归、22 臂统一矩阵、外部审计与 MCP 实机冒烟（零回退）**：
-   - **22 臂统一矩阵**（[multiversion_unified_matrix.json](docs/v30/multiversion_unified_matrix.json)）：新增 `v33_omni` / `v33_omni_l1`；`v33_omni_l1` 与 `v32_omni_l1`、`v31_omni_l1` 并列第一（**`Macro-4 = 0.9007`、`Macro-6 = 0.9315`**，`S1=0.9120`、`S2=0.8333`、`S3=0.8917`、`S4=0.9657`、`S5=0.9864`、`S6=6/6`）。
+   - **22 臂统一矩阵**（[multiversion_unified_matrix.json](docs/v30/multiversion_unified_matrix.json)）：`v33_omni_l1` 与 `v32_omni_l1`、`v31_omni_l1` 并列第一（**`Macro-4 = 0.9007`、`Macro-6 = 0.9315`**，`S1=0.9120`、`S2=0.8333`、`S3=0.8917`、`S4=0.9657`、`S5=0.9864`、`S6=6/6`）。
    - **外部审计**（[v33_external_audit.json](docs/v30/v33_external_audit.json)）：**`9/9` F1–F4 全部 `true`**，`code_head_no_dom_auc = 0.9227`，`more_itertools = 0.8750`，`r_eff_raw = 14.35`，`peak_vram_mib = 685.0`。
-   - **Loop A–D 与 `m30_3`**（[v33_llm_decision_loop_report.json](docs/v30/v33_llm_decision_loop_report.json) / [m30_3_planning_report.json](docs/v30/m30_3_planning_report.json)）：活跃权重 `v3.3_ast_ctx_cal`；`Loop A`（`42` 对真实 CI 回归）`Pass@1 = 0.8333`、`AUC = 0.8611`、`Acc@0.5 = 0.7143`、`Prec(deny) = 0.8148`、节省全量 CI `21.96%`（`p95 = 41.88 ms`）；`Loop B`（`104` 条 OOD 前端编辑）`AUC = 0.9675`、`TPR = 0.8947`、`FPR = 0.0213`、规避渲染 `90.38%`（`p95 = 37.60 ms`）；`Loop C` `6/6`（`p95 = 46.54 ms`）；`Loop D` `ok: true`；`m30_3` `suite4_http_smoke_test.ok = true`。
-   - **单测与 MCP 实机冒烟**：Python 单测 **`113/113 OK`**（`40.746 s`）、TS 插件单测 **`10/10 PASS`**；`stdio` MCP CUDA 冒烟 [v33_mcp_smoke_report.json](docs/v30/v33_mcp_smoke_report.json) **`ok: true`**（`9.22 s`，`v3.3_ast_ctx_cal`）。
+   - **Loop A–D 与 `m30_3`**（[v33_llm_decision_loop_report.json](docs/v30/v33_llm_decision_loop_report.json) / [m30_3_planning_report.json](docs/v30/m30_3_planning_report.json)）：活跃权重 `v3.3_ast_ctx_cal`；`Loop A`（`43` 对真实 CI 回归）`Pass@1 = 0.8372`、`AUC = 0.8605`、`Acc@0.5 = 0.7093`、`Prec(deny) = 0.8148`、节省全量 CI `22.21%`（定向 `17.61%`，`p95 = 58.94 ms`）；`Loop B`（`104` 条 OOD 前端编辑）`AUC = 0.9675`、`TPR = 0.8947`、`FPR = 0.0213`、规避渲染 `90.38%`（`p95 = 54.09 ms`）；`Loop C` `6/6`（`p95 = 83.68 ms`）；`Loop D` `ok: true`；`m30_3` `suite4_http_smoke_test.ok = true`。
+   - **单测与 MCP 实机冒烟**：Python 单测 **`113/113 OK`**（`43.524 s`，新增 `+++` 时间戳、局部 hunk 安全退化、`current_code` 完整重建与 bundle 头剥离、多文件解析、光滑 `tanh` 零点梯度、`rollout` 多步复用及显式 `--ckpt` 映射断言）、TS 插件单测 **`10/10 PASS`**；`stdio` MCP CUDA 冒烟 [v33_mcp_smoke_report.json](docs/v30/v33_mcp_smoke_report.json) **`ok: true`**（`17.07 s`，`v3.3_ast_ctx_cal`）。
 - **报告**：[v33_ast_context_adapter_report.json](docs/v30/v33_ast_context_adapter_report.json) · [v33_long_horizon_planning_report.json](docs/v30/v33_long_horizon_planning_report.json) · [v33_external_audit.json](docs/v30/v33_external_audit.json) · [v33_llm_decision_loop_report.json](docs/v30/v33_llm_decision_loop_report.json) · [v33_mcp_smoke_report.json](docs/v30/v33_mcp_smoke_report.json)。
 
 ### 1.2`V3.2` 门控上下文感知 Code-Adapter、16 仓可执行绿地语料与 `H=2/3/4` 长视野规划（`9/9` 晋升、`0.0` 漂移、前端绿地 OOD `AUC 0.9167`、`H=3` 绿地全净 `0% -> 50%`）

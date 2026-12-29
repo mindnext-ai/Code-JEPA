@@ -993,6 +993,139 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             )
             self.assertNotEqual(p_base[0]["step_neural_risks"], p_ast[0]["step_neural_risks"])
 
+        # 1. Tab-timestamped GNU diff -u header strips timestamp and routes to Python AST
+        py_tab = "--- a/app.py\t2026-12-29 10:00:00\n+++ b/app.py\t2026-12-29 10:01:00\n@@ -1 +1,2 @@\n+def f(x):\n+    return x\n"
+        v_tab = extract_code_ast_telemetry(py_tab)
+        self.assertEqual(v_tab[0], 1.0)
+        self.assertEqual(v_tab[2], 1.0)
+        self.assertEqual(v_tab[3], 0.0)
+
+        # 2. Partial Python hunk (+new_start > 1) WITHOUT current_code avoids false syntax_error & falls back to res_direct
+        cur_src = (
+            "def handle(x):\n"
+            "    if x > 0:\n"
+            "        return x * 2\n"
+            "    else:\n"
+            "        return x + 1\n"
+        )
+        partial_ok = (
+            "--- a/service.py\n"
+            "+++ b/service.py\n"
+            "@@ -2,4 +2,4 @@ def handle(x):\n"
+            "     if x > 0:\n"
+            "         return x * 2\n"
+            "     else:\n"
+            "-        return x + 1\n"
+            "+        return x + 2\n"
+        )
+        partial_else_only = (
+            "--- a/service.py\n"
+            "+++ b/service.py\n"
+            "@@ -4,2 +4,2 @@ def handle(x):\n"
+            "     else:\n"
+            "-        return x + 1\n"
+            "+        return x + 2\n"
+        )
+        v_part_noctx = extract_code_ast_telemetry(partial_else_only)
+        self.assertEqual(v_part_noctx[0], 1.0)
+        self.assertEqual(v_part_noctx[2], 0.0)
+        self.assertEqual(v_part_noctx[3], 0.0)
+
+        # 3. Same partial hunk WITH current_code (raw or bundled === FILE: ... ===) reconstructs full file; syntax-breaking edit sets vec[3]=1.0
+        v_part_ok = extract_code_ast_telemetry(partial_else_only, current_code=cur_src)
+        self.assertEqual(v_part_ok[0], 1.0)
+        self.assertEqual(v_part_ok[2], 1.0)
+        self.assertEqual(v_part_ok[3], 0.0)
+        bundled_src = f"=== FILE: service.py ===\n{cur_src}"
+        v_part_bundle = extract_code_ast_telemetry(partial_else_only, current_code=bundled_src)
+        self.assertTrue(np.allclose(v_part_bundle, v_part_ok))
+        partial_syn_bad = partial_ok.replace("+        return x + 2", "+        return (x + 2")
+        v_part_bad = extract_code_ast_telemetry(partial_syn_bad, current_code=cur_src)
+        self.assertEqual(v_part_bad[0], 1.0)
+        self.assertEqual(v_part_bad[2], 0.0)
+        self.assertEqual(v_part_bad[3], 1.0)
+
+        # 4. Multi-file Python diff parses each file independently without concatenation syntax failure
+        multi_py = (
+            "--- a/m1.py\n+++ b/m1.py\n@@ -1 +1,2 @@\n+def a():\n+    return 1\n"
+            "--- a/m2.py\n+++ b/m2.py\n@@ -1 +1,2 @@\n+def b(x):\n+    return x\n"
+        )
+        v_multi = extract_code_ast_telemetry(multi_py)
+        self.assertEqual(v_multi[0], 1.0)
+        self.assertEqual(v_multi[2], 1.0)
+        self.assertEqual(v_multi[3], 0.0)
+
+        # Unparseable partial Python hunk skips both code_ast_head and code_context_head (falls back to res_direct == m_base when context head is zero)
+        ast_unparsed = torch.tensor(np.stack([v_part_noctx, v_part_noctx]), dtype=torch.float32)
+        with torch.no_grad():
+            o_part = m_ast.predict(
+                code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask,
+                topo=topo, code_ast=ast_unparsed, event_modality="code",
+            )
+            self.assertTrue(torch.equal(o_part["event_logit"], o0["event_logit"]))
+            self.assertTrue(torch.equal(o_part["event_risk"], o0["event_risk"]))
+
+            # Make code_context_head non-zero and verify pure-Python batch still skips it completely
+            m_ast.code_context_head[-1].weight.fill_(0.05)  # type: ignore[index]
+            o_ctx_only = m_base.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            o_part2 = m_ast.predict(
+                code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask,
+                topo=topo, code_ast=ast_unparsed, event_modality="code",
+            )
+            self.assertTrue(torch.equal(o_part2["event_logit"], o_ctx_only["event_logit"]))
+            m_ast.code_context_head[-1].weight.zero_()  # type: ignore[index]
+
+        # 5. Smooth tanh gate yields non-zero gradient right at code_ast_gate_strength == 0.0 (when res_direct != 0)
+        m_ast.zero_grad(set_to_none=True)
+        orig_cd_w = m_ast.code_direct_head[-1].weight.detach().clone()  # type: ignore[index]
+        with torch.no_grad():
+            m_ast.code_direct_head[-1].weight.fill_(0.05)  # type: ignore[index]
+            m_ast.code_ast_gate_strength.zero_()  # type: ignore[union-attr]
+        g_out = m_ast.predict(
+            code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask,
+            topo=topo, code_ast=ast_py, event_modality="code",
+        )
+        g_out["event_logit"].sum().backward()
+        self.assertIsNotNone(m_ast.code_ast_gate_strength.grad)  # type: ignore[union-attr]
+        self.assertGreater(abs(float(m_ast.code_ast_gate_strength.grad.item())), 0.0)  # type: ignore[union-attr]
+        with torch.no_grad():
+            m_ast.code_direct_head[-1].weight.copy_(orig_cd_w)  # type: ignore[index]
+
+        # 6. rollout() reuses code_0 across h >= 1 so code_asts[h] activates at both h=0 and h=1
+        with torch.no_grad():
+            m_ast.code_ast_gate_strength.fill_(0.5)  # type: ignore[union-attr]
+            r_base = m_base.rollout(
+                code_0=code_a, code_hunk_mask_0=mask,
+                act_codes=[act, act], act_hunk_masks=[amask, amask], topos=[topo, topo],
+                event_modality="code",
+            )
+            r_ast = m_ast.rollout(
+                code_0=code_a, code_hunk_mask_0=mask,
+                act_codes=[act, act], act_hunk_masks=[amask, amask], topos=[topo, topo],
+                code_asts=[ast_py, ast_py], event_modality="code",
+            )
+            self.assertGreater((r_ast["steps"][0]["event_logit"] - r_base["steps"][0]["event_logit"]).abs().max().item(), 1e-4)
+            self.assertGreater((r_ast["steps"][1]["event_logit"] - r_base["steps"][1]["event_logit"]).abs().max().item(), 1e-4)
+
+        # 7. Explicit --ckpt canonical tag mapping for v3.3_ast_ctx_cal
+        import sys
+        from pathlib import Path
+        repo_root = Path(__file__).resolve().parents[3]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import RTX4060GuardBundle
+        v33_path = repo_root / "data" / "code_jepa_v33_omni.pt"
+        if v33_path.exists():
+            g33 = RTX4060GuardBundle(
+                v1_ckpt=repo_root / "data" / "missing_v1.pt",
+                v2_ckpt=None,
+                v3_ckpt=None,
+                v30_ckpt=v33_path,
+            )
+            self.assertEqual(g33._candidate_v30_ckpts(), [(v33_path, "v3.3_ast_ctx_cal")])
+            self.assertEqual(g33._active_v30_checkpoint_version(), "v3.3_ast_ctx_cal")
+
 
 if __name__ == "__main__":
     unittest.main()

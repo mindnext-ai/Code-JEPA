@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 22.5,
+  "elapsed_sec": 23.1,
   "checkpoint": "data\\code_jepa_v33_omni.pt",
   "gates_measured_directly_on_checkpoint": true,
   "peak_vram_mib": 685.0,

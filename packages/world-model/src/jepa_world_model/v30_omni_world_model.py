@@ -695,27 +695,31 @@ class OmniWorldJEPAV3(nn.Module):
                 )
                 if not bool(has_ctx_bool.any().item()):
                     return res_direct, has_ctx_bool, None
-                ctx_in = torch.cat([ctx_feat, act_feat, ctx_diff, topo_t], dim=-1)
-                res_sem = res_direct + self.code_context_head(ctx_in).squeeze(-1)
                 if self.code_ast_head is not None and self.code_ast_gate is not None and code_ast is not None:
                     ast_t = code_ast.to(device=pooled_c.device, dtype=pooled_c.dtype)
                     if ast_t.ndim == 1:
                         ast_t = ast_t.unsqueeze(0)
-                    ast_active = has_ctx_bool & (ast_t[:, 0] > 0.5)
-                    sem_active = has_ctx_bool & (~ast_active)
+                    ast_valid = (ast_t[:, 2] > 0.5) | (ast_t[:, 3] > 0.5)
+                    ast_active = has_ctx_bool & (ast_t[:, 0] > 0.5) & ast_valid
+                    sem_active = has_ctx_bool & (ast_t[:, 0] <= 0.5)
+                    res = res_direct
+                    if bool(sem_active.any().item()):
+                        ctx_in = torch.cat([ctx_feat, act_feat, ctx_diff, topo_t], dim=-1)
+                        res_sem = res_direct + self.code_context_head(ctx_in).squeeze(-1)
+                        res = torch.where(sem_active, res_sem, res)
                     if bool(ast_active.any().item()):
                         gate_in = torch.cat([ast_t, topo_t[:, :7]], dim=-1)
                         gs = (
-                            self.code_ast_gate_strength.clamp(min=0.0, max=1.0).to(device=pooled_c.device, dtype=pooled_c.dtype)
+                            torch.tanh(self.code_ast_gate_strength).to(device=pooled_c.device, dtype=pooled_c.dtype)
                             if self.code_ast_gate_strength is not None
                             else 0.0
                         )
                         g_scale = 1.0 - torch.sigmoid(self.code_ast_gate(gate_in)).squeeze(-1) * gs
                         res_ast = g_scale * res_direct + self.code_ast_head(ast_t).squeeze(-1)
-                        res = torch.where(ast_active, res_ast, torch.where(sem_active, res_sem, res_direct))
-                    else:
-                        res = torch.where(has_ctx_bool, res_sem, res_direct)
+                        res = torch.where(ast_active, res_ast, res)
                     return res, sem_active, ast_active
+                ctx_in = torch.cat([ctx_feat, act_feat, ctx_diff, topo_t], dim=-1)
+                res_sem = res_direct + self.code_context_head(ctx_in).squeeze(-1)
                 res = torch.where(has_ctx_bool, res_sem, res_direct)
                 return res, has_ctx_bool, None
             return res_direct, None, None
@@ -983,8 +987,8 @@ class OmniWorldJEPAV3(nn.Module):
                 act_code=ac,
                 topo=tp,
                 act_hunk_mask=mk,
-                code=code_0 if h == 0 else None,
-                code_hunk_mask=code_hunk_mask_0 if h == 0 else None,
+                code=code_0,
+                code_hunk_mask=code_hunk_mask_0,
                 code_ast=ast_h,
                 term=term_0 if h == 0 else None,
                 term_num=term_num_0 if h == 0 else None,
@@ -1321,7 +1325,11 @@ class OmniWorldV3BeamPlanner:
                 and diff_txt.strip()
             ):
                 from .spatial_true_jepa import extract_code_ast_telemetry
-                cand_ast = torch.tensor(extract_code_ast_telemetry(diff_txt), dtype=torch.float32, device=dev).unsqueeze(0)
+                cand_ast = torch.tensor(
+                    extract_code_ast_telemetry(diff_txt, current_code=str(cand.get("current_code") or "")),
+                    dtype=torch.float32,
+                    device=dev,
+                ).unsqueeze(0)
             act_embs.append(self.model.encode_action(ac, tp, act_hunk_mask=am).squeeze(0))
             # Reuse initial code_0 context across H>=2 steps because intermediate mutated files are not materialized.
             ev_res, cm_cand, am_cand = self.model._compute_event_logit_residual_and_masks(

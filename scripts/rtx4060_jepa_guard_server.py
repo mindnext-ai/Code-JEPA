@@ -500,7 +500,7 @@ class RTX4060GuardBundle:
         event_modality: str = "auto",
     ) -> dict[str, Any] | None:
         """Unified 4-modal prediction via `OmniWorldJEPAV3` + outer orthogonal L1 gate."""
-        from jepa_world_model.spatial_true_jepa import extract_zero_truncation_diff_topology
+        from jepa_world_model.spatial_true_jepa import extract_code_ast_telemetry, extract_zero_truncation_diff_topology
         from jepa_world_model.v30_omni_world_model import score_with_orthogonal_l1
 
         if len(diff_text or "") > MAX_V30_DIFF_CHARS:
@@ -597,8 +597,11 @@ class RTX4060GuardBundle:
                 h_t, hm_t = self._encode_v30_hunks(code_enc, [txt or "empty"], max_hunks=6)
                 topo_t = torch.tensor(extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32), device=self.device)
                 if ev_mod == "code" and getattr(model, "code_ast_head", None) is not None:
-                    from jepa_world_model.spatial_true_jepa import extract_code_ast_telemetry
-                    code_ast_t = torch.tensor(extract_code_ast_telemetry(txt)[None, :], dtype=torch.float32, device=self.device)
+                    code_ast_t = torch.tensor(
+                        extract_code_ast_telemetry(txt, current_code=cur_code)[None, :],
+                        dtype=torch.float32,
+                        device=self.device,
+                    )
 
             out = model.predict(
                 code=c0_t,
@@ -789,6 +792,9 @@ class RTX4060GuardBundle:
                     torch.tensor(extract_zero_truncation_diff_topology(d).astype(np.float32), device=self.device)
                     for d in diffs
                 ]
+                use_ast = ev_mod == "code" and getattr(model, "code_ast_head", None) is not None
+                if use_ast:
+                    from jepa_world_model.spatial_true_jepa import extract_code_ast_telemetry
                 cand_actions = [
                     {
                         "name": names[i],
@@ -797,6 +803,17 @@ class RTX4060GuardBundle:
                         "act_hunk_mask": hm_all[i],
                         "topo": topos[i],
                         "term_act_num": cand_term_act_nums[i],
+                        **(
+                            {
+                                "code_ast": torch.tensor(
+                                    extract_code_ast_telemetry(diffs[i], current_code=cur_code),
+                                    dtype=torch.float32,
+                                    device=self.device,
+                                )
+                            }
+                            if use_ast
+                            else {}
+                        ),
                     }
                     for i in range(len(valid_items))
                 ]

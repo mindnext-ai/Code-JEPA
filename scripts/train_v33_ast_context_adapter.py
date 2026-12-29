@@ -266,66 +266,231 @@ def _evaluate_all(
     }
 
 
-def _run_py_4fold_group_cv(
+def _auto_fit_platt_on_oof(
+    oof_logits: np.ndarray,
+    oof_y: np.ndarray,
+    base_lt: torch.Tensor,
+    base_b: torch.Tensor,
+    *,
+    target_oof_fpr: float = 0.125,
+    grid: tuple[float, ...] = (1.0, 1.5, 2.0, 2.5, 3.0, 4.0),
+) -> tuple[float, float, float, float, float, dict[str, Any]]:
+    """Fit standard unweighted Platt scaling on strictly train-only OOF logits.
+
+    Selects the smallest `neg_weight` in `grid` whose train OOF `FPR@0.72 <= target_oof_fpr`.
+    """
+    dev = base_lt.device
+    yi = (oof_y >= 0.5).astype(int)
+    cal_l_t = torch.tensor(oof_logits, dtype=torch.float32, device=dev)
+    cal_y_t = torch.tensor(oof_y, dtype=torch.float32, device=dev)
+
+    chosen: tuple[float, float, float, float, float, dict[str, Any]] | None = None
+    sweep: list[dict[str, Any]] = []
+    for nw in grid:
+        dlt, db, eff_t, eff_b = _fit_context_platt(cal_l_t, cal_y_t, base_lt, base_b, neg_weight=nw, min_eff_temp=1.0)
+        p = 1.0 / (1.0 + np.exp(-((oof_logits + eff_b) / eff_t)))
+        fpr72 = round(float(np.mean(p[yi == 0] >= 0.72)), 4) if (yi == 0).any() else 0.0
+        tpr72 = round(float(np.mean(p[yi == 1] >= 0.72)), 4) if (yi == 1).any() else 0.0
+        acc50 = round(float(np.mean((p >= 0.5) == (yi == 1))), 4)
+        ece = _compute_ece(p, oof_y.astype(np.float32))
+        entry = {
+            "neg_weight": float(nw),
+            "eff_temp": eff_t,
+            "eff_bias": eff_b,
+            "oof_acc_at_0_5": acc50,
+            "oof_tpr_at_0_72": tpr72,
+            "oof_fpr_at_0_72": fpr72,
+            "oof_ece": ece,
+        }
+        sweep.append(entry)
+        if chosen is None and fpr72 <= target_oof_fpr + 1e-9:
+            chosen = (dlt, db, eff_t, eff_b, float(nw), entry)
+    if chosen is None:
+        nw = float(grid[-1])
+        dlt, db, eff_t, eff_b = _fit_context_platt(cal_l_t, cal_y_t, base_lt, base_b, neg_weight=nw, min_eff_temp=1.0)
+        chosen = (dlt, db, eff_t, eff_b, nw, sweep[-1])
+    dlt, db, eff_t, eff_b, nw, entry = chosen
+    metrics = {
+        "n_rows": int(len(oof_y)),
+        "roc_auc": round(float(roc_auc_score(yi, oof_logits)), 4) if len(set(yi.tolist())) == 2 else 0.0,
+        "acc_at_0_5": entry["oof_acc_at_0_5"],
+        "tpr_at_0_72": entry["oof_tpr_at_0_72"],
+        "fpr_at_0_72": entry["oof_fpr_at_0_72"],
+        "ece": entry["oof_ece"],
+        "chosen_neg_weight": nw,
+        "target_oof_fpr": float(target_oof_fpr),
+        "sweep": sweep,
+    }
+    return dlt, db, eff_t, eff_b, nw, metrics
+
+
+def _run_py_4fold_group_cv_full(
     gf_rows: list[dict[str, Any]],
-    gf_ast: np.ndarray,
-    gf_y: np.ndarray,
+    py_idx: np.ndarray,
+    base_logit: torch.Tensor,
+    ev_head_only: torch.Tensor,
+    res_direct: torch.Tensor,
+    ast_t: torch.Tensor,
+    topo_t: torch.Tensor,
+    y_all: np.ndarray,
+    *,
+    steps: int,
+    lr: float,
+    wd: float,
+    pos_weight: float,
     device: torch.device,
     seed: int = 2027,
-) -> dict[str, Any]:
-    """4-fold Group-CV strictly on the 8 Python greenfield train repos (zero OOD peeking)."""
-    tr_py_idx = np.asarray([i for i, r in enumerate(gf_rows) if r["split"] == "train" and r["kind"] == "py"], dtype=int)
-    repos = np.asarray([gf_rows[i]["repo_id"] for i in tr_py_idx])
+) -> tuple[np.ndarray, list[float]]:
+    """4-fold Group-CV across ALL 8 Python greenfield train repos using the exact smooth tanh-gate AST adapter."""
+    repos = np.asarray([gf_rows[i]["repo_id"] for i in py_idx])
     u_repos = sorted(set(repos.tolist()))
+    assert len(u_repos) == 8, f"Expected 8 PY train repos, got {u_repos}"
     folds = [set(u_repos[2 * k : 2 * k + 2]) for k in range(4)]
-    X = torch.tensor(gf_ast[tr_py_idx], device=device)
-    yt = torch.tensor(gf_y[tr_py_idx], device=device)
-    oof_l = np.zeros(len(tr_py_idx), dtype=np.float32)
+    oof_raw = np.zeros(len(py_idx), dtype=np.float32)
+    gs_folds: list[float] = []
 
     rng = np.random.default_rng(seed)
     torch.manual_seed(seed)
+    pw = torch.tensor(float(pos_weight), device=device)
     for vs in folds:
         vm = np.asarray([r in vs for r in repos])
-        fi, vi = np.where(~vm)[0], np.where(vm)[0]
-        fp_pos = fi[gf_y[tr_py_idx[fi]] >= 0.5]
-        fp_neg = fi[gf_y[tr_py_idx[fi]] < 0.5]
+        fi, vi = py_idx[~vm], py_idx[vm]
+        f_clean, f_bug = fi[y_all[fi] < 0.5], fi[y_all[fi] >= 0.5]
         by_r: dict[str, dict[int, list[int]]] = {}
         for j in fi:
-            by_r.setdefault(repos[j], {0: [], 1: []})[int(gf_y[tr_py_idx[j]])].append(int(j))
+            by_r.setdefault(gf_rows[j]["repo_id"], {0: [], 1: []})[int(y_all[j])].append(int(j))
         pairs = [(g, b) for d in by_r.values() for g in d[0] for b in d[1]]
 
         head = nn.Sequential(nn.LayerNorm(24), nn.Dropout(0.15), nn.Linear(24, 32), nn.GELU(), nn.Linear(32, 1)).to(device)
         nn.init.zeros_(head[-1].weight)
         nn.init.zeros_(head[-1].bias)
-        opt = torch.optim.AdamW(head.parameters(), lr=3e-3, weight_decay=5e-2)
-        for _ in range(180):
-            head.train()
-            opt.zero_grad()
-            bi = np.concatenate([rng.choice(fp_neg, size=16, replace=True), rng.choice(fp_pos, size=16, replace=True)])
-            lg = head(X[bi]).squeeze(-1)
-            bce = F.binary_cross_entropy_with_logits(lg, yt[bi], pos_weight=torch.tensor(0.65, device=device))
-            pi = rng.choice(len(pairs), size=24, replace=True)
-            gi = [pairs[j][0] for j in pi]
-            bbi = [pairs[j][1] for j in pi]
-            rk = F.softplus(1.0 - (head(X[bbi]).squeeze(-1) - head(X[gi]).squeeze(-1))).mean()
-            (bce + 0.4 * rk).backward()
-            opt.step()
-        head.eval()
-        with torch.no_grad():
-            oof_l[vi] = head(X[vi]).squeeze(-1).cpu().numpy()
+        gate = nn.Sequential(nn.LayerNorm(31), nn.Linear(31, 16), nn.GELU(), nn.Linear(16, 1)).to(device)
+        gs_p = nn.Parameter(torch.zeros(1, device=device))
+        params = list(head.parameters()) + list(gate.parameters()) + [gs_p]
+        opt = torch.optim.AdamW([
+            {"params": head.parameters(), "lr": lr, "weight_decay": wd},
+            {"params": gate.parameters(), "lr": lr, "weight_decay": wd},
+            {"params": [gs_p], "lr": 1.5e-2, "weight_decay": 0.0},
+        ])
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.05)
 
-    p = 1.0 / (1.0 + np.exp(-oof_l))
-    yi = (gf_y[tr_py_idx] >= 0.5).astype(int)
-    return {
-        "n_train_py_repos": len(u_repos),
-        "n_rows": int(len(tr_py_idx)),
-        "roc_auc": round(float(roc_auc_score(yi, p)), 4),
-        "tpr_at_0_72": round(float(np.mean(p[yi == 1] >= 0.72)), 4),
-        "fpr_at_0_72": round(float(np.mean(p[yi == 0] >= 0.72)), 4),
-        "mean_risk_clean": round(float(p[yi == 0].mean()), 4),
-        "mean_risk_bug": round(float(p[yi == 1].mean()), 4),
-        "falsified_top2_lora_r8_py_oof_auc": 0.4971,
-    }
+        def _fwd(ix: np.ndarray | list[int]) -> torch.Tensor:
+            gi = torch.cat([ast_t[ix], topo_t[ix, :7]], dim=-1)
+            g_scale = 1.0 - torch.sigmoid(gate(gi)).squeeze(-1) * torch.tanh(gs_p)
+            return ev_head_only[ix] + g_scale * res_direct[ix] + head(ast_t[ix]).squeeze(-1)
+
+        for _ in range(steps):
+            head.train()
+            gate.train()
+            opt.zero_grad(set_to_none=True)
+            bi = np.concatenate([rng.choice(f_clean, size=16, replace=True), rng.choice(f_bug, size=16, replace=True)])
+            bce = F.binary_cross_entropy_with_logits(_fwd(bi), torch.tensor(y_all[bi], device=device), pos_weight=pw)
+            pi = rng.choice(len(pairs), size=24, replace=True)
+            gg = [pairs[j][0] for j in pi]
+            gb = [pairs[j][1] for j in pi]
+            rk = F.softplus(1.2 - (_fwd(gb) - _fwd(gg))).mean()
+            (bce + 0.45 * rk).backward()
+            torch.nn.utils.clip_grad_norm_(params, 2.0)
+            opt.step()
+            sched.step()
+        head.eval()
+        gate.eval()
+        gs_folds.append(round(float(torch.tanh(gs_p).item()), 4))
+        with torch.no_grad():
+            oof_raw[vm] = _fwd(vi).cpu().numpy()
+
+    return oof_raw, gs_folds
+
+
+def _run_fe_4fold_loro_cv(
+    gf_rows: list[dict[str, Any]],
+    fe_idx: np.ndarray,
+    gf_base_logit: torch.Tensor,
+    gf_ctx_in: torch.Tensor,
+    gf_y: np.ndarray,
+    fe_base_logit: torch.Tensor,
+    fe_ctx_in: torch.Tensor,
+    fe_fit_pos: np.ndarray,
+    fe_fit_neg: np.ndarray,
+    fe_y: np.ndarray,
+    v28_base_logit: torch.Tensor,
+    v28_ctx_in: torch.Tensor,
+    v28_nonpy_pairs: list[tuple[int, int]],
+    *,
+    steps: int,
+    lr: float,
+    wd: float,
+    pos_weight: float,
+    device: torch.device,
+    seed: int = 2027,
+) -> np.ndarray:
+    """4-fold Leave-One-Repo-Out Group-CV across ALL 4 FE greenfield train repos jointly with OSS & v28."""
+    repos = np.asarray([gf_rows[i]["repo_id"] for i in fe_idx])
+    u_repos = sorted(set(repos.tolist()))
+    assert len(u_repos) == 4, f"Expected 4 FE train repos, got {u_repos}"
+    oof_raw = np.zeros(len(fe_idx), dtype=np.float32)
+    rng = np.random.default_rng(seed)
+    torch.manual_seed(seed)
+    pw = torch.tensor(float(pos_weight), device=device)
+
+    for vr in u_repos:
+        vm = repos == vr
+        fi, vi = fe_idx[~vm], fe_idx[vm]
+        f_clean, f_bug = fi[gf_y[fi] < 0.5], fi[gf_y[fi] >= 0.5]
+        by_r: dict[str, dict[int, list[int]]] = {}
+        for j in fi:
+            by_r.setdefault(gf_rows[j]["repo_id"], {0: [], 1: []})[int(gf_y[j])].append(int(j))
+        pairs = [(g, b) for d in by_r.values() for g in d[0] for b in d[1]]
+
+        chead = nn.Sequential(
+            nn.LayerNorm(gf_ctx_in.shape[-1]),
+            nn.Dropout(0.30),
+            nn.Linear(gf_ctx_in.shape[-1], 128),
+            nn.GELU(),
+            nn.Dropout(0.25),
+            nn.Linear(128, 32),
+            nn.GELU(),
+            nn.Linear(32, 1),
+        ).to(device)
+        nn.init.zeros_(chead[-1].weight)
+        nn.init.zeros_(chead[-1].bias)
+        opt = torch.optim.AdamW(chead.parameters(), lr=lr, weight_decay=wd)
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.05)
+
+        for _ in range(steps):
+            chead.train()
+            opt.zero_grad(set_to_none=True)
+            bi = np.concatenate([rng.choice(f_clean, size=16, replace=True), rng.choice(f_bug, size=16, replace=True)])
+            lg = gf_base_logit[bi] + chead(gf_ctx_in[bi]).squeeze(-1)
+            bce_gf = F.binary_cross_entropy_with_logits(lg, torch.tensor(gf_y[bi], device=device), pos_weight=pw)
+            pi = rng.choice(len(pairs), size=24, replace=True)
+            gg = [pairs[j][0] for j in pi]
+            gb = [pairs[j][1] for j in pi]
+            rk_gf = F.softplus(1.5 - ((gf_base_logit[gb] + chead(gf_ctx_in[gb]).squeeze(-1)) - (gf_base_logit[gg] + chead(gf_ctx_in[gg]).squeeze(-1)))).mean()
+            f_i = np.concatenate([rng.choice(fe_fit_pos, size=8, replace=True), rng.choice(fe_fit_neg, size=8, replace=True)])
+            lf = fe_base_logit[f_i] + chead(fe_ctx_in[f_i]).squeeze(-1)
+            bce_fe = F.binary_cross_entropy_with_logits(lf, torch.tensor(fe_y[f_i], device=device))
+            loss = 0.72 * bce_gf + 0.28 * bce_fe + 0.45 * rk_gf
+            if v28_nonpy_pairs:
+                vi_p = rng.choice(len(v28_nonpy_pairs), size=8, replace=True)
+                vg = [v28_nonpy_pairs[j][0] for j in vi_p]
+                vb = [v28_nonpy_pairs[j][1] for j in vi_p]
+                lv_g = v28_base_logit[vg] + chead(v28_ctx_in[vg]).squeeze(-1)
+                lv_b = v28_base_logit[vb] + chead(v28_ctx_in[vb]).squeeze(-1)
+                bce_nv = 0.5 * (
+                    F.binary_cross_entropy_with_logits(lv_g, torch.zeros_like(lv_g))
+                    + F.binary_cross_entropy_with_logits(lv_b, torch.ones_like(lv_b))
+                )
+                loss = loss + 0.15 * bce_nv
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(chead.parameters(), 2.0)
+            opt.step()
+            sched.step()
+        chead.eval()
+        with torch.no_grad():
+            oof_raw[vm] = (gf_base_logit[vi] + chead(gf_ctx_in[vi]).squeeze(-1)).cpu().numpy()
+
+    return oof_raw
 
 
 def main() -> None:
@@ -334,13 +499,12 @@ def main() -> None:
     parser.add_argument("--py-lr", type=float, default=3e-3)
     parser.add_argument("--py-wd", type=float, default=5e-2)
     parser.add_argument("--py-pos-weight", type=float, default=0.65)
-    parser.add_argument("--py-cal-neg-weight", type=float, default=4.0)
     parser.add_argument("--py-w-v28", type=float, default=0.20)
     parser.add_argument("--fe-steps", type=int, default=240)
     parser.add_argument("--fe-lr", type=float, default=3e-4)
     parser.add_argument("--fe-wd", type=float, default=1e-2)
     parser.add_argument("--fe-pos-weight", type=float, default=0.75)
-    parser.add_argument("--fe-cal-neg-weight", type=float, default=0.65)
+    parser.add_argument("--target-oof-fpr", type=float, default=0.125)
     parser.add_argument("--seed", type=int, default=2027)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -352,7 +516,7 @@ def main() -> None:
 
     print(
         f"[V3.3 Decoupled AST+Sem] Loading UniXcoder & datasets on {device} "
-        f"(py_pw={args.py_pos_weight}, py_cal_nw={args.py_cal_neg_weight}, fe_pw={args.fe_pos_weight}, fe_cal_nw={args.fe_cal_neg_weight}) ...",
+        f"(py_pw={args.py_pos_weight}, fe_pw={args.fe_pos_weight}, target_oof_fpr={args.target_oof_fpr}) ...",
         flush=True,
     )
     enc = FrozenCodeEncoder("microsoft/unixcoder-base", device)
@@ -451,15 +615,19 @@ def main() -> None:
     v28_ctx_h, v28_ctx_hm = _encode_hunks(enc, v28_ctx_texts, max_hunks=4)
     v28_tr_h, v28_tr_hm = _encode_hunks(enc, v28_tr_diffs, max_hunks=6)
     v28_tr_tp = np.stack([extract_zero_truncation_diff_topology(d) for d in v28_tr_diffs]).astype(np.float32)
-    v28_tr_ast = np.stack([extract_code_ast_telemetry(d) for d in v28_tr_diffs]).astype(np.float32)
+    v28_tr_ast = np.stack([extract_code_ast_telemetry(d, current_code=c) for d, c in zip(v28_tr_diffs, v28_ctx_texts)]).astype(np.float32)
     v28_tr_y = np.asarray([1.0 if r["direction"] == "reverse_bug" else 0.0 for r in v28_tr_rows], dtype=np.float32)
     all_v28_pairs = _group_v28_train_pairs(v28_tr_rows)
     perm_vp = rng.permutation(len(all_v28_pairs))
     n_vp_val = max(20, int(0.10 * len(perm_vp)))
-    v28_val_idx = np.asarray([idx for j in perm_vp[:n_vp_val] for idx in all_v28_pairs[j]], dtype=int)
-    v28_val_py_idx = v28_val_idx[v28_tr_ast[v28_val_idx, 0] > 0.5]
     v28_fit_pairs = [all_v28_pairs[j] for j in perm_vp[n_vp_val:]]
-    v28_py_pairs = [(g, b) for g, b in v28_fit_pairs if v28_tr_ast[g, 0] > 0.5]
+    v28_py_pairs = [
+        (g, b)
+        for g, b in v28_fit_pairs
+        if v28_tr_ast[g, 0] > 0.5
+        and ((v28_tr_ast[g, 2] > 0.5) or (v28_tr_ast[g, 3] > 0.5))
+        and ((v28_tr_ast[b, 2] > 0.5) or (v28_tr_ast[b, 3] > 0.5))
+    ]
     v28_nonpy_pairs = [(g, b) for g, b in v28_fit_pairs if v28_tr_ast[g, 0] <= 0.5]
 
     feat_tr = [r for r in _load_jsonl(V30E_FEAT_JSONL) if r.get("split") == "train"]
@@ -479,26 +647,24 @@ def main() -> None:
     fe_val_idx = np.asarray([i for i, r in enumerate(oss_fe_rows) if str(r["app"]) in oss_val_apps], dtype=int)
 
     gf_rows = _load_jsonl(GF_JSONL)
-    gf_val_repos = {"GF_PY_WAL_COMPACT", "GF_FE_NOTIF_CENTER"}
     gf_ctx_h, gf_ctx_hm = _encode_hunks(enc, [r["starter_code"] for r in gf_rows], max_hunks=4)
     gf_act_h, gf_act_hm = _encode_hunks(enc, [r["diff"] for r in gf_rows], max_hunks=6)
     gf_t = np.stack([np.asarray(r["topo_24"], dtype=np.float32) for r in gf_rows]).astype(np.float32)
-    gf_ast = np.stack([extract_code_ast_telemetry(r["diff"]) for r in gf_rows]).astype(np.float32)
+    gf_ast = np.stack([extract_code_ast_telemetry(r["diff"], current_code=r["starter_code"]) for r in gf_rows]).astype(np.float32)
     gf_y = np.asarray([float(r["exec_fail"]) for r in gf_rows], dtype=np.float32)
     gf_is_py = np.asarray([r["kind"] == "py" for r in gf_rows], dtype=bool)
-    gf_fit_idx = np.asarray([i for i, r in enumerate(gf_rows) if r["split"] == "train" and r["repo_id"] not in gf_val_repos], dtype=int)
-    gf_val_idx = np.asarray([i for i, r in enumerate(gf_rows) if r["split"] == "train" and r["repo_id"] in gf_val_repos], dtype=int)
+    gf_tr_idx = np.asarray([i for i, r in enumerate(gf_rows) if r["split"] == "train"], dtype=int)
     gf_ood_idx = np.asarray([i for i, r in enumerate(gf_rows) if r["split"] == "ood"], dtype=int)
 
-    gf_py_clean = gf_fit_idx[gf_is_py[gf_fit_idx] & (gf_y[gf_fit_idx] < 0.5)]
-    gf_py_bug = gf_fit_idx[gf_is_py[gf_fit_idx] & (gf_y[gf_fit_idx] >= 0.5)]
-    gf_fe_clean = gf_fit_idx[(~gf_is_py[gf_fit_idx]) & (gf_y[gf_fit_idx] < 0.5)]
-    gf_fe_bug = gf_fit_idx[(~gf_is_py[gf_fit_idx]) & (gf_y[gf_fit_idx] >= 0.5)]
-    gf_val_py = gf_val_idx[gf_is_py[gf_val_idx]]
-    gf_val_fe = gf_val_idx[~gf_is_py[gf_val_idx]]
+    gf_py_idx = gf_tr_idx[gf_is_py[gf_tr_idx]]
+    gf_fe_idx = gf_tr_idx[~gf_is_py[gf_tr_idx]]
+    gf_py_clean = gf_py_idx[gf_y[gf_py_idx] < 0.5]
+    gf_py_bug = gf_py_idx[gf_y[gf_py_idx] >= 0.5]
+    gf_fe_clean = gf_fe_idx[gf_y[gf_fe_idx] < 0.5]
+    gf_fe_bug = gf_fe_idx[gf_y[gf_fe_idx] >= 0.5]
 
     gf_by_repo: dict[str, dict[str, list[int]]] = {}
-    for idx in gf_fit_idx.tolist():
+    for idx in gf_tr_idx.tolist():
         bucket = "bad" if gf_y[idx] >= 0.5 else "good"
         gf_by_repo.setdefault(str(gf_rows[idx]["repo_id"]), {"good": [], "bad": []})[bucket].append(idx)
     gf_py_pairs = [(g, b) for rid, d in gf_by_repo.items() if rid.startswith("GF_PY") for g in d["good"] for b in d["bad"]]
@@ -512,20 +678,16 @@ def main() -> None:
     }
 
     print(
-        f"[V3.3] Splits: v28_py_pairs={len(v28_py_pairs)} v28_nonpy_pairs={len(v28_nonpy_pairs)} "
-        f"v28_val_py={len(v28_val_py_idx)} fe_fit={len(fe_fit_idx)} fe_val={len(fe_val_idx)} "
-        f"gf_py(c={len(gf_py_clean)},b={len(gf_py_bug)},pairs={len(gf_py_pairs)}) "
-        f"gf_fe(c={len(gf_fe_clean)},b={len(gf_fe_bug)},pairs={len(gf_fe_pairs)}) "
-        f"gf_val(py={len(gf_val_py)},fe={len(gf_val_fe)})",
+        f"[V3.3] Splits (strictly train-only nested Group-CV): "
+        f"v28_py_ast_valid_pairs={len(v28_py_pairs)} v28_nonpy_pairs={len(v28_nonpy_pairs)} "
+        f"fe_fit={len(fe_fit_idx)} fe_val={len(fe_val_idx)} "
+        f"gf_py(n={len(gf_py_idx)},c={len(gf_py_clean)},b={len(gf_py_bug)},pairs={len(gf_py_pairs)}) "
+        f"gf_fe(n={len(gf_fe_idx)},c={len(gf_fe_clean)},b={len(gf_fe_bug)},pairs={len(gf_fe_pairs)})",
         flush=True,
     )
     del enc
     if device.type == "cuda":
         torch.cuda.empty_cache()
-
-    # Train-only 4-fold Group-CV check on the 8 Python greenfield train repos
-    py_4fold_cv = _run_py_4fold_group_cv(gf_rows, gf_ast, gf_y, device, seed=args.seed)
-    print(f"[V3.3 Train 4-Fold PY Group-CV] {py_4fold_cv}", flush=True)
 
     # Load frozen V3.1 into V3.3 architecture (zero-init code_context_* & code_ast_* -> exact parity!)
     base_ckpt = torch.load(BASE_V31_CKPT, map_location=device, weights_only=True)
@@ -537,6 +699,70 @@ def main() -> None:
     missing, unexpected = model.load_state_dict(base_ckpt["state_dict"], strict=False)
     assert all(k.startswith(("code_context_", "code_ast_")) for k in missing) and not unexpected, (missing, unexpected)
     before_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    model.eval()
+
+    # Precompute frozen V3.1 logits & context inputs for fast strictly train-only nested Group-CV calibration
+    with torch.no_grad():
+        def _precomp(ch_np, chm_np, ah_np, ahm_np, tp_np):
+            bl_parts, ev_parts, rd_parts, ci_parts = [], [], [], []
+            for s in range(0, len(tp_np), 64):
+                e = s + 64
+                ch_t = torch.tensor(ch_np[s:e], device=device)
+                chm_t = torch.tensor(chm_np[s:e], device=device)
+                ah_t = torch.tensor(ah_np[s:e], device=device)
+                ahm_t = torch.tensor(ahm_np[s:e], device=device)
+                tp_t = torch.tensor(tp_np[s:e], device=device)
+                bl = model.predict(
+                    code=ch_t, code_hunk_mask=chm_t,
+                    act_code=ah_t, act_hunk_mask=ahm_t, topo=tp_t,
+                    event_modality="code",
+                )["event_logit"].float()
+                pooled_c = model.code_direct_pool(ah_t, hunk_mask=ahm_t)
+                rd = model.code_direct_head(torch.cat([pooled_c, tp_t], dim=-1)).squeeze(-1).float()
+                cf, af, cd, _ = model._compute_code_context_features_and_mask(
+                    code=ch_t, code_hunk_mask=chm_t, act_code=ah_t, act_hunk_mask=ahm_t, pooled_c=pooled_c
+                )
+                bl_parts.append(bl)
+                ev_parts.append(bl - rd)
+                rd_parts.append(rd)
+                ci_parts.append(torch.cat([cf, af, cd, tp_t], dim=-1).float())
+            return torch.cat(bl_parts), torch.cat(ev_parts), torch.cat(rd_parts), torch.cat(ci_parts)
+
+        gf_base_logit, gf_ev_only, gf_res_direct, gf_ctx_in = _precomp(gf_ctx_h, gf_ctx_hm, gf_act_h, gf_act_hm, gf_t)
+        fe_base_logit, _, _, fe_ctx_in = _precomp(fe_ctx_h, fe_ctx_hm, fe_h, fe_hm, fe_t)
+        v28_base_logit, _, _, v28_ctx_in = _precomp(v28_ctx_h, v28_ctx_hm, v28_tr_h, v28_tr_hm, v28_tr_tp)
+        gf_ast_t = torch.tensor(gf_ast, device=device)
+        gf_t_t = torch.tensor(gf_t, device=device)
+
+    # Strictly train-only 4-fold Group-CV across ALL 8 Python greenfield train repos
+    py_oof_logits, py_gs_folds = _run_py_4fold_group_cv_full(
+        gf_rows, gf_py_idx, gf_base_logit, gf_ev_only, gf_res_direct, gf_ast_t, gf_t_t, gf_y,
+        steps=args.py_steps, lr=args.py_lr, wd=args.py_wd, pos_weight=args.py_pos_weight,
+        device=device, seed=args.seed,
+    )
+    py_dlt, py_db, py_eff_t, py_eff_b, py_chosen_nw, py_4fold_cv = _auto_fit_platt_on_oof(
+        py_oof_logits, gf_y[gf_py_idx], model.event_log_temps["code"], model.event_logit_bias["code"],
+        target_oof_fpr=args.target_oof_fpr,
+    )
+    py_4fold_cv["n_train_py_repos"] = 8
+    py_4fold_cv["gate_strength_folds"] = py_gs_folds
+    py_4fold_cv["falsified_top2_lora_r8_py_oof_auc"] = 0.4971
+    print(f"[V3.3 Train 4-Fold PY Group-CV Auto-Cal] { {k: v for k, v in py_4fold_cv.items() if k != 'sweep'} }", flush=True)
+
+    # Strictly train-only 4-fold LORO Group-CV across ALL 4 Frontend greenfield train repos
+    fe_oof_logits = _run_fe_4fold_loro_cv(
+        gf_rows, gf_fe_idx, gf_base_logit, gf_ctx_in, gf_y,
+        fe_base_logit, fe_ctx_in, fe_fit_pos, fe_fit_neg, fe_y,
+        v28_base_logit, v28_ctx_in, v28_nonpy_pairs,
+        steps=args.fe_steps, lr=args.fe_lr, wd=args.fe_wd, pos_weight=args.fe_pos_weight,
+        device=device, seed=args.seed,
+    )
+    fe_dlt, fe_db, fe_eff_t, fe_eff_b, fe_chosen_nw, fe_4fold_cv = _auto_fit_platt_on_oof(
+        fe_oof_logits, gf_y[gf_fe_idx], model.event_log_temps["code"], model.event_logit_bias["code"],
+        target_oof_fpr=args.target_oof_fpr,
+    )
+    fe_4fold_cv["n_train_fe_repos"] = 4
+    print(f"[V3.3 Train 4-Fold FE LORO-CV Auto-Cal] { {k: v for k, v in fe_4fold_cv.items() if k != 'sweep'} }", flush=True)
 
     before_metrics = _evaluate_all(
         model, device=device, eval_data=eval_data, quad=quad, q_png=q_png,
@@ -642,47 +868,14 @@ def main() -> None:
         sched_py.step()
         py_losses.append(float(loss.item()))
         if (st + 1) in (1, 130, args.py_steps):
-            gs_now = float(model.code_ast_gate_strength.clamp(0.0, 1.0).item())
+            gs_now = float(torch.tanh(model.code_ast_gate_strength).item())
             print(f"  [Stage A PY step {st+1:03d}/{args.py_steps}] loss={np.mean(py_losses[-20:]):.4f} gate_strength={gs_now:.3f}", flush=True)
 
-    # Calibrate Python AST adapter strictly on unseen internal Python validation groups
-    model.eval()
-    gf_val_py_bal = _balance_indices(gf_val_py, gf_y, rng)
-    with torch.no_grad():
-        py_cal_gf_l = model.predict(
-            code=torch.tensor(gf_ctx_h[gf_val_py_bal], device=device),
-            code_hunk_mask=torch.tensor(gf_ctx_hm[gf_val_py_bal], device=device),
-            act_code=torch.tensor(gf_act_h[gf_val_py_bal], device=device),
-            act_hunk_mask=torch.tensor(gf_act_hm[gf_val_py_bal], device=device),
-            topo=torch.tensor(gf_t[gf_val_py_bal], device=device),
-            code_ast=torch.tensor(gf_ast[gf_val_py_bal], device=device),
-            event_modality="code",
-        )["event_logit"].float()
-        py_cal_gf_y = torch.tensor(gf_y[gf_val_py_bal], device=device)
-        if len(v28_val_py_idx) > 0:
-            py_cal_v_l = model.predict(
-                code=torch.tensor(v28_ctx_h[v28_val_py_idx], device=device),
-                code_hunk_mask=torch.tensor(v28_ctx_hm[v28_val_py_idx], device=device),
-                act_code=torch.tensor(v28_tr_h[v28_val_py_idx], device=device),
-                act_hunk_mask=torch.tensor(v28_tr_hm[v28_val_py_idx], device=device),
-                topo=torch.tensor(v28_tr_tp[v28_val_py_idx], device=device),
-                code_ast=torch.tensor(v28_tr_ast[v28_val_py_idx], device=device),
-                event_modality="code",
-            )["event_logit"].float()
-            py_cal_v_y = torch.tensor(v28_tr_y[v28_val_py_idx], device=device)
-            py_cal_l = torch.cat([py_cal_gf_l, py_cal_gf_l, py_cal_gf_l, py_cal_v_l], dim=0)
-            py_cal_y = torch.cat([py_cal_gf_y, py_cal_gf_y, py_cal_gf_y, py_cal_v_y], dim=0)
-        else:
-            py_cal_l, py_cal_y = py_cal_gf_l, py_cal_gf_y
-
-    py_dlt, py_db, py_eff_t, py_eff_b = _fit_context_platt(
-        py_cal_l, py_cal_y, model.event_log_temps["code"], model.event_logit_bias["code"],
-        neg_weight=args.py_cal_neg_weight, min_eff_temp=1.0,
-    )
+    # Install strictly train-only 4-fold Group-CV auto-calibrated Platt parameters for Python AST adapter
     with torch.no_grad():
         model.code_ast_log_temp.fill_(py_dlt)
         model.code_ast_logit_bias.fill_(py_db)
-    print(f"  [Stage A PY OOF Cal] dlt={py_dlt} db={py_db} -> eff_T={py_eff_t} eff_bias={py_eff_b}", flush=True)
+    print(f"  [Stage A PY Nested-OOF Cal] nw={py_chosen_nw} dlt={py_dlt} db={py_db} -> eff_T={py_eff_t} eff_bias={py_eff_b}", flush=True)
 
     # =========================================================================
     # Stage B: Decoupled Frontend / Non-Python Semantic Context Branch
@@ -768,44 +961,12 @@ def main() -> None:
         if (st + 1) in (1, 120, args.fe_steps):
             print(f"  [Stage B FE step {st+1:03d}/{args.fe_steps}] loss={np.mean(fe_losses[-20:]):.4f}", flush=True)
 
-    # Calibrate FE semantic context adapter strictly on unseen internal Frontend validation groups
+    # Install strictly train-only 4-fold LORO Group-CV auto-calibrated Platt parameters for FE semantic context adapter
     model.eval()
-    fe_val_bal = _balance_indices(fe_val_idx, fe_y, rng)
-    gf_val_fe_bal = _balance_indices(gf_val_fe, gf_y, rng)
-    with torch.no_grad():
-        cal_fe_l = model.predict(
-            code=torch.tensor(fe_ctx_h[fe_val_bal], device=device),
-            code_hunk_mask=torch.tensor(fe_ctx_hm[fe_val_bal], device=device),
-            act_code=torch.tensor(fe_h[fe_val_bal], device=device),
-            act_hunk_mask=torch.tensor(fe_hm[fe_val_bal], device=device),
-            topo=torch.tensor(fe_t[fe_val_bal], device=device),
-            code_ast=torch.tensor(fe_ast[fe_val_bal], device=device),
-            event_modality="code",
-        )["event_logit"].float()
-        cal_fe_y = torch.tensor(fe_y[fe_val_bal], device=device)
-
-        cal_gf_fe_l = model.predict(
-            code=torch.tensor(gf_ctx_h[gf_val_fe_bal], device=device),
-            code_hunk_mask=torch.tensor(gf_ctx_hm[gf_val_fe_bal], device=device),
-            act_code=torch.tensor(gf_act_h[gf_val_fe_bal], device=device),
-            act_hunk_mask=torch.tensor(gf_act_hm[gf_val_fe_bal], device=device),
-            topo=torch.tensor(gf_t[gf_val_fe_bal], device=device),
-            code_ast=torch.tensor(gf_ast[gf_val_fe_bal], device=device),
-            event_modality="code",
-        )["event_logit"].float()
-        cal_gf_fe_y = torch.tensor(gf_y[gf_val_fe_bal], device=device)
-
-        fe_cal_l = torch.cat([cal_fe_l, cal_gf_fe_l, cal_gf_fe_l, cal_gf_fe_l], dim=0)
-        fe_cal_y = torch.cat([cal_fe_y, cal_gf_fe_y, cal_gf_fe_y, cal_gf_fe_y], dim=0)
-
-    fe_dlt, fe_db, fe_eff_t, fe_eff_b = _fit_context_platt(
-        fe_cal_l, fe_cal_y, model.event_log_temps["code"], model.event_logit_bias["code"],
-        neg_weight=args.fe_cal_neg_weight, min_eff_temp=1.0,
-    )
     with torch.no_grad():
         model.code_context_log_temp.fill_(fe_dlt)
         model.code_context_logit_bias.fill_(fe_db)
-    print(f"  [Stage B FE OOF Cal] dlt={fe_dlt} db={fe_db} -> eff_T={fe_eff_t} eff_bias={fe_eff_b}", flush=True)
+    print(f"  [Stage B FE Nested-OOF Cal] nw={fe_chosen_nw} dlt={fe_dlt} db={fe_db} -> eff_T={fe_eff_t} eff_bias={fe_eff_b}", flush=True)
 
     after_sd = {k: v.detach().cpu() for k, v in model.state_dict().items()}
     drift = _max_non_adapter_drift(before_sd, after_sd)
@@ -850,24 +1011,26 @@ def main() -> None:
     run_id = uuid.uuid4().hex[:12]
 
     calib_info = {
+        "method": "train_only_nested_group_cv_auto_fpr",
+        "target_oof_fpr": float(args.target_oof_fpr),
         "py_ast_adapter": {
             "delta_log_temp": py_dlt,
             "delta_bias": py_db,
             "effective_temperature": py_eff_t,
             "effective_bias": py_eff_b,
-            "gate_strength": round(float(model.code_ast_gate_strength.clamp(0.0, 1.0).item()), 4),
-            "cal_neg_weight": float(args.py_cal_neg_weight),
-            "n_gf_val_py_bal": int(len(gf_val_py_bal)),
-            "n_v28_val_py": int(len(v28_val_py_idx)),
+            "gate_strength": round(float(torch.tanh(model.code_ast_gate_strength).item()), 4),
+            "cal_neg_weight": float(py_chosen_nw),
+            "n_oof_rows": int(len(gf_py_idx)),
+            "n_oof_repos": 8,
         },
         "fe_semantic_context_adapter": {
             "delta_log_temp": fe_dlt,
             "delta_bias": fe_db,
             "effective_temperature": fe_eff_t,
             "effective_bias": fe_eff_b,
-            "cal_neg_weight": float(args.fe_cal_neg_weight),
-            "n_fe_val_bal": int(len(fe_val_bal)),
-            "n_gf_val_fe_bal": int(len(gf_val_fe_bal)),
+            "cal_neg_weight": float(fe_chosen_nw),
+            "n_oof_rows": int(len(gf_fe_idx)),
+            "n_oof_repos": 4,
         },
     }
 
@@ -907,6 +1070,7 @@ def main() -> None:
         "max_abs_non_code_drift": drift,
         "peak_vram_mib": peak_vram_mib,
         "train_py_4fold_group_cv": py_4fold_cv,
+        "train_fe_4fold_loro_cv": fe_4fold_cv,
         "calibration": calib_info,
         "gates": gates,
         "before_v31": before_metrics,
@@ -917,7 +1081,8 @@ def main() -> None:
         "promoted": promoted,
         "gates_passed": f"{sum(gates.values())}/{len(gates)}",
         "gates": gates,
-        "train_py_4fold_group_cv": py_4fold_cv,
+        "train_py_4fold_group_cv": {k: v for k, v in py_4fold_cv.items() if k != "sweep"},
+        "train_fe_4fold_loro_cv": {k: v for k, v in fe_4fold_cv.items() if k != "sweep"},
         "calib": calib_info,
         "before_m6_l1": before_metrics["macro_6_plus_l1"],
         "after_m6_l1": after_metrics["macro_6_plus_l1"],
