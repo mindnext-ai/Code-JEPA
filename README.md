@@ -768,3 +768,5 @@ node --test packages\dsh-jepa-plugin\tests\plugin.test.ts
 ```
 
 > **说明**：仓库已包含全部 **29 份自研训练好的 JEPA 模型权重**（**26 份** `data/*.pt` 与 **3 份** `data/code_jepa_v*.npz`，单文件均 `< 95 MiB`）、全部核心源码、评测脚本、实验日志（`data/last_*.json` / `docs/v27/*.json` / `docs/v28/*.json` / `docs/v29/*.json` / `*.jsonl`）、PDF 研究报告及全部测试对比截图；仅排除 `.env` 密钥、`vendor/` 第三方环境及 `577 MB` 公开预训练底座 `openai/clip-vit-base-patch32` 缓存。
+
+本仓库仅供学习研究，未经作者许可不得复制、商用或用于参赛。
