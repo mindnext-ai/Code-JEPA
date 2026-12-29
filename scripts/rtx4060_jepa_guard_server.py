@@ -167,6 +167,7 @@ class RTX4060GuardBundle:
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
         self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
+        self._v32_ckpt = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
         self._v31_ckpt = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
         self._v30e_ckpt = REPO_ROOT / "data" / "code_jepa_v30e_omni.pt"
         self._v30d_ckpt = REPO_ROOT / "data" / "code_jepa_v30d_omni.pt"
@@ -293,6 +294,7 @@ class RTX4060GuardBundle:
         return [
             (p, tag)
             for p, tag in (
+                (self._v32_ckpt, "v3.2_ctx_greenfield_cal"),
                 (self._v31_ckpt, "v3.1_code_cal_noisy_or"),
                 (self._v30e_ckpt, "v3.0e_dom_fp_fix"),
                 (self._v30d_ckpt, "v3.0d_term_code_adapters"),
