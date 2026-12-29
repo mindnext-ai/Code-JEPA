@@ -7,6 +7,7 @@ Zero-leakage, 0 paid APIs:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -41,6 +42,7 @@ from train_v30b_oss_dom_continual import (  # noqa: E402
 
 V31_CKPT = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
 V32_CKPT = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
+V33_CKPT = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
 GF_JSONL = REPO_ROOT / "data" / "v32_greenfield_exec_corpus.jsonl"
 OUT_JSON = REPO_ROOT / "docs" / "v30" / "v32_long_horizon_planning_report.json"
 
@@ -150,6 +152,9 @@ def _bench_greenfield_h3(model: OmniWorldJEPAV3, device: torch.device, gf_ood_re
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", type=Path, default=OUT_JSON)
+    args = parser.parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     q_rows = _load_jsonl(QUAD_JSONL)
     h1_rows = [r for r in q_rows if r["horizon"] == 1]
@@ -194,7 +199,7 @@ def main() -> None:
         torch.cuda.empty_cache()
 
     results: dict[str, Any] = {}
-    for tag, p in (("v31", V31_CKPT), ("v32", V32_CKPT)):
+    for tag, p in (("v31", V31_CKPT), ("v32", V32_CKPT), ("v33", V33_CKPT)):
         if not p.exists():
             continue
         m = _load_model(p, device)
@@ -207,7 +212,7 @@ def main() -> None:
         if device.type == "cuda":
             torch.cuda.empty_cache()
 
-    _atomic_write_json(OUT_JSON, results)
+    _atomic_write_json(args.out, results)
     print(json.dumps(results, indent=2, ensure_ascii=False))
 
 

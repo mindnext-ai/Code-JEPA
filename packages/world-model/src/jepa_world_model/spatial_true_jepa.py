@@ -155,6 +155,327 @@ def extract_zero_truncation_diff_topology(diff_text: str) -> np.ndarray:
     return vec
 
 
+CODE_AST_DIM = 24
+
+
+def _apply_unified_diff_to_source(current_code: str, diff_text: str) -> str | None:
+    """Apply a single-file unified diff to `current_code` in memory.
+
+    Supports exact or +-3-line fuzzy alignment on context/removed lines.
+    Returns `None` if no hunks exist, multiple files are touched, or alignment fails.
+    """
+    import re
+
+    hunk_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+    lines = (diff_text or "").splitlines()
+    files_seen: set[str] = set()
+    hunks: list[tuple[int, list[str]]] = []
+    cur_start: int | None = None
+    cur_body: list[str] = []
+
+    for raw in lines:
+        if raw.startswith("+++ "):
+            fn = raw[4:].split("\t", 1)[0].strip()
+            if fn and fn != "/dev/null":
+                files_seen.add(fn)
+            continue
+        if raw.startswith(("--- ", "diff --git", "index ")):
+            continue
+        m = hunk_re.match(raw)
+        if m:
+            if cur_start is not None:
+                hunks.append((cur_start, cur_body))
+            cur_start = int(m.group(1))
+            cur_body = []
+            continue
+        if cur_start is not None:
+            if raw.startswith(("+", "-", " ")):
+                cur_body.append(raw)
+            elif raw.startswith("\\ No newline"):
+                continue
+
+    if cur_start is not None:
+        hunks.append((cur_start, cur_body))
+    if not hunks or len(files_seen) > 1:
+        return None
+
+    src_text = current_code or ""
+    if "=== FILE:" in src_text:
+        target_name = next(iter(files_seen), "")
+        target_base = target_name.rsplit("/", 1)[-1]
+        if target_base.startswith(("a/", "b/")):
+            target_base = target_base[2:]
+        sections: dict[str, list[str]] = {}
+        cur_key: str | None = None
+        for ln in src_text.splitlines():
+            m_hdr = re.match(r"^=== FILE:\s*(.+?)\s*===\s*$", ln)
+            if m_hdr:
+                cur_key = m_hdr.group(1).strip().rsplit("/", 1)[-1]
+                sections[cur_key] = []
+            elif cur_key is not None:
+                sections[cur_key].append(ln)
+        if not sections:
+            return None
+        if target_base in sections:
+            out = sections[target_base]
+        elif len(sections) == 1:
+            out = next(iter(sections.values()))
+        else:
+            return None
+    else:
+        out = src_text.splitlines()
+    offset = 0
+    for old_start, body in hunks:
+        expect = [ln[1:] for ln in body if ln[0] in (" ", "-")]
+        replace = [ln[1:] for ln in body if ln[0] in (" ", "+")]
+        base_idx = max(0, old_start - 1 + offset)
+        matched_idx: int | None = None
+        if not expect:
+            matched_idx = min(len(out), base_idx)
+        else:
+            candidates = [0]
+            for d in range(1, 4):
+                candidates.extend((d, -d))
+            for d in candidates:
+                pos = base_idx + d
+                if 0 <= pos and pos + len(expect) <= len(out):
+                    if out[pos : pos + len(expect)] == expect:
+                        matched_idx = pos
+                        break
+        if matched_idx is None:
+            return None
+        out[matched_idx : matched_idx + len(expect)] = replace
+        offset += len(replace) - len(expect)
+    return "\n".join(out)
+
+
+def extract_code_ast_telemetry(diff_text: str, current_code: str = "") -> np.ndarray:
+    """Extract a 24-dim pure structural Python AST telemetry vector from a unified diff.
+
+    Uses Python stdlib `ast` only (zero supervised labels, zero test keywords).
+    Strips GNU `diff -u` tab timestamps from `+++ ` headers, parses each `.py` file
+    independently, reconstructs full single-file Python source via `current_code` when
+    possible, and avoids flagging unparseable partial hunks (`+new_start > 1`) as syntax errors.
+    Non-Python diffs return `vec[0]=0.0, vec[1]=is_fe, vec[2:]=0.0`.
+    """
+    import ast
+    import re
+    import textwrap
+
+    hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+    saw_hdr = False
+    is_py = False
+    is_fe = False
+    py_chunks: list[tuple[list[str], int]] = []
+    cur_lines: list[str] | None = None
+    cur_min_new_start = 10**9
+    saw_hunk_in_file = False
+    no_hdr_lines: list[str] = []
+
+    def _flush_cur() -> None:
+        nonlocal cur_lines, cur_min_new_start, saw_hunk_in_file
+        if cur_lines is not None:
+            min_s = cur_min_new_start if saw_hunk_in_file else 1
+            py_chunks.append((cur_lines, min_s))
+        cur_lines = None
+        cur_min_new_start = 10**9
+        saw_hunk_in_file = False
+
+    for raw in (diff_text or "").splitlines():
+        if raw.startswith("+++ "):
+            _flush_cur()
+            saw_hdr = True
+            fn = raw[4:].split("\t", 1)[0].strip()
+            if fn.endswith(".py"):
+                is_py = True
+                cur_lines = []
+            elif any(fn.endswith(ext) for ext in (".html", ".css", ".js", ".jsx", ".ts", ".tsx")):
+                is_fe = True
+            continue
+        if raw.startswith(("--- ", "diff --git", "index ")):
+            continue
+        if raw.startswith("@@ "):
+            m = hunk_re.match(raw)
+            if m and cur_lines is not None:
+                ns = int(m.group(1))
+                saw_hunk_in_file = True
+                if ns < cur_min_new_start:
+                    cur_min_new_start = ns
+            continue
+        if saw_hdr:
+            if cur_lines is not None and (raw.startswith("+") or raw.startswith(" ")):
+                cur_lines.append(raw[1:])
+        else:
+            if raw.startswith("+") or raw.startswith(" "):
+                no_hdr_lines.append(raw[1:])
+
+    _flush_cur()
+
+    if not saw_hdr:
+        no_hdr_src = "\n".join(no_hdr_lines)
+        if "def " in no_hdr_src or "import " in no_hdr_src:
+            is_py = True
+            py_chunks = [(no_hdr_lines, 1)]
+
+    vec = np.zeros(CODE_AST_DIM, dtype=np.float32)
+    vec[0] = 1.0 if is_py else 0.0
+    vec[1] = 1.0 if is_fe else 0.0
+    if not is_py:
+        return vec
+
+    parse_targets: list[tuple[str, int]] = []
+    if (current_code or "").strip() and len(py_chunks) == 1:
+        patched = _apply_unified_diff_to_source(current_code, diff_text)
+        if patched is not None and patched.strip():
+            parse_targets = [(patched, 1)]
+    if not parse_targets:
+        parse_targets = [("\n".join(lns), min_s) for lns, min_s in py_chunks if "\n".join(lns).strip()]
+
+    if not parse_targets:
+        return vec
+
+    parsed_trees: list[ast.AST] = []
+    total_src_lines = 0
+    any_syntax_err = False
+    for src, min_s in parse_targets:
+        tree: ast.AST | None = None
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            try:
+                tree = ast.parse(textwrap.dedent(src))
+            except SyntaxError:
+                if min_s <= 1:
+                    any_syntax_err = True
+        if tree is not None:
+            parsed_trees.append(tree)
+            total_src_lines += len([ln for ln in src.splitlines() if ln.strip()])
+
+    if not parsed_trees:
+        vec[3] = 1.0 if any_syntax_err else 0.0
+        return vec
+
+    vec[2] = 1.0
+    vec[3] = 1.0 if any_syntax_err else 0.0
+
+    n_funcs = n_if = n_loops = n_raise = 0
+    n_guard_raise = n_empty_guard = n_none_type_guard = 0
+    n_silent_except = n_pass_stub = n_ret = n_ret_empty = 0
+    n_cmp = n_strict_cmp = n_boolop = n_subscript = n_neg_idx = 0
+    n_mut_calls = n_nodes = unused_params = total_params = max_depth = 0
+
+    def _walk_depth(node: ast.AST, d: int = 0) -> None:
+        nonlocal max_depth
+        if d > max_depth:
+            max_depth = d
+        for ch in ast.iter_child_nodes(node):
+            _walk_depth(ch, d + (1 if isinstance(ch, (ast.If, ast.For, ast.While, ast.Try, ast.With)) else 0))
+
+    for tree in parsed_trees:
+        _walk_depth(tree)
+        for node in ast.walk(tree):
+            n_nodes += 1
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                n_funcs += 1
+                arg_names = [a.arg for a in node.args.args + node.args.kwonlyargs if a.arg not in ("self", "cls")]
+                total_params += len(arg_names)
+                used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+                unused_params += sum(1 for a in arg_names if a not in used)
+                body = [
+                    s for s in node.body
+                    if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+                ]
+                for s in body:
+                    if isinstance(s, ast.Pass) or (
+                        isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is Ellipsis
+                    ):
+                        n_pass_stub += 1
+            elif isinstance(node, ast.If):
+                n_if += 1
+                if any(isinstance(s, ast.Raise) for s in node.body):
+                    n_guard_raise += 1
+                if (isinstance(node.test, ast.UnaryOp) and isinstance(node.test.op, ast.Not)) or any(
+                    isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "len"
+                    for x in ast.walk(node.test)
+                ):
+                    n_empty_guard += 1
+                if any(
+                    (isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "isinstance")
+                    or (isinstance(x, ast.Constant) and x.value is None)
+                    for x in ast.walk(node.test)
+                ):
+                    n_none_type_guard += 1
+                for s in node.body:
+                    if isinstance(s, ast.Pass):
+                        n_pass_stub += 1
+            elif isinstance(node, (ast.For, ast.While, ast.AsyncFor)):
+                n_loops += 1
+            elif isinstance(node, ast.Raise):
+                n_raise += 1
+            elif isinstance(node, ast.Try):
+                for h in node.handlers:
+                    if all(
+                        isinstance(s, ast.Pass)
+                        or (
+                            isinstance(s, ast.Return)
+                            and (
+                                s.value is None
+                                or (isinstance(s.value, ast.Constant) and s.value.value in (None, False, 0, ""))
+                            )
+                        )
+                        for s in h.body
+                    ):
+                        n_silent_except += 1
+            elif isinstance(node, ast.Return):
+                n_ret += 1
+                if (
+                    node.value is None
+                    or (isinstance(node.value, ast.Constant) and node.value.value in (None, False, 0, ""))
+                    or (
+                        isinstance(node.value, (ast.List, ast.Dict, ast.Tuple, ast.Set))
+                        and len(getattr(node.value, "elts", getattr(node.value, "keys", []))) == 0
+                    )
+                ):
+                    n_ret_empty += 1
+            elif isinstance(node, ast.Compare):
+                n_cmp += len(node.ops)
+                for op in node.ops:
+                    if isinstance(op, (ast.Lt, ast.Gt, ast.LtE, ast.GtE)):
+                        n_strict_cmp += 1
+            elif isinstance(node, ast.BoolOp):
+                n_boolop += 1
+            elif isinstance(node, ast.Subscript):
+                n_subscript += 1
+                if isinstance(node.slice, ast.UnaryOp) and isinstance(node.slice.op, ast.USub):
+                    n_neg_idx += 1
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr in ("append", "pop", "extend", "update", "clear", "remove", "sort", "reverse"):
+                    n_mut_calls += 1
+
+    n_lines = max(1, total_src_lines)
+    vec[4] = min(1.0, math.log1p(n_funcs) / 3.0)
+    vec[5] = min(1.0, math.log1p(n_if + n_loops + n_boolop) / 4.0)
+    vec[6] = min(1.0, max_depth / 8.0)
+    vec[7] = min(1.0, math.log1p(n_raise) / 3.0)
+    vec[8] = min(1.0, math.log1p(n_guard_raise) / 3.0)
+    vec[9] = min(1.0, math.log1p(n_empty_guard) / 3.0)
+    vec[10] = min(1.0, math.log1p(n_none_type_guard) / 3.0)
+    vec[11] = min(1.0, n_pass_stub / 2.0)
+    vec[12] = min(1.0, n_silent_except / 2.0)
+    vec[13] = float(unused_params / max(1, total_params))
+    vec[14] = min(1.0, math.log1p(n_ret) / 3.0)
+    vec[15] = float(n_ret_empty / max(1, n_ret))
+    vec[16] = min(1.0, math.log1p(n_loops) / 3.0)
+    vec[17] = min(1.0, math.log1p(n_cmp) / 4.0)
+    vec[18] = float(n_strict_cmp / max(1, n_cmp))
+    vec[19] = min(1.0, math.log1p(n_subscript) / 4.0)
+    vec[20] = min(1.0, math.log1p(n_neg_idx) / 2.0)
+    vec[21] = min(1.0, math.log1p(n_mut_calls) / 3.0)
+    vec[22] = min(1.0, (n_nodes / n_lines) / 20.0)
+    vec[23] = min(1.0, math.log1p(n_lines) / 5.0)
+    return vec
+
+
 def compute_style_bytes_removed_ratio(diff_text: str) -> float:
     """Compute fraction of removed diff bytes that belong to <style> / CSS rules (pure structural metric)."""
     rem_total = 0

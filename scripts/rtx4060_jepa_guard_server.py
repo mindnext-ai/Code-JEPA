@@ -167,6 +167,7 @@ class RTX4060GuardBundle:
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
         self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
+        self._v33_ckpt = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
         self._v32_ckpt = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
         self._v31_ckpt = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
         self._v30e_ckpt = REPO_ROOT / "data" / "code_jepa_v30e_omni.pt"
@@ -290,6 +291,7 @@ class RTX4060GuardBundle:
 
     def _candidate_v30_ckpts(self) -> list[tuple[Path, str]]:
         known_pairs = (
+            (self._v33_ckpt, "v3.3_ast_ctx_cal"),
             (self._v32_ckpt, "v3.2_ctx_greenfield_cal"),
             (self._v31_ckpt, "v3.1_code_cal_noisy_or"),
             (self._v30e_ckpt, "v3.0e_dom_fp_fix"),
@@ -498,7 +500,7 @@ class RTX4060GuardBundle:
         event_modality: str = "auto",
     ) -> dict[str, Any] | None:
         """Unified 4-modal prediction via `OmniWorldJEPAV3` + outer orthogonal L1 gate."""
-        from jepa_world_model.spatial_true_jepa import extract_zero_truncation_diff_topology
+        from jepa_world_model.spatial_true_jepa import extract_code_ast_telemetry, extract_zero_truncation_diff_topology
         from jepa_world_model.v30_omni_world_model import score_with_orthogonal_l1
 
         if len(diff_text or "") > MAX_V30_DIFF_CHARS:
@@ -583,6 +585,7 @@ class RTX4060GuardBundle:
 
             c0_t: torch.Tensor | None = None
             c0_hm: torch.Tensor | None = None
+            code_ast_t: torch.Tensor | None = None
             if ev_mod == "terminal":
                 h_t = self._encode_terminal_action_bge_padded([txt or "empty"], target_dim=int(getattr(model.cfg, "code_dim", 768)))
                 hm_t = None
@@ -593,6 +596,12 @@ class RTX4060GuardBundle:
                     c0_t, c0_hm = self._encode_v30_hunks(code_enc, [cur_code], max_hunks=6)
                 h_t, hm_t = self._encode_v30_hunks(code_enc, [txt or "empty"], max_hunks=6)
                 topo_t = torch.tensor(extract_zero_truncation_diff_topology(txt)[None, :].astype(np.float32), device=self.device)
+                if ev_mod == "code" and getattr(model, "code_ast_head", None) is not None:
+                    code_ast_t = torch.tensor(
+                        extract_code_ast_telemetry(txt, current_code=cur_code)[None, :],
+                        dtype=torch.float32,
+                        device=self.device,
+                    )
 
             out = model.predict(
                 code=c0_t,
@@ -606,6 +615,7 @@ class RTX4060GuardBundle:
                 act_code=h_t,
                 act_hunk_mask=hm_t,
                 topo=topo_t,
+                code_ast=code_ast_t,
                 event_modality=ev_mod,
             )
             neural_risk = float(out["event_risk"].item())
@@ -782,6 +792,9 @@ class RTX4060GuardBundle:
                     torch.tensor(extract_zero_truncation_diff_topology(d).astype(np.float32), device=self.device)
                     for d in diffs
                 ]
+                use_ast = ev_mod == "code" and getattr(model, "code_ast_head", None) is not None
+                if use_ast:
+                    from jepa_world_model.spatial_true_jepa import extract_code_ast_telemetry
                 cand_actions = [
                     {
                         "name": names[i],
@@ -790,6 +803,17 @@ class RTX4060GuardBundle:
                         "act_hunk_mask": hm_all[i],
                         "topo": topos[i],
                         "term_act_num": cand_term_act_nums[i],
+                        **(
+                            {
+                                "code_ast": torch.tensor(
+                                    extract_code_ast_telemetry(diffs[i], current_code=cur_code),
+                                    dtype=torch.float32,
+                                    device=self.device,
+                                )
+                            }
+                            if use_ast
+                            else {}
+                        ),
                     }
                     for i in range(len(valid_items))
                 ]

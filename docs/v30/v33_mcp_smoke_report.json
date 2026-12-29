@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "elapsed_sec": 17.07,
+  "protocol_version": "2024-11-05",
+  "server_info": {
+    "name": "code-jepa-v31",
+    "version": "3.1.0"
+  },
+  "tools": [
+    "jepa_health",
+    "jepa_predict_write",
+    "jepa_rank_patches",
+    "jepa_plan_sequence"
+  ],
+  "checkpoint_version": "v3.3_ast_ctx_cal",
+  "device": "cuda",
+  "checks": {
+    "noop_empty_diff": {
+      "action": "allow",
+      "is_noop": true
+    },
+    "clean_html": {
+      "action": "allow",
+      "combined_risk": 0.0
+    },
+    "bad_css_clip": {
+      "action": "deny",
+      "combined_risk": 0.9997,
+      "l1_flags": [
+        "css_clip"
+      ]
+    },
+    "rank_patches": {
+      "selected": "clean_type_guard",
+      "rejected": [
+        "broken_silent_except"
+      ]
+    },
+    "plan_sequence": {
+      "approved": true,
+      "actions": [
+        "clean_add_badge",
+        "clean_ui_border"
+      ],
+      "max_risk": 0.1584
+    }
+  }
+}
