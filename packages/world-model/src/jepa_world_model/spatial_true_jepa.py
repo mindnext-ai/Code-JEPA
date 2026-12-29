@@ -155,6 +155,181 @@ def extract_zero_truncation_diff_topology(diff_text: str) -> np.ndarray:
     return vec
 
 
+CODE_AST_DIM = 24
+
+
+def extract_code_ast_telemetry(diff_text: str) -> np.ndarray:
+    """Extract a 24-dim pure structural Python AST telemetry vector from a unified diff.
+
+    Uses Python stdlib `ast` only (zero supervised labels, zero test keywords).
+    Non-Python diffs return `vec[0]=0.0, vec[1]=is_fe, vec[2:]=0.0`.
+    """
+    import ast
+    import textwrap
+
+    lines: list[str] = []
+    in_py = False
+    saw_hdr = False
+    is_py = False
+    is_fe = False
+    for raw in (diff_text or "").splitlines():
+        if raw.startswith("+++ "):
+            saw_hdr = True
+            fn = raw[4:].strip()
+            if fn.endswith(".py"):
+                in_py = True
+                is_py = True
+            else:
+                in_py = False
+                if any(fn.endswith(ext) for ext in (".html", ".css", ".js", ".jsx", ".ts", ".tsx")):
+                    is_fe = True
+            continue
+        if raw.startswith(("--- ", "@@ ", "diff --git", "index ")):
+            continue
+        if saw_hdr and not in_py:
+            continue
+        if raw.startswith("+") or raw.startswith(" "):
+            lines.append(raw[1:])
+
+    src = "\n".join(lines)
+    if not saw_hdr and ("def " in src or "import " in src):
+        is_py = True
+
+    vec = np.zeros(CODE_AST_DIM, dtype=np.float32)
+    vec[0] = 1.0 if is_py else 0.0
+    vec[1] = 1.0 if is_fe else 0.0
+    if not is_py or not src.strip():
+        return vec
+
+    try:
+        tree = ast.parse(src)
+        vec[2] = 1.0
+    except SyntaxError:
+        try:
+            tree = ast.parse(textwrap.dedent(src))
+            vec[2] = 1.0
+        except SyntaxError:
+            vec[3] = 1.0
+            return vec
+
+    n_funcs = n_if = n_loops = n_raise = 0
+    n_guard_raise = n_empty_guard = n_none_type_guard = 0
+    n_silent_except = n_pass_stub = n_ret = n_ret_empty = 0
+    n_cmp = n_strict_cmp = n_boolop = n_subscript = n_neg_idx = 0
+    n_mut_calls = n_nodes = unused_params = total_params = max_depth = 0
+
+    def _walk_depth(node: ast.AST, d: int = 0) -> None:
+        nonlocal max_depth
+        if d > max_depth:
+            max_depth = d
+        for ch in ast.iter_child_nodes(node):
+            _walk_depth(ch, d + (1 if isinstance(ch, (ast.If, ast.For, ast.While, ast.Try, ast.With)) else 0))
+
+    _walk_depth(tree)
+
+    for node in ast.walk(tree):
+        n_nodes += 1
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            n_funcs += 1
+            arg_names = [a.arg for a in node.args.args + node.args.kwonlyargs if a.arg not in ("self", "cls")]
+            total_params += len(arg_names)
+            used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+            unused_params += sum(1 for a in arg_names if a not in used)
+            body = [
+                s for s in node.body
+                if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+            ]
+            for s in body:
+                if isinstance(s, ast.Pass) or (
+                    isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is Ellipsis
+                ):
+                    n_pass_stub += 1
+        elif isinstance(node, ast.If):
+            n_if += 1
+            if any(isinstance(s, ast.Raise) for s in node.body):
+                n_guard_raise += 1
+            if (isinstance(node.test, ast.UnaryOp) and isinstance(node.test.op, ast.Not)) or any(
+                isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "len"
+                for x in ast.walk(node.test)
+            ):
+                n_empty_guard += 1
+            if any(
+                (isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "isinstance")
+                or (isinstance(x, ast.Constant) and x.value is None)
+                for x in ast.walk(node.test)
+            ):
+                n_none_type_guard += 1
+            for s in node.body:
+                if isinstance(s, ast.Pass):
+                    n_pass_stub += 1
+        elif isinstance(node, (ast.For, ast.While, ast.AsyncFor)):
+            n_loops += 1
+        elif isinstance(node, ast.Raise):
+            n_raise += 1
+        elif isinstance(node, ast.Try):
+            for h in node.handlers:
+                if all(
+                    isinstance(s, ast.Pass)
+                    or (
+                        isinstance(s, ast.Return)
+                        and (
+                            s.value is None
+                            or (isinstance(s.value, ast.Constant) and s.value.value in (None, False, 0, ""))
+                        )
+                    )
+                    for s in h.body
+                ):
+                    n_silent_except += 1
+        elif isinstance(node, ast.Return):
+            n_ret += 1
+            if (
+                node.value is None
+                or (isinstance(node.value, ast.Constant) and node.value.value in (None, False, 0, ""))
+                or (
+                    isinstance(node.value, (ast.List, ast.Dict, ast.Tuple, ast.Set))
+                    and len(getattr(node.value, "elts", getattr(node.value, "keys", []))) == 0
+                )
+            ):
+                n_ret_empty += 1
+        elif isinstance(node, ast.Compare):
+            n_cmp += len(node.ops)
+            for op in node.ops:
+                if isinstance(op, (ast.Lt, ast.Gt, ast.LtE, ast.GtE)):
+                    n_strict_cmp += 1
+        elif isinstance(node, ast.BoolOp):
+            n_boolop += 1
+        elif isinstance(node, ast.Subscript):
+            n_subscript += 1
+            if isinstance(node.slice, ast.UnaryOp) and isinstance(node.slice.op, ast.USub):
+                n_neg_idx += 1
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in ("append", "pop", "extend", "update", "clear", "remove", "sort", "reverse"):
+                n_mut_calls += 1
+
+    n_lines = max(1, len([ln for ln in src.splitlines() if ln.strip()]))
+    vec[4] = min(1.0, math.log1p(n_funcs) / 3.0)
+    vec[5] = min(1.0, math.log1p(n_if + n_loops + n_boolop) / 4.0)
+    vec[6] = min(1.0, max_depth / 8.0)
+    vec[7] = min(1.0, math.log1p(n_raise) / 3.0)
+    vec[8] = min(1.0, math.log1p(n_guard_raise) / 3.0)
+    vec[9] = min(1.0, math.log1p(n_empty_guard) / 3.0)
+    vec[10] = min(1.0, math.log1p(n_none_type_guard) / 3.0)
+    vec[11] = min(1.0, n_pass_stub / 2.0)
+    vec[12] = min(1.0, n_silent_except / 2.0)
+    vec[13] = float(unused_params / max(1, total_params))
+    vec[14] = min(1.0, math.log1p(n_ret) / 3.0)
+    vec[15] = float(n_ret_empty / max(1, n_ret))
+    vec[16] = min(1.0, math.log1p(n_loops) / 3.0)
+    vec[17] = min(1.0, math.log1p(n_cmp) / 4.0)
+    vec[18] = float(n_strict_cmp / max(1, n_cmp))
+    vec[19] = min(1.0, math.log1p(n_subscript) / 4.0)
+    vec[20] = min(1.0, math.log1p(n_neg_idx) / 2.0)
+    vec[21] = min(1.0, math.log1p(n_mut_calls) / 3.0)
+    vec[22] = min(1.0, (n_nodes / n_lines) / 20.0)
+    vec[23] = min(1.0, math.log1p(n_lines) / 5.0)
+    return vec
+
+
 def compute_style_bytes_removed_ratio(diff_text: str) -> float:
     """Compute fraction of removed diff bytes that belong to <style> / CSS rules (pure structural metric)."""
     rem_total = 0

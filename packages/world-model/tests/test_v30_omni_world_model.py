@@ -887,6 +887,112 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         self.assertEqual(g32._candidate_v30_ckpts(), [(v32_path, "v3.2_ctx_greenfield_cal")])
         self.assertEqual(g32._active_v30_checkpoint_version(), "v3.2_ctx_greenfield_cal")
 
+    def test_v33_code_ast_telemetry_and_adapter_parity_isolation(self) -> None:
+        import math
+        import numpy as np
+        from jepa_world_model.spatial_true_jepa import CODE_AST_DIM, extract_code_ast_telemetry
+        from jepa_world_model.v30_omni_world_model import OmniWorldV3BeamPlanner
+
+        py_ok = "--- a/app.py\n+++ b/app.py\n@@ -1 +1,5 @@\n+def f(x):\n+    if not x:\n+        raise ValueError('empty')\n+    return x\n"
+        py_bad = "--- a/app.py\n+++ b/app.py\n@@ -1 +1,2 @@\n+def f(x\n+    return\n"
+        fe_diff = "--- a/index.html\n+++ b/index.html\n@@ -1 +1 @@\n-<div>a</div>\n+<div>b</div>\n"
+
+        v_ok = extract_code_ast_telemetry(py_ok)
+        v_bad = extract_code_ast_telemetry(py_bad)
+        v_fe = extract_code_ast_telemetry(fe_diff)
+        self.assertEqual(v_ok.shape, (CODE_AST_DIM,))
+        self.assertEqual(v_ok[0], 1.0)
+        self.assertEqual(v_ok[2], 1.0)
+        self.assertGreater(v_ok[8], 0.0)  # guard_raise
+        self.assertEqual(v_bad[0], 1.0)
+        self.assertEqual(v_bad[3], 1.0)  # syntax_error
+        self.assertEqual(v_fe[0], 0.0)
+        self.assertEqual(v_fe[1], 1.0)
+        self.assertTrue(np.all(v_fe[2:] == 0.0))
+
+        # Requires enable_code_context_adapter=True
+        with self.assertRaises(ValueError):
+            OmniWorldJEPAV3(
+                OmniWorldV3Config(
+                    branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+                    enable_code_direct_adapter=True, enable_code_ast_adapter=True,
+                )
+            )
+
+        torch.manual_seed(11)
+        cfg_base = OmniWorldV3Config(
+            branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+            enable_term_telemetry_adapter=True, enable_code_direct_adapter=True,
+            enable_code_context_adapter=True, enable_code_ast_adapter=False,
+        )
+        m_base = OmniWorldJEPAV3(cfg_base).eval()
+        cfg_ast = OmniWorldV3Config(**{**cfg_base.to_dict(), "enable_code_ast_adapter": True})
+        m_ast = OmniWorldJEPAV3(cfg_ast).eval()
+        missing, unexpected = m_ast.load_state_dict(m_base.state_dict(), strict=False)
+        self.assertTrue(all(k.startswith("code_ast_") for k in missing))
+        self.assertEqual(unexpected, [])
+
+        code_a = torch.randn(2, 3, 768)
+        mask = torch.tensor([[True, True, False], [True, False, False]])
+        act = torch.randn(2, 2, 768)
+        amask = torch.tensor([[True, True], [True, False]])
+        topo = torch.randn(2, 24)
+        ast_py = torch.tensor(np.stack([v_ok, v_ok]), dtype=torch.float32)
+        ast_fe = torch.tensor(np.stack([v_fe, v_fe]), dtype=torch.float32)
+        dom = torch.randn(2, 20)
+        term = torch.randn(2, 384)
+
+        with torch.no_grad():
+            o0 = m_base.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            o1 = m_ast.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            self.assertTrue(torch.allclose(o0["event_logit"], o1["event_logit"], atol=1e-6))
+            self.assertTrue(torch.allclose(o0["event_risk"], o1["event_risk"], atol=1e-6))
+
+            # Activate AST adapter with non-zero temperature and bias
+            m_ast.code_ast_head[-1].weight.fill_(0.08)  # type: ignore[index]
+            m_ast.code_ast_gate_strength.fill_(0.5)  # type: ignore[union-attr]
+            m_ast.code_ast_logit_bias.fill_(0.4)  # type: ignore[union-attr]
+            m_ast.code_ast_log_temp.fill_(math.log(1.8))  # type: ignore[union-attr]
+
+            c_py = m_ast.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            self.assertGreater((c_py["event_logit"] - o0["event_logit"]).abs().max().item(), 1e-4)
+            self.assertAlmostEqual(float(c_py["event_temp"].item()), 1.8, places=5)
+
+            # Non-Python (FE), code=None, code=act, dom, and terminal remain bit-identical to m_base
+            c_fe = m_ast.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_fe, event_modality="code")
+            self.assertTrue(torch.equal(c_fe["event_logit"], o0["event_logit"]))
+            self.assertTrue(torch.equal(c_fe["event_risk"], o0["event_risk"]))
+
+            n0 = m_base.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            n1 = m_ast.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            self.assertTrue(torch.equal(n0["event_logit"], n1["event_logit"]))
+
+            s0 = m_base.predict(code=act, code_hunk_mask=amask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            s1 = m_ast.predict(code=act, code_hunk_mask=amask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            self.assertTrue(torch.equal(s0["event_logit"], s1["event_logit"]))
+
+            d0 = m_base.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="dom")
+            d1 = m_ast.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="dom")
+            t0 = m_base.predict(term=term, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="terminal")
+            t1 = m_ast.predict(term=term, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="terminal")
+            self.assertTrue(torch.equal(d0["event_logit"], d1["event_logit"]))
+            self.assertTrue(torch.equal(t0["event_logit"], t1["event_logit"]))
+
+            # Beam planner auto-computes code_ast from candidate diff cleanly
+            cands = [
+                {"name": "py_ok", "diff": py_ok, "act_code": act[0], "act_hunk_mask": amask[0], "topo": topo[0]},
+                {"name": "py_bad", "diff": py_bad, "act_code": act[1], "act_hunk_mask": amask[1], "topo": topo[1]},
+            ]
+            p_base = OmniWorldV3BeamPlanner(m_base, device="cpu").plan_beam(
+                candidate_actions=cands, code_0=code_a[0], code_hunk_mask_0=mask[0],
+                horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
+            )
+            p_ast = OmniWorldV3BeamPlanner(m_ast, device="cpu").plan_beam(
+                candidate_actions=cands, code_0=code_a[0], code_hunk_mask_0=mask[0],
+                horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
+            )
+            self.assertNotEqual(p_base[0]["step_neural_risks"], p_ast[0]["step_neural_risks"])
+
 
 if __name__ == "__main__":
     unittest.main()
