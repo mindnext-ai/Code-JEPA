@@ -1167,6 +1167,33 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         self.assertEqual(v_noop[0], 1.0)
         self.assertEqual(v_noop[2], 1.0)
 
+        # Full-file deletion (+++ /dev/null) flags removed public symbol & broken sibling import
+        py_del_file_diff = (
+            "--- a/models.py\n+++ /dev/null\n@@ -1,3 +0,0 @@\n"
+            "-class Item:\n-    def __init__(self, x):\n-        self.x = x\n"
+        )
+        v_del_file = extract_code_delta_ast_telemetry(py_del_file_diff, current_code=py_bundle)
+        self.assertEqual(v_del_file[0], 1.0)
+        self.assertEqual(v_del_file[2], 1.0)
+        self.assertGreater(v_del_file[12], 0.0)
+        self.assertGreater(v_del_file[20], 0.0)
+
+        # Same-basename nested paths must not collide in bundle parser
+        from jepa_world_model.spatial_true_jepa import _check_js_css_balance, _parse_bundle_files
+        nested = _parse_bundle_files(
+            "=== FILE: pkg_a/utils.py ===\ndef a(): return 1\n"
+            "=== FILE: pkg_b/utils.py ===\ndef b(): return 2\n"
+        )
+        self.assertEqual(sorted(nested.keys()), ["pkg_a/utils.py", "pkg_b/utils.py"])
+
+        # JS regex literals containing delimiters/quotes must stay balanced
+        for js_src in (
+            "function f(x) { const re = /\\(/; return re.test(x); }",
+            "function f(x) { const re = /\"/; return re.test(x); }",
+            "function f(x) { const re = /'/; return re.test(x); }",
+        ):
+            self.assertTrue(_check_js_css_balance(js_src), js_src)
+
         # 2. Multi-file FE bundle: dangling DOM id/class & unbalanced JS braces
         fe_bundle = (
             "=== FILE: index.html ===\n"

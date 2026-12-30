@@ -485,11 +485,24 @@ def _norm_bundle_path(raw_name: str) -> str:
     s = raw_name.split("\t", 1)[0].strip()
     if s.startswith(("a/", "b/")):
         s = s[2:]
-    return s.replace("\\", "/")
+    s = s.replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s
+
+
+def _resolve_bundle_key(path: str, known: dict[str, str]) -> str:
+    if path in known:
+        return path
+    base = path.rsplit("/", 1)[-1]
+    matches = [k for k in known if k != "__single__" and k.rsplit("/", 1)[-1] == base]
+    if len(matches) == 1:
+        return matches[0]
+    return path
 
 
 def _parse_bundle_files(bundle_text: str) -> dict[str, str]:
-    """Parse `=== FILE: <name> ===` multi-file bundle text into `{basename: content}`."""
+    """Parse `=== FILE: <name> ===` multi-file bundle text into `{normalized_path: content}`."""
     import re
 
     txt = bundle_text or ""
@@ -502,7 +515,7 @@ def _parse_bundle_files(bundle_text: str) -> dict[str, str]:
     for ln in txt.splitlines():
         m = re.match(r"^=== FILE:\s*(.+?)\s*===\s*$", ln)
         if m:
-            key = _norm_bundle_path(m.group(1)).rsplit("/", 1)[-1]
+            key = _norm_bundle_path(m.group(1))
             cur_key = key
             files[cur_key] = []
         elif cur_key is not None:
@@ -523,7 +536,8 @@ def _apply_unified_diff_to_bundle(
     min_new_starts: dict[str, int] = {}
     touched_files: set[str] = set()
 
-    file_sections: list[tuple[str, list[str], int]] = []
+    file_sections: list[tuple[str, list[str], int, bool]] = []
+    prev_old_name: str | None = None
     cur_name: str | None = None
     cur_lines: list[str] = []
     cur_min = 10**9
@@ -532,19 +546,30 @@ def _apply_unified_diff_to_bundle(
     def _flush() -> None:
         nonlocal cur_name, cur_lines, cur_min, saw_hunk
         if cur_name is not None:
-            file_sections.append((cur_name, cur_lines, cur_min if saw_hunk else 1))
+            file_sections.append((cur_name, cur_lines, cur_min if saw_hunk else 1, False))
         cur_name = None
         cur_lines = []
         cur_min = 10**9
         saw_hunk = False
 
     for raw in (diff_text or "").splitlines():
+        if raw.startswith("--- "):
+            fn_old = _norm_bundle_path(raw[4:])
+            prev_old_name = fn_old if (fn_old and fn_old != "/dev/null") else None
+            continue
         if raw.startswith("+++ "):
             _flush()
             fn = _norm_bundle_path(raw[4:])
-            if fn and fn != "/dev/null":
-                cur_name = fn.rsplit("/", 1)[-1]
+            if fn == "/dev/null":
+                if prev_old_name:
+                    del_key = _resolve_bundle_key(prev_old_name, before_files)
+                    file_sections.append((del_key, [], 1, True))
+                prev_old_name = None
+                continue
+            if fn:
+                cur_name = _resolve_bundle_key(fn, before_files)
                 cur_lines = [raw]
+            prev_old_name = None
             continue
         if cur_name is not None:
             cur_lines.append(raw)
@@ -567,9 +592,15 @@ def _apply_unified_diff_to_bundle(
             touched_files.add("__snippet__.py")
         return before_files, after_files, min_new_starts, touched_files
 
-    for fname, sec_lines, min_s in file_sections:
+    for fname, sec_lines, min_s, is_deleted in file_sections:
         touched_files.add(fname)
         min_new_starts[fname] = min_s
+        if is_deleted:
+            if fname not in before_files and "__single__" in before_files and len(file_sections) == 1:
+                before_files = {fname: before_files["__single__"]}
+                after_files.pop("__single__", None)
+            after_files.pop(fname, None)
+            continue
         sec_diff = "\n".join(sec_lines)
         base_src: str | None = before_files.get(fname)
         if base_src is None and "__single__" in before_files and len(file_sections) == 1:
@@ -760,11 +791,18 @@ def _py_ast_stats_for_file(src: str) -> dict[str, Any] | None:
 
 
 def _check_js_css_balance(src: str, *, braces_only: bool = False) -> bool:
-    """Pure-stdlib comment/string-aware delimiter balance check for JS/TS/CSS."""
+    """Pure-stdlib comment/string/JS-regex-aware delimiter balance check for JS/TS/CSS."""
     stack: list[str] = []
     pairs = {"}": "{", ")": "(", "]": "["}
     opens = {"{", "(", "["} if not braces_only else {"{"}
     closes = set(pairs.keys()) if not braces_only else {"}"}
+    regex_prev_chars = set("=(,[!&|?:;{}~^+-*%")
+    regex_prev_words = {
+        "return", "case", "throw", "typeof", "in", "of",
+        "instanceof", "delete", "void", "yield", "await", "new",
+    }
+    prev_sig = ""
+    prev_word = ""
     i = 0
     n = len(src)
     while i < n:
@@ -781,6 +819,32 @@ def _check_js_css_balance(src: str, *, braces_only: bool = False) -> bool:
                 i += 1
             i += 2
             continue
+        if not braces_only and ch == "/" and nxt not in ("/", "*"):
+            if prev_sig == "" or prev_sig in regex_prev_chars or prev_word in regex_prev_words:
+                j = i + 1
+                in_char_class = False
+                closed = False
+                while j < n and src[j] not in ("\n", "\r"):
+                    cj = src[j]
+                    if cj == "\\":
+                        j += 2
+                        continue
+                    if cj == "[":
+                        in_char_class = True
+                    elif cj == "]":
+                        in_char_class = False
+                    elif cj == "/" and not in_char_class:
+                        closed = True
+                        j += 1
+                        while j < n and src[j].isalpha():
+                            j += 1
+                        break
+                    j += 1
+                if closed:
+                    i = j
+                    prev_sig = "/"
+                    prev_word = ""
+                    continue
         if ch in ("'", '"', "`"):
             quote = ch
             i += 1
@@ -792,13 +856,30 @@ def _check_js_css_balance(src: str, *, braces_only: bool = False) -> bool:
                     i += 1
                     break
                 i += 1
+            prev_sig = quote
+            prev_word = ""
             continue
         if ch in opens:
             stack.append(ch)
+            prev_sig = ch
+            prev_word = ""
         elif ch in closes:
             if not stack or stack[-1] != pairs[ch]:
                 return False
             stack.pop()
+            prev_sig = ch
+            prev_word = ""
+        elif ch.isalpha() or ch in ("_", "$"):
+            j = i + 1
+            while j < n and (src[j].isalnum() or src[j] in ("_", "$")):
+                j += 1
+            prev_word = src[i:j]
+            prev_sig = src[j - 1]
+            i = j
+            continue
+        elif not ch.isspace():
+            prev_sig = ch
+            prev_word = ""
         i += 1
     return len(stack) == 0
 
@@ -945,59 +1026,69 @@ def extract_code_delta_ast_telemetry(diff_text: str, current_code: str = "") -> 
             if st is not None:
                 before_stats[fname] = st
 
+        has_deleted_py = any(fn in before_stats and fn not in after_stats for fn in touched_py)
+        if has_deleted_py and (after_stats or before_stats):
+            any_parsed = True
+
         if any_parsed or any_syntax_err:
             vec[2] = 1.0 if any_parsed else 0.0
             vec[3] = 1.0 if any_syntax_err else 0.0
         if any_parsed:
-            # Cross-file deleted public symbols
+            # Cross-file deleted public symbols (including full file deletions)
             bef_syms_total = 0
             bef_syms_removed = 0
             for fn, bst in before_stats.items():
                 if fn in after_stats:
                     bef_syms_total += len(bst["pub_symbols"])
                     bef_syms_removed += len(bst["pub_symbols"] - after_stats[fn]["pub_symbols"])
+                elif fn in touched_py:
+                    bef_syms_total += len(bst["pub_symbols"])
+                    bef_syms_removed += len(bst["pub_symbols"])
             removed_sym_ratio = float(bef_syms_removed / max(1, bef_syms_total)) if bef_syms_total > 0 else 0.0
 
-            # Cross-file broken local imports across sibling .py modules in bundle
-            mod_exports = {fn[:-3]: st["pub_symbols"] for fn, st in after_stats.items()}
+            # Cross-file broken local imports across sibling .py modules (including deleted modules)
+            mod_exports = {fn.rsplit("/", 1)[-1][:-3]: st["pub_symbols"] for fn, st in after_stats.items()}
+            known_local_mods = {fn.rsplit("/", 1)[-1][:-3] for fn in before_stats} | set(mod_exports.keys())
             local_imp_total = 0
             local_imp_broken = 0
             for fn, st in after_stats.items():
+                cur_stem = fn.rsplit("/", 1)[-1][:-3]
                 for mod_base, imp_name in st["local_imports"]:
-                    if mod_base in mod_exports and mod_base != fn[:-3]:
+                    if mod_base in known_local_mods and mod_base != cur_stem:
                         local_imp_total += 1
-                        if imp_name not in mod_exports[mod_base]:
+                        if imp_name not in mod_exports.get(mod_base, set()):
                             local_imp_broken += 1
             broken_imp_ratio = float(local_imp_broken / max(1, local_imp_total)) if local_imp_total > 0 else 0.0
 
-            vals = [after_stats[fn] for fn in target_py if fn in after_stats]
-
-            def _s(k: str) -> float:
-                return float(sum(x[k] for x in vals))
-
-            max_depth = float(max((x["max_depth"] for x in vals), default=0))
-            n_lines = max(1.0, _s("n_lines"))
-
-            vec[4] = min(1.0, math.log1p(_s("n_funcs")) / 3.0)
-            vec[5] = min(1.0, math.log1p(_s("n_if") + _s("n_loops") + _s("n_boolop")) / 4.0)
-            vec[6] = min(1.0, max_depth / 8.0)
-            vec[7] = min(1.0, math.log1p(_s("n_raise")) / 3.0)
-            vec[8] = min(1.0, math.log1p(_s("n_guard_raise")) / 3.0)
-            vec[9] = min(1.0, math.log1p(_s("n_empty_guard")) / 3.0)
-            vec[10] = min(1.0, math.log1p(_s("n_none_type_guard")) / 3.0)
-            vec[11] = min(1.0, (_s("n_pass_stub") + _s("n_silent_except")) / 2.0)
             vec[12] = min(1.0, removed_sym_ratio)
-            vec[13] = float(_s("unused_params") / max(1.0, _s("total_params")))
-            vec[14] = min(1.0, math.log1p(_s("n_ret")) / 3.0)
-            vec[15] = float(_s("n_ret_empty") / max(1.0, _s("n_ret")))
-            vec[16] = min(1.0, math.log1p(_s("n_loops")) / 3.0)
-            vec[17] = min(1.0, math.log1p(_s("n_cmp")) / 4.0)
-            vec[18] = float(_s("n_strict_cmp") / max(1.0, _s("n_cmp")))
-            vec[19] = min(1.0, math.log1p(_s("n_subscript")) / 4.0)
             vec[20] = min(1.0, broken_imp_ratio)
-            vec[21] = min(1.0, math.log1p(_s("n_mut_calls")) / 3.0)
-            vec[22] = min(1.0, (_s("n_nodes") / n_lines) / 20.0)
-            vec[23] = min(1.0, math.log1p(n_lines) / 5.0)
+
+            vals = [after_stats[fn] for fn in target_py if fn in after_stats]
+            if vals:
+                def _s(k: str) -> float:
+                    return float(sum(x[k] for x in vals))
+
+                max_depth = float(max((x["max_depth"] for x in vals), default=0))
+                n_lines = max(1.0, _s("n_lines"))
+
+                vec[4] = min(1.0, math.log1p(_s("n_funcs")) / 3.0)
+                vec[5] = min(1.0, math.log1p(_s("n_if") + _s("n_loops") + _s("n_boolop")) / 4.0)
+                vec[6] = min(1.0, max_depth / 8.0)
+                vec[7] = min(1.0, math.log1p(_s("n_raise")) / 3.0)
+                vec[8] = min(1.0, math.log1p(_s("n_guard_raise")) / 3.0)
+                vec[9] = min(1.0, math.log1p(_s("n_empty_guard")) / 3.0)
+                vec[10] = min(1.0, math.log1p(_s("n_none_type_guard")) / 3.0)
+                vec[11] = min(1.0, (_s("n_pass_stub") + _s("n_silent_except")) / 2.0)
+                vec[13] = float(_s("unused_params") / max(1.0, _s("total_params")))
+                vec[14] = min(1.0, math.log1p(_s("n_ret")) / 3.0)
+                vec[15] = float(_s("n_ret_empty") / max(1.0, _s("n_ret")))
+                vec[16] = min(1.0, math.log1p(_s("n_loops")) / 3.0)
+                vec[17] = min(1.0, math.log1p(_s("n_cmp")) / 4.0)
+                vec[18] = float(_s("n_strict_cmp") / max(1.0, _s("n_cmp")))
+                vec[19] = min(1.0, math.log1p(_s("n_subscript")) / 4.0)
+                vec[21] = min(1.0, math.log1p(_s("n_mut_calls")) / 3.0)
+                vec[22] = min(1.0, (_s("n_nodes") / n_lines) / 20.0)
+                vec[23] = min(1.0, math.log1p(n_lines) / 5.0)
 
     # ------------------------------------------------------------------
     # [24:48] Frontend HTML/CSS/JS/TS Bounded Integrity & Deletion Losses

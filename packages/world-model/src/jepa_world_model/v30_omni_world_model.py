@@ -721,6 +721,7 @@ class OmniWorldJEPAV3(nn.Module):
                     if ast_t.ndim == 1:
                         ast_t = ast_t.unsqueeze(0)
                     ast_valid = (ast_t[:, 2] > 0.5) | (ast_t[:, 3] > 0.5)
+                    # Mixed Python+FE single-diff patches route exclusively to Python AST to preserve independent branch calibration.
                     ast_active = has_ctx_bool & (ast_t[:, 0] > 0.5) & ast_valid
                     sem_active = has_ctx_bool & (ast_t[:, 0] <= 0.5)
                     res = res_direct

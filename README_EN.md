@@ -44,13 +44,13 @@ Following Sequence A Direction 2 to resolve the three multi-file failure modes e
 | `Live72` Slice (`24/24` Runs, `0` Paid API) | `V3.1` `AUC` | `V3.2` `AUC` | `V3.3` `AUC` / `ECE` | **`V3.4` `AUC`** | **`Acc@0.5`** | **`TPR@0.72`** | **`FPR@0.72`** | **`ECE`** |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Overall DOM mode (`n=72`: `30` pass / `42` fail)** | `0.6448` | `0.6218` | `0.5968` / `0.3262` | **`0.6798` (`+8.30 pp`)** | **`0.7083`** | **`0.4762`** | `0.0667` | **`0.2554`** |
-| **Overall code-only (`n=72`, no DOM)** | `0.5171` | `0.5591` | `0.5464` / `0.4109` | **`0.6008` (`+5.44 pp`)** | **`0.5694`** | **`0.2143`** | **`0.0000`** | **`0.3752`** |
-| **Python code-only (`n=36`: `21` pass / `15` fail)** | `0.4270` | `0.4698` | `0.3905` / `0.3003` | **`0.6508` (`+26.03 pp`)** | **`0.8056`** | **`0.5333`** | **`0.0000`** | **`0.1651`** |
+| **Overall code-only (`n=72`, no DOM)** | `0.5171` | `0.5591` | `0.5464` / `0.4109` | **`0.5992` (`+5.28 pp`)** | **`0.5694`** | **`0.2143`** | **`0.0000`** | **`0.3752`** |
+| **Python code-only (`n=36`: `21` pass / `15` fail)** | `0.4270` | `0.4698` | `0.3905` / `0.3003` | **`0.6508` (`+26.03 pp`)** | **`0.8056`** | **`0.5333`** | **`0.0000`** | **`0.1649`** |
 | **HTML DOM mode (`n=36`: `9` pass / `27` fail)** | `0.6091` | `0.6091` | `0.6091` / `0.3522` | `0.6070` | `0.6111` | `0.4444` | `0.2222` | `0.3523` |
-| **HTML code-only (`n=36`, no DOM)** | `0.3930` | `0.5556` | `0.5556` / `0.5215` | `0.5144` | `0.3333` | `0.0370` | **`0.0000`** | `0.5852` |
+| **HTML code-only (`n=36`, no DOM)** | `0.3930` | `0.5556` | `0.5556` / `0.5215` | `0.5062` | `0.3333` | `0.0370` | **`0.0000`** | `0.5852` |
 
    - `Live72` `Best-of-3` (`n=24`): `V3.4 DOM = 0.4167`, `V3.4 code_only = 0.4167` (`+4.17 pp` vs `V3.3` `0.3750`).
-   - **Remaining limitations (Direction 3 scope)**: HTML code-only semantic contract discrimination remains `0.5144` (`ECE = 0.5852`), and `Best-of-3` remains below `Oracle = 0.5833`, motivating Direction 3 (Spec/Contract-Aware context modality).
+   - **Remaining limitations (Direction 3 scope)**: HTML code-only semantic contract discrimination remains `0.5062` (`ECE = 0.5852`), and `Best-of-3` remains below `Oracle = 0.5833`, motivating Direction 3 (Spec/Contract-Aware context modality).
 5. **Full 8-suite verification matrix (zero regression, zero paid API)**:
    - **24-arm unified matrix** ([multiversion_unified_matrix.json](docs/v30/multiversion_unified_matrix.json)): `v34_omni_l1` ties #1 with `v31 / v32 / v33_omni_l1` (**`Macro-4 = 0.9007`, `Macro-6 = 0.9315`**; `S1=0.9120`, `S2=0.8333`, `S3=0.8917`, `S4=0.9657`, `S5=0.9864`, `S6=6/6`).
    - **External audit** ([v34_external_audit.json](docs/v30/v34_external_audit.json)): **`9/9` F1–F4 ALL `true`**, `quad_all4_auc = 0.9857`, `visual = 1.0`, `terminal = 0.8683`, `real_oss_ood_13apps_dom = 0.9709`, `more_itertools = 0.8750 / 0.8672`, `r_eff_raw = 14.35`, `peak_vram_mib = 685.0`.

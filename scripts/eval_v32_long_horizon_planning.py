@@ -182,6 +182,7 @@ def main() -> None:
             {
                 "name": chosen[k]["variant"],
                 "diff": chosen[k]["diff"],
+                "current_code": chosen[k]["starter_code"],
                 "act_code": torch.tensor(act_h[k]),
                 "act_hunk_mask": torch.tensor(act_hm[k]),
                 "topo": torch.tensor(np.asarray(chosen[k]["topo_24"], dtype=np.float32)),

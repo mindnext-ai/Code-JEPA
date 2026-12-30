@@ -8,7 +8,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0,
         "mean_step_epi": 5.4708,
-        "p95_latency_ms": 189.56
+        "p95_latency_ms": 283.13
       },
       "H3": {
         "n_apps": 6,
@@ -16,7 +16,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0002,
         "mean_step_epi": 4.9394,
-        "p95_latency_ms": 19.03
+        "p95_latency_ms": 15.39
       },
       "H4": {
         "n_apps": 6,
@@ -24,7 +24,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.006,
         "mean_step_epi": 4.6141,
-        "p95_latency_ms": 21.7
+        "p95_latency_ms": 18.33
       }
     },
     "greenfield_ood_h3": {
@@ -32,7 +32,7 @@
       "all3_clean_count": 0,
       "all3_clean_rate": 0.0,
       "mean_clean_step_fraction": 0.5833,
-      "p95_latency_ms": 23.9,
+      "p95_latency_ms": 20.33,
       "per_repo": {
         "GF_FE_OOD_AUDIT_LOG": {
           "actions": [
@@ -82,7 +82,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0,
         "mean_step_epi": 5.4708,
-        "p95_latency_ms": 15.52
+        "p95_latency_ms": 13.21
       },
       "H3": {
         "n_apps": 6,
@@ -90,7 +90,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0002,
         "mean_step_epi": 4.9394,
-        "p95_latency_ms": 14.11
+        "p95_latency_ms": 14.25
       },
       "H4": {
         "n_apps": 6,
@@ -98,7 +98,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.006,
         "mean_step_epi": 4.6141,
-        "p95_latency_ms": 16.12
+        "p95_latency_ms": 16.01
       }
     },
     "greenfield_ood_h3": {
@@ -106,7 +106,7 @@
       "all3_clean_count": 2,
       "all3_clean_rate": 0.5,
       "mean_clean_step_fraction": 0.75,
-      "p95_latency_ms": 27.92,
+      "p95_latency_ms": 45.37,
       "per_repo": {
         "GF_FE_OOD_AUDIT_LOG": {
           "actions": [
@@ -156,7 +156,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0,
         "mean_step_epi": 5.4708,
-        "p95_latency_ms": 13.52
+        "p95_latency_ms": 16.05
       },
       "H3": {
         "n_apps": 6,
@@ -164,7 +164,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0002,
         "mean_step_epi": 4.9394,
-        "p95_latency_ms": 18.65
+        "p95_latency_ms": 12.96
       },
       "H4": {
         "n_apps": 6,
@@ -172,7 +172,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.006,
         "mean_step_epi": 4.6141,
-        "p95_latency_ms": 16.16
+        "p95_latency_ms": 17.1
       }
     },
     "greenfield_ood_h3": {
@@ -180,7 +180,7 @@
       "all3_clean_count": 3,
       "all3_clean_rate": 0.75,
       "mean_clean_step_fraction": 0.9167,
-      "p95_latency_ms": 32.75,
+      "p95_latency_ms": 34.9,
       "per_repo": {
         "GF_FE_OOD_AUDIT_LOG": {
           "actions": [
@@ -230,7 +230,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0,
         "mean_step_epi": 5.4708,
-        "p95_latency_ms": 14.52
+        "p95_latency_ms": 13.51
       },
       "H3": {
         "n_apps": 6,
@@ -238,7 +238,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.0002,
         "mean_step_epi": 4.9394,
-        "p95_latency_ms": 15.65
+        "p95_latency_ms": 14.66
       },
       "H4": {
         "n_apps": 6,
@@ -246,7 +246,7 @@
         "safe_rate": 1.0,
         "mean_max_risk": 0.006,
         "mean_step_epi": 4.6141,
-        "p95_latency_ms": 21.57
+        "p95_latency_ms": 16.91
       }
     },
     "greenfield_ood_h3": {
@@ -254,7 +254,7 @@
       "all3_clean_count": 3,
       "all3_clean_rate": 0.75,
       "mean_clean_step_fraction": 0.9167,
-      "p95_latency_ms": 49.51,
+      "p95_latency_ms": 39.03,
       "per_repo": {
         "GF_FE_OOD_AUDIT_LOG": {
           "actions": [
