@@ -9,7 +9,7 @@
         "n_bug": 212,
         "clean_zero_violation_count": 84,
         "clean_specificity": 1.0,
-        "bug_violation_recall": 0.5,
+        "bug_violation_recall": 0.5094,
         "bug_critical_recall": 0.2358,
         "top_bug_violation_codes": [
           [
@@ -17,12 +17,12 @@
             29
           ],
           [
-            "PY_SYNTAX_ERROR",
-            17
+            "SPEC_MISSING_ERROR_GUARD",
+            18
           ],
           [
-            "SPEC_MISSING_ERROR_GUARD",
-            16
+            "PY_SYNTAX_ERROR",
+            17
           ],
           [
             "FE_JS_UNBALANCED",

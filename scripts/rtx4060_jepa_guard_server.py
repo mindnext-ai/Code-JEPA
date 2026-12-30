@@ -672,21 +672,41 @@ class RTX4060GuardBundle:
             decision = "ask"
         else:
             decision = "allow"
-        attr = (
-            extract_structured_violation_attribution(txt, current_code=cur_code, spec_text=spec_text, l1_gate=l1)
-            if ev_mod in ("code", "dom")
-            else {
-                "n_violations": 0,
-                "n_critical": 0,
-                "severity": "none",
-                "attribution_risk": round(float(l1["l1_penalty"]), 4),
-                "violation_codes": ["L1_HARD_CONTRACT"] if l1["flags"] else [],
-                "violated_items": {"l1_flags": list(l1["flags"])} if l1["flags"] else {},
-                "violations": [],
-                "repair_directives": [],
-                "repair_prompt": "",
-            }
-        )
+        if ev_mod in ("code", "dom"):
+            attr = extract_structured_violation_attribution(txt, current_code=cur_code, spec_text=spec_text, l1_gate=l1)
+        else:
+            l1_flags = list(l1["flags"] or [])
+            if l1_flags:
+                l1_sev = "critical" if l1["hard_block"] else "high"
+                l1_dir = f"Resolve L1 contract safety flag(s) ({', '.join(l1_flags)}) before committing the edit."
+                attr = {
+                    "n_violations": 1,
+                    "n_critical": 1 if l1["hard_block"] else 0,
+                    "severity": l1_sev,
+                    "attribution_risk": round(float(l1["l1_penalty"]), 4),
+                    "violation_codes": ["L1_HARD_CONTRACT"],
+                    "violated_items": {"l1_flags": l1_flags},
+                    "violations": [{
+                        "code": "L1_HARD_CONTRACT",
+                        "severity": l1_sev,
+                        "targets": l1_flags,
+                        "directive": l1_dir,
+                    }],
+                    "repair_directives": [l1_dir],
+                    "repair_prompt": f"- [L1_HARD_CONTRACT] {l1_dir}",
+                }
+            else:
+                attr = {
+                    "n_violations": 0,
+                    "n_critical": 0,
+                    "severity": "none",
+                    "attribution_risk": round(float(l1["l1_penalty"]), 4),
+                    "violation_codes": [],
+                    "violated_items": {},
+                    "violations": [],
+                    "repair_directives": [],
+                    "repair_prompt": "",
+                }
         attr_comb = round(float(min(1.0, max(combined_risk, float(attr["attribution_risk"])))), 4)
         if l1["hard_block"] or attr_comb >= self.patch_block_threshold:
             attr_dec = "deny"
@@ -1723,17 +1743,17 @@ def create_rtx4060_server(
                                 continue
                             sc = guard.world_v3_predict(
                                 diff_text=str(item.get("diff") or ""),
-                                current_code=str(item.get("current_code") or default_cur_code),
+                                current_code=str(item["current_code"]) if item.get("current_code") is not None else default_cur_code,
                                 name=str(item.get("name") or f"patch_{i}"),
                                 dom_0=item.get("dom_0") if isinstance(item.get("dom_0"), list) else default_dom,
-                                term_0=str(item.get("term_0") or default_term),
+                                term_0=str(item["term_0"]) if item.get("term_0") is not None else default_term,
                                 term_num=item["term_num"] if "term_num" in item else default_term_num,
                                 term_act_num=item["term_act_num"] if "term_act_num" in item else default_term_act_num,
-                                current_image_path=str(item.get("current_image_path") or default_img),
-                                current_image_base64=str(item.get("current_image_base64") or default_img_b64),
+                                current_image_path=str(item["current_image_path"]) if item.get("current_image_path") is not None else default_img,
+                                current_image_base64=str(item["current_image_base64"]) if item.get("current_image_base64") is not None else default_img_b64,
                                 vis_global=item.get("vis_global") if isinstance(item.get("vis_global"), list) else default_vg,
-                                event_modality=str(item.get("event_modality") or default_mod),
-                                spec_text=str(item.get("spec_text") or default_spec),
+                                event_modality=str(item["event_modality"]) if item.get("event_modality") is not None else default_mod,
+                                spec_text=str(item["spec_text"]) if item.get("spec_text") is not None else default_spec,
                             )
                             if sc is not None:
                                 ranked_v30.append(sc)

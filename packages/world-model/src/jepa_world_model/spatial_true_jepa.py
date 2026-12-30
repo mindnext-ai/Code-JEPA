@@ -15,6 +15,7 @@ truncated `diff[:1800]`) to:
 
 from __future__ import annotations
 
+import ast
 import copy
 import math
 import re
@@ -1442,8 +1443,69 @@ _PROSE_DATA_ATTRS = frozenset({
     "data-types", "data-model", "data-binding",
 })
 _ATTR_JS_TODO_STUB_RE = re.compile(
-    r"(?://|/\*+|\#)\s*TODO\b|throw\s+new\s+Error\(\s*[\"']not\s+implemented"
+    r"(?://|/\*+|\#)\s*TODO\b|(?i:throw\s+new\s+Error\(\s*[\"'`]not\s+implemented)"
 )
+_PY_TYPING_SUBSCRIPT_NAMES = frozenset({
+    "Optional", "Union", "List", "Dict", "Set", "Tuple", "Sequence",
+    "Mapping", "MutableMapping", "Iterable", "Iterator", "Callable",
+    "Type", "Literal", "Annotated", "Final", "ClassVar", "Generic",
+    "Protocol", "list", "dict", "set", "tuple", "frozenset", "type",
+})
+
+
+def _py_has_runtime_subscript(src: str) -> bool | None:
+    """Check via AST whether Python code contains a runtime subscript outside type annotations.
+
+    Returns True if a runtime `ast.Subscript` exists, False if parsed cleanly without one,
+    or None if `src` cannot be parsed as Python.
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+
+    found = False
+
+    class _Visitor(ast.NodeVisitor):
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            for d in node.decorator_list:
+                self.visit(d)
+            for a in node.args.defaults:
+                self.visit(a)
+            for a in node.args.kw_defaults:
+                if a is not None:
+                    self.visit(a)
+            for stmt in node.body:
+                self.visit(stmt)
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self.visit_FunctionDef(node)  # type: ignore[arg-type]
+
+        def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+            if node.value is not None:
+                self.visit(node.value)
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            for d in node.decorator_list:
+                self.visit(d)
+            for stmt in node.body:
+                self.visit(stmt)
+
+        def visit_TypeAlias(self, node: ast.AST) -> None:
+            return
+
+        def visit_Subscript(self, node: ast.Subscript) -> None:
+            nonlocal found
+            base = node.value
+            base_name = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else None)
+            if base_name in _PY_TYPING_SUBSCRIPT_NAMES:
+                return
+            found = True
+
+    _Visitor().visit(tree)
+    return found
+
+
 _ATTR_JS_DOM_MUTATION_RE = re.compile(
     r"\.(?:textContent|innerHTML|innerText|appendChild|insertBefore|replaceChildren|"
     r"classList|setAttribute|removeAttribute|toggleAttribute|dataset|style|remove)\b"
@@ -1457,7 +1519,8 @@ def _split_noeol_concat_diff(diff_text: str, before_files: dict[str, str]) -> st
     if not diff_text or not before_files:
         return diff_text
     out: list[str] = []
-    cur_base_lines: list[str] = []
+    cur_last_line = ""
+    cur_base_line_set: set[str] = set()
     for raw in diff_text.splitlines():
         if raw.startswith("+++ "):
             fn = _resolve_bundle_key(_norm_bundle_path(raw[4:]), before_files)
@@ -1466,19 +1529,17 @@ def _split_noeol_concat_diff(diff_text: str, before_files: dict[str, str]) -> st
                 bsrc = before_files["__single__"]
             if bsrc:
                 bls = bsrc.splitlines()
-                cur_base_lines = [bls[-1], *bls[:-1]] if bls else []
+                cur_last_line = bls[-1] if bls else ""
+                cur_base_line_set = set(bls)
             else:
-                cur_base_lines = []
+                cur_last_line = ""
+                cur_base_line_set = set()
             out.append(raw)
-        elif raw.startswith("-") and not raw.startswith("--- ") and cur_base_lines:
-            split_done = False
-            for bl in cur_base_lines:
-                if bl and raw.startswith("-" + bl + "+"):
-                    out.append("-" + bl)
-                    out.append(raw[1 + len(bl):])
-                    split_done = True
-                    break
-            if not split_done:
+        elif raw.startswith("-") and not raw.startswith("--- ") and cur_last_line:
+            if raw[1:] not in cur_base_line_set and raw.startswith("-" + cur_last_line + "+"):
+                out.append("-" + cur_last_line)
+                out.append(raw[1 + len(cur_last_line):])
+            else:
                 out.append(raw)
         else:
             out.append(raw)
@@ -1534,6 +1595,7 @@ def extract_structured_violation_attribution(
     is_fe = any(k.endswith(_FE_EXTS) for k in all_keys)
 
     # 2. Python multi-file AST & import/symbol integrity
+    emitted_py_notimpl_stub = False
     if is_py:
         py_aft = {k: v for k, v in after_files.items() if k.endswith(".py")}
         py_bef = {k: v for k, v in before_files.items() if k.endswith(".py")}
@@ -1610,6 +1672,8 @@ def extract_structured_violation_attribution(
                             has_notimpl_py = True
         if stub_files:
             violated_items["py_stub_or_silent_except_files"] = stub_files
+            if has_notimpl_py:
+                emitted_py_notimpl_stub = True
             _add(
                 "PY_STUB_OR_SILENT_EXCEPT",
                 "critical" if has_notimpl_py else "high",
@@ -1700,18 +1764,22 @@ def extract_structured_violation_attribution(
                         rem_ids,
                         f"Restore removed HTML element ID(s): {', '.join('#' + x for x in rem_ids)}.",
                     )
+            fe_script_targets = (
+                sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+                or sorted(fe_aft.keys())
+            )
             if has_html and af["n_listeners"] == 0:
                 _add(
                     "FE_ZERO_EVENT_LISTENERS",
                     "high",
-                    ["app.js"],
+                    fe_script_targets,
                     "Attach interactive event listener(s) via addEventListener (or handler attributes) so controls respond to user actions.",
                 )
             if has_html and len(_ATTR_JS_DOM_MUTATION_RE.findall(after_js)) == 0:
                 _add(
                     "FE_ZERO_DOM_MUTATIONS",
                     "high",
-                    ["app.js"],
+                    fe_script_targets,
                     "Update DOM state (textContent/innerHTML/classList/hidden/disabled/appendChild/setAttribute) inside event handlers.",
                 )
             if bf and bf["js_exports"]:
@@ -1771,7 +1839,24 @@ def extract_structured_violation_attribution(
             or re.search(r"\b(?:raise|raises|throw|throws)\b", pos_spec, re.I)
         )
         stripped_notimpl = re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", after_all)
-        has_native_keyerr = bool(re.search(r"\[[^\]]+\]", stripped_notimpl))
+        if is_py:
+            py_sub_results = [
+                _py_has_runtime_subscript(re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", v))
+                for k, v in after_files.items()
+                if k.endswith(".py")
+            ]
+            if any(r is True for r in py_sub_results):
+                has_native_keyerr = True
+            elif any(r is None for r in py_sub_results):
+                fallback_lines = "\n".join(
+                    ln for ln in stripped_notimpl.splitlines()
+                    if not re.match(r"^\s*(?:async\s+)?def\s+", ln) and "->" not in ln
+                )
+                has_native_keyerr = bool(re.search(r"\[[^\]]+\]", fallback_lines))
+            else:
+                has_native_keyerr = False
+        else:
+            has_native_keyerr = bool(re.search(r"\[[^\]]+\]", stripped_notimpl))
         miss_excs = sorted(
             e for e in contracts["exceptions"]
             if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(e)}(?![A-Za-z0-9_])", after_all)
@@ -1843,7 +1928,7 @@ def extract_structured_violation_attribution(
                 miss_data,
                 f"Include required data-* attribute(s) from the specification: {', '.join(miss_data)}.",
             )
-        if re.search(r"\bNotImplementedError\b", after_all):
+        if not emitted_py_notimpl_stub and re.search(r"\bNotImplementedError\b", after_all):
             _add(
                 "SPEC_UNFULFILLED_STUB",
                 "critical",

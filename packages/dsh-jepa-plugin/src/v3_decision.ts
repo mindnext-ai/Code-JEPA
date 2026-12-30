@@ -192,11 +192,13 @@ export async function rankAndSelectPatchWithV3(
     readonly askThreshold?: number
     readonly oodEpiThreshold?: number
     readonly allowBlockedFallback?: boolean
+    readonly useAttributionGate?: boolean
   } = {},
 ): Promise<WorldV3CandidateSelectionResult> {
   const blockThreshold = options.blockThreshold ?? DEFAULT_WORLD_V3_BLOCK_THRESHOLD
   const askThreshold = options.askThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
   const oodEpiThreshold = options.oodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
+  const useAttributionGate = options.useAttributionGate ?? false
 
   if (patches.length === 0) {
     return {
@@ -210,11 +212,20 @@ export async function rankAndSelectPatchWithV3(
   }
 
   const res = await client.worldV3RankPatches(patches, sharedContext)
-  const ranked = res.ranked ?? []
+  const riskOf = (item: WorldV3PredictResult): number =>
+    useAttributionGate && typeof item.attribution?.attributed_combined_risk === 'number'
+      ? Math.max(item.combined_risk, item.attribution.attributed_combined_risk)
+      : item.combined_risk
+  const rankedRaw = res.ranked ?? []
+  const ranked = useAttributionGate
+    ? [...rankedRaw]
+        .sort((a, b) => riskOf(a) - riskOf(b))
+        .map((item, idx) => ({ ...item, rank: idx + 1 }))
+    : rankedRaw
   const eligible: WorldV3PredictResult[] = []
   const rejected: WorldV3PredictResult[] = []
   for (const item of ranked) {
-    if (item.hard_block || item.combined_risk >= blockThreshold) {
+    if (item.hard_block || riskOf(item) >= blockThreshold) {
       rejected.push(item)
     } else {
       eligible.push(item)
@@ -223,25 +234,36 @@ export async function rankAndSelectPatchWithV3(
 
   if (eligible.length > 0) {
     const top = eligible[0]
+    const topRisk = riskOf(top)
     const needsVerification =
-      top.epi_std >= oodEpiThreshold || top.combined_risk >= askThreshold || top.l1_flags.length > 0
+      top.epi_std >= oodEpiThreshold || topRisk >= askThreshold || top.l1_flags.length > 0
     return {
       selected: top,
       ranked,
       rejected,
       allBlocked: false,
       needsVerification,
-      reason: `Selected lowest-risk eligible candidate '${top.name}' (risk=${top.combined_risk.toFixed(4)}, epi=${top.epi_std.toFixed(4)}).`,
+      reason: `Selected lowest-risk eligible candidate '${top.name}' (risk=${topRisk.toFixed(4)}, epi=${top.epi_std.toFixed(4)}).`,
     }
   }
 
   const fallback = options.allowBlockedFallback && ranked.length > 0 ? ranked[0] : null
+  const blockedDirs: string[] = []
+  for (const item of rejected) {
+    for (const d of item.attribution?.repair_directives ?? []) {
+      const ds = String(d)
+      if (!blockedDirs.includes(ds)) {
+        blockedDirs.push(ds)
+      }
+    }
+  }
   return {
     selected: fallback,
     ranked,
     rejected,
     allBlocked: ranked.length > 0,
     needsVerification: true,
+    ...(blockedDirs.length > 0 ? { repairDirectives: blockedDirs.slice(0, 6) } : {}),
     reason:
       ranked.length > 0
         ? `All ${ranked.length} candidate patch(es) exceeded risk threshold or triggered hard_block.`

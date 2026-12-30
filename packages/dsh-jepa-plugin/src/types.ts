@@ -407,6 +407,7 @@ export interface WorldV3DecisionTelemetry {
   readonly combinedRisk?: number
   readonly epiStd?: number
   readonly l1Flags?: readonly string[]
+  readonly violationCodes?: readonly string[]
   readonly hardBlock?: boolean
   readonly oodFlagged?: boolean
   readonly needsPostVerify?: boolean
@@ -428,6 +429,7 @@ export interface WorldV3CandidateSelectionResult {
   readonly rejected: WorldV3PredictResult[]
   readonly allBlocked: boolean
   readonly needsVerification: boolean
+  readonly repairDirectives?: string[]
   readonly reason: string
 }
 
@@ -467,5 +469,6 @@ export interface JepaPluginConfig {
   readonly defaultSpecText?: string
   readonly resolveSpecText?: (exec: ToolExecutionLike) => string | undefined
   readonly autoReadCurrentCode?: boolean
+  readonly useAttributionGate?: boolean
   readonly onDecisionTelemetry?: (event: WorldV3DecisionTelemetry) => void
 }

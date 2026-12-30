@@ -1418,6 +1418,7 @@ test('dsh-jepa-plugin V3.6 autoReadCurrentCode, specText forwarding, and attribu
         return
       }
       if (req.url === '/world-v3/predict' && Array.isArray(body.patches)) {
+        const blockedCase = body.spec_text === 'Spec B'
         res.end(JSON.stringify({
           ok: true,
           ranked: [{
@@ -1427,6 +1428,20 @@ test('dsh-jepa-plugin V3.6 autoReadCurrentCode, specText forwarding, and attribu
             neural_risk: 0.1, combined_risk: 0.1, value_cur: 0.5, value_next: 0.7,
             epi_std: 0.2, pred_err: 0.1, event_temp: 1.0,
             l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow', latency_ms: 9,
+            ...(blockedCase ? {
+              attribution: {
+                n_violations: 1, n_critical: 0, severity: 'high', attribution_risk: 0.76,
+                attributed_combined_risk: 0.76, attributed_decision: 'deny',
+                violation_codes: ['SPEC_MISSING_ERROR_GUARD'],
+                violated_items: { spec_missing_exceptions: ['ValueError'] },
+                violations: [{
+                  code: 'SPEC_MISSING_ERROR_GUARD', severity: 'high',
+                  targets: ['ValueError'], directive: 'Add explicit ValueError guard.',
+                }],
+                repair_directives: ['Add explicit ValueError guard.'],
+                repair_prompt: '- [SPEC_MISSING_ERROR_GUARD] Add explicit ValueError guard.',
+              },
+            } : {}),
           }],
         }))
         return
@@ -1545,6 +1560,54 @@ test('dsh-jepa-plugin V3.6 autoReadCurrentCode, specText forwarding, and attribu
     assert.equal(seenBodies.at(-1)?.body.spec_text, 'Spec R')
     await planSequenceWithV3(client, [{ name: 'a', diff: '+a' }, { name: 'b', diff: '+b' }], { specText: 'Spec P' })
     assert.equal(seenBodies.at(-1)?.body.spec_text, 'Spec P')
+
+    // P1-1: >96 KB currentCode is skipped (never triggers server 100 KB 400) & >96 KB specText is capped
+    const hugeFile = path.join(tmpDir, 'huge.py')
+    fs.writeFileSync(hugeFile, 'x = 1\n'.repeat(18_000), 'utf8')
+    seenBodies.length = 0
+    const telemetryEvents: Array<Record<string, unknown>> = []
+    const handlersCap = new Map<string, (...args: any[]) => any>()
+    apply(
+      {
+        workingDirectory: { get: () => tmpDir },
+        on: (ev, fn) => { handlersCap.set(ev, fn); return () => handlersCap.delete(ev) },
+      },
+      {
+        serverUrl,
+        defaultSpecText: 'S'.repeat(105_000),
+        autoReadCurrentCode: true,
+        useAttributionGate: true,
+        enablePhysicalRollback: false,
+        onDecisionTelemetry: ev => telemetryEvents.push(ev as unknown as Record<string, unknown>),
+      },
+    )
+    const preCap = handlersCap.get('tools/pre-execute')!
+    const capRes = await preCap(
+      {
+        callId: 'c-v36-cap',
+        name: 'write_file',
+        agent: { session: { id: 's-v36-cap' }, inject() {}, steer() {} },
+        arguments: { path: 'huge.py', content: 'x = 2\n' },
+        signal: new AbortController().signal,
+      },
+      async () => ({ kind: 'allow' }),
+    )
+    const wpCap = seenBodies.find(x => x.url === '/world-v3/predict')!
+    assert.equal(wpCap.body.current_code, undefined)
+    assert.equal(String(wpCap.body.spec_text ?? '').length, 96_000)
+    // P2-1: config.useAttributionGate=true escalates risk=0.22 -> deny and logs violationCodes
+    assert.equal(capRes.kind, 'deny')
+    assert.deepEqual(telemetryEvents[0]?.violationCodes, ['SPEC_MISSING_ERROR_GUARD'])
+
+    // P2-1: rankAndSelectPatchWithV3 surfaces repairDirectives when allBlocked=true
+    const rankBlocked = await rankAndSelectPatchWithV3(
+      client,
+      [{ name: 'p1', diff: '+x' }],
+      { specText: 'Spec B' },
+      { useAttributionGate: true },
+    )
+    assert.equal(rankBlocked.allBlocked, true)
+    assert.deepEqual(rankBlocked.repairDirectives, ['Add explicit ValueError guard.'])
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
     await new Promise<void>(resolve => server.close(() => resolve()))

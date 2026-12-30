@@ -19,12 +19,12 @@
 1. **纯标准库违约归因与风险分级**（[spatial_true_jepa.py](packages/world-model/src/jepa_world_model/spatial_true_jepa.py)）：
    - **修复 4 项实机静态分析噪声并补齐 `no-EOL` 拼接行拆分**：（1）`_split_noeol_concat_diff` 在 `L1` 与 AST 解析前拆分 `difflib.unified_diff` 因缺失尾换行产生的 `-old+new` 合并行；（2）`PY_REMOVED_PUBLIC_SYMBOL` 过滤下划线私有符号，仅保留公开符号；（3）`FE_STUB_OR_SILENT_CATCH` 仅匹配注释级大写 `TODO` 与 `throw new Error("not implemented...")`，不再误报 `todo` 标识符或 `try/catch`；（4）`SPEC_MISSING_DATA_ATTR` 同时识别 JS `dataset.<camelCase>` 访问并排除英文复合词，`SPEC_MISSING_ERROR_GUARD` 剥离否定子句并识别 `KeyError` 原生下标。
    - **严重/建议两级分离**：仅无歧义的 `critical` 缺陷（`PY_SYNTAX_ERROR`、`PY_BROKEN_LOCAL_IMPORT`、`FE_JS_UNBALANCED`、`FE_CSS_UNBALANCED`、`FE_BROKEN_LOCAL_LINK`、`SPEC_UNFULFILLED_STUB` / `NotImplementedError`、`L1 hard_block`）抬升 `attributed_combined_risk`（下限 `0.88`）；其余 `high` 项仅作为建议性 `repair_directives` / `repair_prompt` 输出，不抬升 `V3.5` 校准风险分。
-   - **全链路接入**：[rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) 在 `/world-v3/predict` 响应新增 `attribution` 字段并保留顶层 `combined_risk` / `decision` 向后兼容；[mcp_server.py](packages/world-model/src/jepa_world_model/mcp_server.py) 在 `deny`/`ask` 与 `all_blocked` 时附带 `| Repair: ...`；[dsh-jepa-plugin](packages/dsh-jepa-plugin/src/index.ts) 默认自动读取可信根目录内预编辑文件 bundle（`autoReadCurrentCode`、`120 KB` 上限）并支持 `defaultSpecText` / `resolveSpecText` 透传与 `useAttributionGate` 可选升级。
+   - **全链路接入**：[rtx4060_jepa_guard_server.py](scripts/rtx4060_jepa_guard_server.py) 在 `/world-v3/predict` 响应新增 `attribution` 字段并保留顶层 `combined_risk` / `decision` 向后兼容（非 `code`/`dom` L1 计数对齐、批量字段支持显式空串覆盖）；[mcp_server.py](packages/world-model/src/jepa_world_model/mcp_server.py) 在 `deny`/`ask` 与 `all_blocked` 时附带 `| Repair: ...` 并支持 `use_attribution_gate` 可选开关；[dsh-jepa-plugin](packages/dsh-jepa-plugin/src/index.ts) 默认自动读取可信根目录内预编辑文件 bundle（`autoReadCurrentCode`、`96 KB` 上限并纳入 `2 MiB` 请求体预算）、支持 `defaultSpecText` / `resolveSpecText`（`96 KB` 截断）与 `useAttributionGate` 透传，并在 `rankAndSelectPatchWithV3` 全拦时返回 `repairDirectives`。
 2. **离线零 API 归因特异度与判别力审计**（[v36_violation_attribution_repair_report.json](docs/v30/v36_violation_attribution_repair_report.json)）：
 
 | 数据集 | 样本（洁净 / 缺陷） | **洁净零违约特异度** | 缺陷违约召回率 | 严重违约召回率 | `V3.5 -> V3.6` `ROC-AUC` | `FPR@0.72` | `ECE` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **训练集（`28` 仓）** | `296`（`84 / 212`） | **`100.00%`（`84/84`）** | `50.00%` | `23.58%` | — | — | — |
+| **训练集（`28` 仓）** | `296`（`84 / 212`） | **`100.00%`（`84/84`）** | `50.94%` | `23.58%` | — | — | — |
 | **`V3.2` 单文件 OOD** | `44`（`12 / 32`） | **`100.00%`（`12/12`）** | `40.62%` | `18.75%` | `0.8255 -> 0.8255` | **`0.0000`** | **`0.1635`** |
 | **`V3.4` 多文件 OOD** | `42`（`12 / 30`） | **`100.00%`（`12/12`）** | `46.67%` | `33.33%` | **`0.8056 -> 0.8111`** | **`0.0000`** | **`0.2355`**（`-3.36 pp`） |
 | **8 仓联合 macro** | `86`（`24 / 62`） | **`100.00%`（`24/24`）** | — | — | **`0.8155 -> 0.8183`** | **`0.0000`** | — |
@@ -45,7 +45,8 @@
    - **闭环修复轨迹明细**：`fixed_fail_to_pass = 2`、`regressed_pass_to_fail = 0`；全部 2 例命中严重违约归因的 Python 失败候选均在 **1 轮（`r1`）内精准修复并通过**（`GLM-5.3-Flash::V31_PY_DAG_PLANNER`: `['PY_SYNTAX_ERROR', 'PY_REMOVED_PUBLIC_SYMBOL', 'SPEC_MISSING_SYMBOL']`, `risk 0.9915 -> 0.0289`；`GLM-5.3-Flash::V31_PY_RATE_QUOTA`: 同类违约，`risk 0.9944 -> 0.1255`）；Python 切片额外消耗仅 `2` 次调用、`9,970` tokens。
    - **已知局限如实记录**：在 `5` 例无静态 AST/契约违约（`n_violations = 0`）的复杂前端状态机失败任务（`MODAL_WIZARD`、`PIVOT_GRID`、`TIMELINE_ZOOM`、`TREE_CHECK`）上，仅凭风险分重生成 1–2 轮未能转化为通过，且占用了 `9` 次额外调用（`63,381` tokens）；后续阶段 2（`V3.7`）需引入真实多目录开源仓库历史 PR 回放与运行时/测试信号闭环。
 4. **全套回归验证（零回退）**：
-   - TS 插件单测 **`11/11 PASS`**（`1280.2 ms`，新增 `V3.6` `autoReadCurrentCode` / `specText` / `attribution` 单测）。
+   - **纯标准库本地审查加固**：`has_native_keyerr` 改为 AST 检查运行期下标访问（不再把 `dict[str, str]` 类型注解误判为 `KeyError` 保护，训练集缺陷召回由 `50.00%` 升至 **`50.94%`** 且零洁净误报）；`_split_noeol_concat_diff` 仅对旧文件末行做缺失尾换行拆分；JS `throw new Error("Not Implemented")` 支持大小写无关与反引号；`FE_ZERO_EVENT_LISTENERS` / `FE_ZERO_DOM_MUTATIONS` 动态输出脚本文件名；`PY_STUB_OR_SILENT_EXCEPT` 已覆盖 `NotImplementedError` 时去重 `SPEC_UNFULFILLED_STUB`。
+   - TS 插件单测 **`11/11 PASS`**（`715.1 ms`，覆盖 `V3.6` `96 KB` 截断上限、`useAttributionGate` 与 `rankAndSelectPatchWithV3` `repairDirectives`）。
    - Python 全量单测 **`116/116 OK`**（`45.809 s`，新增 `test_v36_structured_violation_attribution_and_mcp_policy`）。
    - [m30_3_planning_report.json](docs/v30/m30_3_planning_report.json)：`suite4_http_smoke_test.ok = true`（`plan_latency_ms = 40.96`）。
    - MCP CUDA 冒烟 [v36_mcp_smoke_report.json](docs/v30/v36_mcp_smoke_report.json)：`ok: true`，`v3.5_spec_contract_aware`（`12.26 s`）。

@@ -36,7 +36,7 @@ const SERVER_MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
 const MAX_INLINE_BASE64_IMAGE_BYTES = 1_200_000
 const JSON_REQUEST_OVERHEAD_BYTES = 16_384
 const DEFAULT_DOM_PROBE_TIMEOUT_MS = 3000
-const MAX_AUTO_CURRENT_CODE_BYTES = 120_000
+const MAX_V30_TEXT_FIELD_CHARS = 96_000
 
 function readCurrentCodeBundle(
   targetFiles: readonly string[],
@@ -44,6 +44,7 @@ function readCurrentCodeBundle(
   allowedRoots: readonly string[],
 ): string | undefined {
   const parts: string[] = []
+  let totalChars = 0
   let totalBytes = 0
   const seen = new Set<string>()
   for (const tf of targetFiles) {
@@ -55,13 +56,22 @@ function readCurrentCodeBundle(
     seen.add(norm)
     try {
       const content = readFileSync(absFile, 'utf8')
-      const bytes = Buffer.byteLength(content, 'utf8')
-      if (bytes === 0 || totalBytes + bytes > MAX_AUTO_CURRENT_CODE_BYTES) {
+      if (content.length === 0) {
         continue
       }
       const rel = path.relative(repoRoot, absFile).replaceAll('\\', '/') || path.basename(absFile)
-      parts.push(`=== FILE: ${rel} ===\n${content}`)
-      totalBytes += bytes
+      const entry = `=== FILE: ${rel} ===\n${content}`
+      const sep = parts.length > 0 ? 1 : 0
+      const entryBytes = Buffer.byteLength(entry, 'utf8')
+      if (
+        totalChars + sep + entry.length > MAX_V30_TEXT_FIELD_CHARS ||
+        totalBytes + sep + entryBytes > MAX_V30_TEXT_FIELD_CHARS
+      ) {
+        continue
+      }
+      parts.push(entry)
+      totalChars += sep + entry.length
+      totalBytes += sep + entryBytes
     } catch {
       // ignore unreadable or binary files
     }
@@ -178,6 +188,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   const domProbeTimeoutMs = config.domProbeTimeoutMs ?? DEFAULT_DOM_PROBE_TIMEOUT_MS
   const allowedImageRoots = config.allowedImageRoots
   const autoReadCurrentCode = config.autoReadCurrentCode ?? true
+  const useAttributionGate = config.useAttributionGate ?? false
   const onDecisionTelemetry = config.onDecisionTelemetry
 
   ctx.logger?.info?.(`jepa-world-model: mounted (serverUrl=${client.baseUrl})`)
@@ -335,6 +346,15 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
             )
           }
 
+          const currentCode = autoReadCurrentCode
+            ? readCurrentCodeBundle(action.target_files, repoRoot, trustedRoots)
+            : undefined
+          const rawSpecText = config.resolveSpecText?.(exec) ?? config.defaultSpecText
+          const specText =
+            rawSpecText && rawSpecText.length > MAX_V30_TEXT_FIELD_CHARS
+              ? rawSpecText.slice(0, MAX_V30_TEXT_FIELD_CHARS)
+              : rawSpecText
+
           if (visualPathAllowed) {
             if (probeDom0) {
               try {
@@ -351,6 +371,8 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
                   const buf = readFileSync(basePng)
                   const estBodyBytes =
                     Buffer.byteLength(diffText, 'utf8') +
+                    (currentCode ? Buffer.byteLength(currentCode, 'utf8') : 0) +
+                    (specText ? Buffer.byteLength(specText, 'utf8') : 0) +
                     Math.ceil(buf.length / 3) * 4 +
                     JSON_REQUEST_OVERHEAD_BYTES
                   if (
@@ -370,11 +392,6 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
               }
             }
           }
-
-          const currentCode = autoReadCurrentCode
-            ? readCurrentCodeBundle(action.target_files, repoRoot, trustedRoots)
-            : undefined
-          const specText = config.resolveSpecText?.(exec) ?? config.defaultSpecText
 
           const eventModality = dom0 ? 'dom' : currentImageBase64 ? 'visual' : 'code'
           let v3Result: Awaited<ReturnType<JepaWorldModelClient['worldV3Predict']>> | null = null
@@ -401,6 +418,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
               oodEpiThreshold: worldV3OodEpiThreshold,
               isVisual,
               domNeuralOnlyPolicy,
+              useAttributionGate,
             })
             safeEmitTelemetry({
               kind: 'v3_write',
@@ -413,6 +431,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
               combinedRisk: v3Result.combined_risk,
               epiStd: v3Result.epi_std,
               l1Flags: v3Result.l1_flags,
+              ...(evalRes.violationCodes ? { violationCodes: evalRes.violationCodes } : {}),
               hardBlock: v3Result.hard_block,
               oodFlagged: evalRes.oodFlagged,
               needsPostVerify: evalRes.needsPostVerify,
