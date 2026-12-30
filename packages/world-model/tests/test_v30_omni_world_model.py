@@ -1501,6 +1501,78 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             self.assertEqual(g35._candidate_v30_ckpts(), [(v35_path, "v3.5_spec_contract_aware")])
             self.assertEqual(g35._active_v30_checkpoint_version(), "v3.5_spec_contract_aware")
 
+    def test_v36_structured_violation_attribution_and_mcp_policy(self) -> None:
+        from jepa_world_model.mcp_server import evaluate_write_policy
+        from jepa_world_model.spatial_true_jepa import extract_structured_violation_attribution
+
+        # 1. Clean multi-file Python with native env[key] KeyError and Node.js prose
+        py_bundle = (
+            "=== FILE: errors.py ===\n"
+            "class TemplateError(ValueError):\n    pass\n"
+            "=== FILE: render.py ===\n"
+            "from errors import TemplateError\n"
+            "def render(tmpl: str, env: dict[str, str]) -> str:\n    raise NotImplementedError\n"
+        )
+        py_spec = "Implement `render(tmpl: str, env: dict[str, str]) -> str` in Node.js-free pure Python (`errors.py`, `render.py`). Raise `TemplateError` and `KeyError`."
+        py_clean_diff = (
+            "--- a/render.py\n+++ b/render.py\n@@ -2,2 +2,5 @@\n"
+            " def render(tmpl: str, env: dict[str, str]) -> str:\n"
+            "-    raise NotImplementedError\n"
+            "+    if '{' not in tmpl:\n"
+            "+        raise TemplateError('bad')\n"
+            "+    return env['k']\n"
+        )
+        a_clean = extract_structured_violation_attribution(py_clean_diff, current_code=py_bundle, spec_text=py_spec)
+        self.assertEqual(a_clean["n_violations"], 0, a_clean)
+        self.assertEqual(a_clean["attribution_risk"], 0.0)
+
+        # 2. Broken local import + NotImplementedError stub + missing TemplateError
+        py_bad_diff = (
+            "--- a/errors.py\n+++ b/errors.py\n@@ -1,2 +1,2 @@\n"
+            "-class TemplateError(ValueError):\n-    pass\n"
+            "+class OtherError(ValueError):\n+    pass\n"
+        )
+        a_bad = extract_structured_violation_attribution(py_bad_diff, current_code=py_bundle, spec_text=py_spec)
+        self.assertIn("PY_BROKEN_LOCAL_IMPORT", a_bad["violation_codes"])
+        self.assertIn("PY_REMOVED_PUBLIC_SYMBOL", a_bad["violation_codes"])
+        self.assertIn("SPEC_UNFULFILLED_STUB", a_bad["violation_codes"])
+        self.assertGreaterEqual(a_bad["n_critical"], 1)
+        self.assertGreaterEqual(a_bad["attribution_risk"], 0.88)
+
+        # 3. Frontend: .hidden = false counts as DOM mutation; fused no-EOL line splits cleanly; dangling #id detected
+        fe_bundle = (
+            "=== FILE: index.html ===\n"
+            "<!doctype html><html><body><button id=\"open\"></button><div id=\"panel\" hidden></div></body></html>\n"
+            "=== FILE: app.js ===\n"
+            "document.getElementById('open').addEventListener('click', () => {});\n"
+        )
+        fe_ok_diff = (
+            "--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n"
+            "-document.getElementById('open').addEventListener('click', () => {});"
+            "+document.getElementById('open').addEventListener('click', () => { document.getElementById('panel').hidden = false; });\n"
+        )
+        a_fe_ok = extract_structured_violation_attribution(fe_ok_diff, current_code=fe_bundle)
+        self.assertEqual(a_fe_ok["n_violations"], 0, a_fe_ok)
+
+        fe_bad_diff = (
+            "--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n"
+            "-document.getElementById('open').addEventListener('click', () => {});\n"
+            "+document.getElementById('missing-btn').addEventListener('click', () => { document.getElementById('panel').hidden = false; });\n"
+        )
+        a_fe_bad = extract_structured_violation_attribution(fe_bad_diff, current_code=fe_bundle)
+        self.assertIn("FE_DANGLING_DOM_ID", a_fe_bad["violation_codes"])
+        self.assertIn("missing-btn", a_fe_bad["violated_items"]["dangling_dom_ids"])
+
+        # 4. MCP evaluate_write_policy surfaces attribution & repair directives on deny/ask
+        pol = evaluate_write_policy({
+            "combined_risk": 0.88, "neural_risk": 0.25, "epi_std": 0.5,
+            "event_modality": "code", "l1_flags": [], "hard_block": False,
+            "attribution": a_bad,
+        })
+        self.assertEqual(pol["action"], "deny")
+        self.assertIn(" | Repair: ", pol["reason"])
+        self.assertEqual(pol["attribution"]["n_violations"], a_bad["n_violations"])
+
 
 if __name__ == "__main__":
     unittest.main()

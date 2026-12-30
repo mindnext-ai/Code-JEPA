@@ -39,6 +39,10 @@ def evaluate_write_policy(
     modality = str(result.get("event_modality") or "code")
     ood_flagged = epi >= ood_epi_threshold
 
+    attr = result.get("attribution") if isinstance(result.get("attribution"), dict) else None
+    repair_dirs = list(attr.get("repair_directives") or []) if attr is not None else []
+    repair_suffix = f" | Repair: {'; '.join(str(x) for x in repair_dirs[:3])}" if repair_dirs else ""
+
     if hard_block or combined >= block_threshold:
         if (
             dom_neural_only_policy == "ask_verify"
@@ -46,50 +50,65 @@ def evaluate_write_policy(
             and not hard_block
             and len(flags) == 0
         ):
-            return {
+            out = {
                 "action": "ask",
                 "needs_post_verify": True,
                 "ood_flagged": ood_flagged,
                 "reason": (
                     f"Unflagged neural DOM alert routed to confirmation and post-write verification "
-                    f"(risk={combined:.4f}, neural={neural:.4f}, epi={epi:.4f})."
+                    f"(risk={combined:.4f}, neural={neural:.4f}, epi={epi:.4f}).{repair_suffix}"
                 ),
             }
-        return {
+            if attr is not None:
+                out["attribution"] = attr
+            return out
+        out = {
             "action": "deny",
             "needs_post_verify": False,
             "ood_flagged": ood_flagged,
             "reason": (
                 f"Predicted high regression risk before write "
-                f"(risk={combined:.4f}, neural={neural:.4f}, mod={modality}, flags={flags})."
+                f"(risk={combined:.4f}, neural={neural:.4f}, mod={modality}, flags={flags}).{repair_suffix}"
             ),
         }
+        if attr is not None:
+            out["attribution"] = attr
+        return out
 
     if combined >= ask_threshold or len(flags) > 0:
-        return {
+        out = {
             "action": "ask",
             "needs_post_verify": bool(modality == "dom" or ood_flagged),
             "ood_flagged": ood_flagged,
             "reason": (
                 f"Elevated regression risk or structural L1 flag detected "
-                f"(risk={combined:.4f}, flags={flags})."
+                f"(risk={combined:.4f}, flags={flags}).{repair_suffix}"
             ),
         }
+        if attr is not None:
+            out["attribution"] = attr
+        return out
 
     if ood_flagged:
-        return {
+        out = {
             "action": "allow",
             "needs_post_verify": True,
             "ood_flagged": True,
             "reason": f"Elevated epistemic uncertainty (epi={epi:.4f}); post-write verification scheduled.",
         }
+        if attr is not None:
+            out["attribution"] = attr
+        return out
 
-    return {
+    out = {
         "action": "allow",
         "needs_post_verify": False,
         "ood_flagged": False,
         "reason": f"Low predicted regression risk (risk={combined:.4f}).",
     }
+    if attr is not None:
+        out["attribution"] = attr
+    return out
 
 
 class GuardHttpBackend:
@@ -406,7 +425,14 @@ class CodeJepaMCPServer:
                     "reason": f"Selected lowest-risk eligible candidate '{top.get('name')}' (risk={float(top.get('combined_risk') or 0.0):.4f}).",
                 }
             fallback = ranked[0] if (allow_fb and ranked) else None
-            return {
+            blocked_dirs: list[str] = []
+            for item in rejected:
+                iattr = item.get("attribution") if isinstance(item.get("attribution"), dict) else None
+                for d in (iattr.get("repair_directives") or []) if iattr else []:
+                    ds = str(d)
+                    if ds not in blocked_dirs:
+                        blocked_dirs.append(ds)
+            out_blocked: dict[str, Any] = {
                 "ok": True,
                 "selected": fallback,
                 "ranked": ranked,
@@ -418,6 +444,9 @@ class CodeJepaMCPServer:
                     if ranked else "No candidate patches scored by V3.1."
                 ),
             }
+            if blocked_dirs:
+                out_blocked["repair_directives"] = blocked_dirs[:6]
+            return out_blocked
 
         if name == "jepa_plan_sequence":
             candidates = args.get("candidates")

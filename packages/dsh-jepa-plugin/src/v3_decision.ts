@@ -20,10 +20,12 @@ export interface WorldV3DecisionOptions {
   readonly oodEpiThreshold?: number
   readonly isVisual?: boolean
   readonly domNeuralOnlyPolicy?: 'deny' | 'ask_verify'
+  readonly useAttributionGate?: boolean
 }
 
 export interface WorldV3SharedContext {
   readonly currentCode?: string
+  readonly specText?: string
   readonly dom0?: readonly number[]
   readonly term0?: string
   readonly currentImagePath?: string
@@ -41,42 +43,62 @@ export function evaluateWorldV3WriteDecision(
   const oodEpiThreshold = options.oodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
   const isVisual = options.isVisual ?? false
   const domNeuralOnlyPolicy = options.domNeuralOnlyPolicy ?? 'ask_verify'
+  const useAttributionGate = options.useAttributionGate ?? false
+
+  const attr = result.attribution
+  const violationCodes = attr?.violation_codes ? [...attr.violation_codes] : []
+  const repairDirectives = attr?.repair_directives ? [...attr.repair_directives] : []
+  const effectiveRisk =
+    useAttributionGate && typeof attr?.attributed_combined_risk === 'number'
+      ? Math.max(result.combined_risk, attr.attributed_combined_risk)
+      : result.combined_risk
+  const repairSuffix =
+    repairDirectives.length > 0
+      ? ` [Violations: ${violationCodes.join(', ')}] Repair: ${repairDirectives.slice(0, 3).join('; ')}`
+      : ''
 
   const ckpt = result.checkpoint_version ?? result.model_version
   const oodFlagged = result.epi_std >= oodEpiThreshold
   const summary =
-    `risk=${result.combined_risk.toFixed(4)} neural=${result.neural_risk.toFixed(4)} ` +
+    `risk=${effectiveRisk.toFixed(4)} neural=${result.neural_risk.toFixed(4)} ` +
     `mod=${result.event_modality} epi=${result.epi_std.toFixed(4)} ` +
     `flags=${JSON.stringify(result.l1_flags)} ${result.latency_ms}ms`
 
-  if (result.hard_block || result.combined_risk >= blockThreshold) {
+  if (result.hard_block || effectiveRisk >= blockThreshold) {
     if (
       domNeuralOnlyPolicy === 'ask_verify'
       && result.event_modality === 'dom'
       && !result.hard_block
       && result.l1_flags.length === 0
+      && (!useAttributionGate || (attr?.n_violations ?? 0) === 0)
     ) {
       return {
         action: 'ask',
         needsPostVerify: true,
         oodFlagged,
-        reason: `[RTX4060 Omni-V3 ${ckpt} DOM_VERIFY ${summary}] Unflagged neural DOM alert routed to confirmation and post-write verification.`,
+        ...(violationCodes.length > 0 ? { violationCodes } : {}),
+        ...(repairDirectives.length > 0 ? { repairDirectives } : {}),
+        reason: `[RTX4060 Omni-V3 ${ckpt} DOM_VERIFY ${summary}] Unflagged neural DOM alert routed to confirmation and post-write verification.${repairSuffix}`,
       }
     }
     return {
       action: 'deny',
       needsPostVerify: false,
       oodFlagged,
-      reason: `[RTX4060 Omni-V3 ${ckpt} BLOCK ${summary}] Predicted high regression risk before write.`,
+      ...(violationCodes.length > 0 ? { violationCodes } : {}),
+      ...(repairDirectives.length > 0 ? { repairDirectives } : {}),
+      reason: `[RTX4060 Omni-V3 ${ckpt} BLOCK ${summary}] Predicted high regression risk before write.${repairSuffix}`,
     }
   }
 
-  if (result.combined_risk >= askThreshold || result.l1_flags.length > 0) {
+  if (effectiveRisk >= askThreshold || result.l1_flags.length > 0 || (useAttributionGate && (attr?.n_violations ?? 0) > 0)) {
     return {
       action: 'ask',
       needsPostVerify: isVisual || oodFlagged,
       oodFlagged,
-      reason: `[RTX4060 Omni-V3 ${ckpt} CONFIRM ${summary}] Elevated regression risk or structural flag detected.`,
+      ...(violationCodes.length > 0 ? { violationCodes } : {}),
+      ...(repairDirectives.length > 0 ? { repairDirectives } : {}),
+      reason: `[RTX4060 Omni-V3 ${ckpt} CONFIRM ${summary}] Elevated regression risk or structural flag detected.${repairSuffix}`,
     }
   }
 
@@ -156,6 +178,7 @@ export async function rankAndSelectPatchWithV3(
     readonly name: string
     readonly diff: string
     readonly current_code?: string
+    readonly spec_text?: string
     readonly dom_0?: readonly number[]
     readonly term_0?: string
     readonly current_image_path?: string
@@ -251,6 +274,7 @@ export async function planSequenceWithV3(
     allowRepeat: options.allowRepeat ?? false,
     topK: options.topK ?? 5,
     currentCode: sharedContext?.currentCode,
+    specText: sharedContext?.specText,
     dom0: sharedContext?.dom0,
     term0: sharedContext?.term0,
     currentImagePath: sharedContext?.currentImagePath,

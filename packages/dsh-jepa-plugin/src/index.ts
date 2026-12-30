@@ -36,6 +36,38 @@ const SERVER_MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
 const MAX_INLINE_BASE64_IMAGE_BYTES = 1_200_000
 const JSON_REQUEST_OVERHEAD_BYTES = 16_384
 const DEFAULT_DOM_PROBE_TIMEOUT_MS = 3000
+const MAX_AUTO_CURRENT_CODE_BYTES = 120_000
+
+function readCurrentCodeBundle(
+  targetFiles: readonly string[],
+  repoRoot: string,
+  allowedRoots: readonly string[],
+): string | undefined {
+  const parts: string[] = []
+  let totalBytes = 0
+  const seen = new Set<string>()
+  for (const tf of targetFiles) {
+    const absFile = resolveAbsoluteFilePath(tf, repoRoot)
+    const norm = normalizePathKey(absFile)
+    if (seen.has(norm) || !isPathWithinAllowedRoots(absFile, allowedRoots) || !existsSync(absFile)) {
+      continue
+    }
+    seen.add(norm)
+    try {
+      const content = readFileSync(absFile, 'utf8')
+      const bytes = Buffer.byteLength(content, 'utf8')
+      if (bytes === 0 || totalBytes + bytes > MAX_AUTO_CURRENT_CODE_BYTES) {
+        continue
+      }
+      const rel = path.relative(repoRoot, absFile).replaceAll('\\', '/') || path.basename(absFile)
+      parts.push(`=== FILE: ${rel} ===\n${content}`)
+      totalBytes += bytes
+    } catch {
+      // ignore unreadable or binary files
+    }
+  }
+  return parts.length > 0 ? parts.join('\n') : undefined
+}
 
 export const name = 'jepa-world-model'
 export const inject = ['agents', 'workingDirectory'] as const
@@ -145,6 +177,7 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
   const probeDom0 = config.probeDom0
   const domProbeTimeoutMs = config.domProbeTimeoutMs ?? DEFAULT_DOM_PROBE_TIMEOUT_MS
   const allowedImageRoots = config.allowedImageRoots
+  const autoReadCurrentCode = config.autoReadCurrentCode ?? true
   const onDecisionTelemetry = config.onDecisionTelemetry
 
   ctx.logger?.info?.(`jepa-world-model: mounted (serverUrl=${client.baseUrl})`)
@@ -338,6 +371,11 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
             }
           }
 
+          const currentCode = autoReadCurrentCode
+            ? readCurrentCodeBundle(action.target_files, repoRoot, trustedRoots)
+            : undefined
+          const specText = config.resolveSpecText?.(exec) ?? config.defaultSpecText
+
           const eventModality = dom0 ? 'dom' : currentImageBase64 ? 'visual' : 'code'
           let v3Result: Awaited<ReturnType<JepaWorldModelClient['worldV3Predict']>> | null = null
           let v3Error: unknown = null
@@ -346,6 +384,8 @@ export function apply(ctx: CordisContextLike, config: JepaPluginConfig = {}): vo
             v3Result = await client.worldV3Predict({
               diff: diffText,
               name: primaryTarget || exec.name,
+              ...(currentCode ? { currentCode } : {}),
+              ...(specText ? { specText } : {}),
               ...(dom0 ? { dom0 } : {}),
               ...(currentImageBase64 ? { currentImageBase64 } : {}),
               eventModality,

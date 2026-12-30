@@ -509,6 +509,7 @@ class RTX4060GuardBundle:
             extract_code_ast_telemetry,
             extract_code_delta_ast_telemetry,
             extract_code_spec_contract_telemetry,
+            extract_structured_violation_attribution,
             extract_zero_truncation_diff_topology,
         )
         from jepa_world_model.v30_omni_world_model import score_with_orthogonal_l1
@@ -592,6 +593,19 @@ class RTX4060GuardBundle:
                     "hard_block": False,
                     "decision": "allow",
                     "is_noop": True,
+                    "attribution": {
+                        "n_violations": 0,
+                        "n_critical": 0,
+                        "severity": "none",
+                        "attribution_risk": 0.0,
+                        "attributed_combined_risk": 0.0,
+                        "attributed_decision": "allow",
+                        "violation_codes": [],
+                        "violated_items": {},
+                        "violations": [],
+                        "repair_directives": [],
+                        "repair_prompt": "",
+                    },
                     "latency_ms": round((time.time() - t0) * 1000.0, 2),
                 }
 
@@ -658,6 +672,28 @@ class RTX4060GuardBundle:
             decision = "ask"
         else:
             decision = "allow"
+        attr = (
+            extract_structured_violation_attribution(txt, current_code=cur_code, spec_text=spec_text, l1_gate=l1)
+            if ev_mod in ("code", "dom")
+            else {
+                "n_violations": 0,
+                "n_critical": 0,
+                "severity": "none",
+                "attribution_risk": round(float(l1["l1_penalty"]), 4),
+                "violation_codes": ["L1_HARD_CONTRACT"] if l1["flags"] else [],
+                "violated_items": {"l1_flags": list(l1["flags"])} if l1["flags"] else {},
+                "violations": [],
+                "repair_directives": [],
+                "repair_prompt": "",
+            }
+        )
+        attr_comb = round(float(min(1.0, max(combined_risk, float(attr["attribution_risk"])))), 4)
+        if l1["hard_block"] or attr_comb >= self.patch_block_threshold:
+            attr_dec = "deny"
+        elif attr_comb >= self.patch_ask_threshold or bool(l1["flags"]) or attr["n_violations"] > 0:
+            attr_dec = "ask"
+        else:
+            attr_dec = "allow"
         return {
             "name": name,
             "model_version": "v3.0_omni_world_model",
@@ -675,6 +711,11 @@ class RTX4060GuardBundle:
             "l1_flags": l1["flags"],
             "hard_block": l1["hard_block"],
             "decision": decision,
+            "attribution": {
+                **attr,
+                "attributed_combined_risk": attr_comb,
+                "attributed_decision": attr_dec,
+            },
             "latency_ms": round((time.time() - t0) * 1000.0, 2),
         }
 
