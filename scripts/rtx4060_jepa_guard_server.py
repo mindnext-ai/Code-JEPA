@@ -167,6 +167,7 @@ class RTX4060GuardBundle:
         self._v27c_ckpt = REPO_ROOT / "data" / "code_jepa_v27c.pt"
         self._v28b_ckpt = REPO_ROOT / "data" / "code_jepa_v28b.pt"
         self._v29c_ckpt = REPO_ROOT / "data" / "code_jepa_v29c_dom.pt"
+        self._v35_ckpt = REPO_ROOT / "data" / "code_jepa_v35_omni.pt"
         self._v34_ckpt = REPO_ROOT / "data" / "code_jepa_v34_omni.pt"
         self._v33_ckpt = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
         self._v32_ckpt = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
@@ -292,6 +293,7 @@ class RTX4060GuardBundle:
 
     def _candidate_v30_ckpts(self) -> list[tuple[Path, str]]:
         known_pairs = (
+            (self._v35_ckpt, "v3.5_spec_contract_aware"),
             (self._v34_ckpt, "v3.4_delta_ast_multifile"),
             (self._v33_ckpt, "v3.3_ast_ctx_cal"),
             (self._v32_ckpt, "v3.2_ctx_greenfield_cal"),
@@ -500,11 +502,13 @@ class RTX4060GuardBundle:
         current_image_base64: str = "",
         vis_global: list[float] | np.ndarray | None = None,
         event_modality: str = "auto",
+        spec_text: str = "",
     ) -> dict[str, Any] | None:
         """Unified 4-modal prediction via `OmniWorldJEPAV3` + outer orthogonal L1 gate."""
         from jepa_world_model.spatial_true_jepa import (
             extract_code_ast_telemetry,
             extract_code_delta_ast_telemetry,
+            extract_code_spec_contract_telemetry,
             extract_zero_truncation_diff_topology,
         )
         from jepa_world_model.v30_omni_world_model import score_with_orthogonal_l1
@@ -513,6 +517,8 @@ class RTX4060GuardBundle:
             raise _HTTPRequestError(400, f"diff exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
         if len(current_code or "") > MAX_V30_DIFF_CHARS:
             raise _HTTPRequestError(400, f"current_code exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
+        if len(spec_text or "") > MAX_V30_DIFF_CHARS:
+            raise _HTTPRequestError(400, f"spec_text exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
         if len(term_0 or "") > MAX_V30_DIFF_CHARS:
             raise _HTTPRequestError(400, f"term_0 exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
 
@@ -592,6 +598,8 @@ class RTX4060GuardBundle:
             c0_t: torch.Tensor | None = None
             c0_hm: torch.Tensor | None = None
             code_ast_t: torch.Tensor | None = None
+            code_spec_t: torch.Tensor | None = None
+            spec_emb_t: torch.Tensor | None = None
             if ev_mod == "terminal":
                 h_t = self._encode_terminal_action_bge_padded([txt or "empty"], target_dim=int(getattr(model.cfg, "code_dim", 768)))
                 hm_t = None
@@ -610,6 +618,11 @@ class RTX4060GuardBundle:
                         else extract_code_ast_telemetry(txt, current_code=cur_code)
                     )
                     code_ast_t = torch.tensor(ast_vec[None, :], dtype=torch.float32, device=self.device)
+                if ev_mod in ("code", "dom") and getattr(model, "code_spec_head", None) is not None and (spec_text or "").strip():
+                    spec_vec = extract_code_spec_contract_telemetry(spec_text, txt, current_code=cur_code)
+                    code_spec_t = torch.tensor(spec_vec[None, :], dtype=torch.float32, device=self.device)
+                    sp_h, _ = self._encode_v30_hunks(code_enc, [spec_text], max_hunks=1)
+                    spec_emb_t = sp_h[:, 0, :]
 
             out = model.predict(
                 code=c0_t,
@@ -624,6 +637,8 @@ class RTX4060GuardBundle:
                 act_hunk_mask=hm_t,
                 topo=topo_t,
                 code_ast=code_ast_t,
+                code_spec=code_spec_t,
+                spec_emb=spec_emb_t,
                 event_modality=ev_mod,
             )
             neural_risk = float(out["event_risk"].item())
@@ -680,6 +695,7 @@ class RTX4060GuardBundle:
         allow_repeat: bool = False,
         top_k: int = 5,
         event_modality: str = "auto",
+        spec_text: str = "",
     ) -> dict[str, Any]:
         """Zero-browser multi-step Beam-Search MPC planning in `OmniWorldJEPAV3` latent space."""
         from jepa_world_model.spatial_true_jepa import extract_zero_truncation_diff_topology
@@ -689,6 +705,8 @@ class RTX4060GuardBundle:
             raise _HTTPRequestError(400, f"candidate_diffs exceeds limit ({MAX_V30_BATCH_SIZE})")
         if len(current_code or "") > MAX_V30_DIFF_CHARS:
             raise _HTTPRequestError(400, f"current_code exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
+        if len(spec_text or "") > MAX_V30_DIFF_CHARS:
+            raise _HTTPRequestError(400, f"spec_text exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
         if len(term_0 or "") > MAX_V30_DIFF_CHARS:
             raise _HTTPRequestError(400, f"term_0 exceeds maximum length ({MAX_V30_DIFF_CHARS} chars)")
 
@@ -779,6 +797,7 @@ class RTX4060GuardBundle:
 
             code_0: torch.Tensor | None = None
             code_hm_0: torch.Tensor | None = None
+            spec_emb_t: torch.Tensor | None = None
             if ev_mod == "terminal":
                 h_all = self._encode_terminal_action_bge_padded(diffs, target_dim=int(getattr(model.cfg, "code_dim", 768)))
                 topos = [torch.zeros((24,), dtype=torch.float32, device=self.device) for _ in diffs]
@@ -802,12 +821,21 @@ class RTX4060GuardBundle:
                 ]
                 use_ast = ev_mod == "code" and getattr(model, "code_ast_head", None) is not None
                 use_delta_ast = getattr(model, "code_fe_ast_head", None) is not None or int(getattr(model.cfg, "code_ast_dim", 24)) >= 48
-                if use_ast:
-                    from jepa_world_model.spatial_true_jepa import extract_code_ast_telemetry, extract_code_delta_ast_telemetry
+                use_spec = ev_mod in ("code", "dom") and getattr(model, "code_spec_head", None) is not None and bool((spec_text or "").strip())
+                if use_spec:
+                    sp_h, _ = self._encode_v30_hunks(code_enc, [spec_text], max_hunks=1)
+                    spec_emb_t = sp_h[:, 0, :]
+                if use_ast or use_spec:
+                    from jepa_world_model.spatial_true_jepa import (
+                        extract_code_ast_telemetry,
+                        extract_code_delta_ast_telemetry,
+                        extract_code_spec_contract_telemetry,
+                    )
                 cand_actions = [
                     {
                         "name": names[i],
                         "diff": diffs[i],
+                        "current_code": cur_code,
                         "act_code": h_all[i],
                         "act_hunk_mask": hm_all[i],
                         "topo": topos[i],
@@ -825,6 +853,17 @@ class RTX4060GuardBundle:
                                 )
                             }
                             if use_ast
+                            else {}
+                        ),
+                        **(
+                            {
+                                "code_spec": torch.tensor(
+                                    extract_code_spec_contract_telemetry(spec_text, diffs[i], current_code=cur_code),
+                                    dtype=torch.float32,
+                                    device=self.device,
+                                )
+                            }
+                            if use_spec
                             else {}
                         ),
                     }
@@ -848,6 +887,8 @@ class RTX4060GuardBundle:
                 allow_repeat=bool(allow_repeat),
                 top_k=effective_top_k,
                 event_modality=ev_mod,
+                spec_text=spec_text,
+                spec_emb=spec_emb_t,
             )
             self.imaginations += len(plans)
 
@@ -1631,6 +1672,7 @@ def create_rtx4060_server(
                     default_img_b64 = str(body.get("current_image_base64") or "")
                     default_vg = body.get("vis_global") if isinstance(body.get("vis_global"), list) else None
                     default_mod = str(body.get("event_modality") or "auto")
+                    default_spec = str(body.get("spec_text") or "")
                     if "patches" in body and isinstance(body["patches"], list):
                         if len(body["patches"]) > MAX_V30_BATCH_SIZE:
                             raise _HTTPRequestError(400, f"patches exceeds limit ({MAX_V30_BATCH_SIZE})")
@@ -1650,6 +1692,7 @@ def create_rtx4060_server(
                                 current_image_base64=str(item.get("current_image_base64") or default_img_b64),
                                 vis_global=item.get("vis_global") if isinstance(item.get("vis_global"), list) else default_vg,
                                 event_modality=str(item.get("event_modality") or default_mod),
+                                spec_text=str(item.get("spec_text") or default_spec),
                             )
                             if sc is not None:
                                 ranked_v30.append(sc)
@@ -1670,6 +1713,7 @@ def create_rtx4060_server(
                         current_image_base64=default_img_b64,
                         vis_global=default_vg,
                         event_modality=default_mod,
+                        spec_text=default_spec,
                     )
                     if res_v30 is None:
                         self._send_json(200, {"ok": True, "skipped": True, "reason": "empty_inputs"})
@@ -1697,6 +1741,7 @@ def create_rtx4060_server(
                         allow_repeat=bool(body.get("allow_repeat") or False),
                         top_k=int(body.get("top_k") or 5),
                         event_modality=str(body.get("event_modality") or "auto"),
+                        spec_text=str(body.get("spec_text") or ""),
                     )
                     self._send_json(200, {"ok": True, **res_v30p})
                     return

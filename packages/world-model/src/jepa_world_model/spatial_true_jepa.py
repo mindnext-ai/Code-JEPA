@@ -1133,6 +1133,306 @@ def extract_code_delta_ast_telemetry(diff_text: str, current_code: str = "") -> 
     return vec
 
 
+CODE_SPEC_DIM = 24
+
+_SPEC_EXT_RE = re.compile(r"\b([A-Za-z0-9_.-]+\.(?:py|html|htm|css|js|jsx|ts|tsx|mjs|cjs))\b")
+_SPEC_ID_RE = re.compile(r"(?<![A-Za-z0-9_])#([A-Za-z][A-Za-z0-9_-]{1,40})\b")
+_SPEC_CLS_RE = re.compile(r"(?<![A-Za-z0-9_.])\.([a-z][a-z0-9_-]{1,40})\b")
+_SPEC_DATA_RE = re.compile(r"\b(data-[a-z0-9][a-z0-9-]{0,30})\b")
+_SPEC_EXC_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*Error)\b")
+_SPEC_BT_SYM_RE = re.compile(r"`\.?([A-Za-z_][A-Za-z0-9_]{2,40})(?:\([^`]*\))?(?:\s*->[^`]*)?`")
+_SPEC_QUOTED_LIT_RE = re.compile(r"(?:'([a-z][a-z0-9_-]{1,24})'|\"([a-z][a-z0-9_-]{1,24})\")")
+_SPEC_NUM_RE = re.compile(
+    r"(?:=\s*|max\s+|min\s+|limit\s+|at\s+least\s+|>=|<=|>|<)\s*(\d+(?:\.\d+)?)",
+    re.I,
+)
+_SPEC_HEX_RE = re.compile(r"^[0-9a-fA-F]{3,8}$")
+_SPEC_SKIP_EXT = {"py", "html", "htm", "css", "js", "jsx", "ts", "tsx", "mjs", "cjs", "json", "md", "txt"}
+_SPEC_JS_PROPS = {
+    "checked", "indeterminate", "value", "textContent", "innerHTML", "innerText", "classList", "style",
+    "focus", "blur", "length", "push", "pop", "map", "filter", "sort", "trim", "split", "join",
+    "test", "match", "replace", "node", "names", "advance", "now", "get", "set", "put", "delete",
+    "add", "remove", "click", "input", "change", "submit", "append", "extend", "items", "keys",
+    "values", "strip", "lower", "upper", "startswith", "endswith", "isdigit", "appendChild",
+}
+_SPEC_BUILTINS = {
+    "None", "True", "False", "str", "int", "float", "bool", "dict", "list", "tuple", "set",
+    "bytes", "frozenset", "null", "true", "false", "undefined", "void", "any", "object",
+    "string", "number", "boolean", "array", "return", "self", "cls", "args", "kwargs",
+    "the", "and", "for", "with", "from", "into", "when", "then", "else", "all", "not", "yes",
+}
+_STRICT_INTER_WORDS = (
+    "escape", "arrowdown", "arrowup", "indeterminate", "keydown", "localstorage", "aria-",
+)
+_BT_INTER_WORDS = (
+    "enter", "shift", "ctrl", "focus", "input", "change", "submit", "disabled", "hidden",
+)
+_SPEC_TOK_RE = re.compile(r"[a-z_][a-z0-9_]{2,}|data-[a-z0-9-]+")
+_SPEC_STOPWORDS = {
+    "the", "and", "for", "that", "this", "with", "from", "into", "when", "then", "else", "not",
+    "are", "was", "were", "has", "have", "had", "will", "would", "can", "could", "should", "must",
+    "each", "all", "any", "both", "only", "also", "via", "per", "use", "using", "used", "across",
+    "file", "files", "exact", "return", "returns", "returning", "updated", "headers", "pure",
+    "stdlib", "python", "javascript", "html", "css", "requirements", "implement", "upgrade",
+    "build", "support", "handle", "raise", "raises", "throw", "throws", "note", "where", "means",
+    "default", "defaults", "least", "more", "less", "than", "after", "before", "while", "until",
+    "without", "instead", "otherwise", "same", "first", "last", "next", "new", "old", "true",
+    "false", "none", "null", "string", "dict", "list", "tuple", "bool", "float", "int", "set",
+    "value", "values", "name", "names", "keep", "starter", "render", "rendered", "click", "button",
+    "buttons", "input", "inside", "initially", "live", "mode", "state", "text", "class", "classes",
+    "element", "elements", "item", "items", "row", "rows", "step", "steps", "group", "level",
+}
+
+
+def _extract_spec_contracts(spec_text: str) -> dict[str, Any]:
+    spec = spec_text or ""
+    files = sorted(set(_SPEC_EXT_RE.findall(spec)))
+    file_stems = {f.rsplit("/", 1)[-1].split(".", 1)[0] for f in files}
+    ids = sorted({m for m in _SPEC_ID_RE.findall(spec) if not _SPEC_HEX_RE.match(m)})
+    classes = sorted({
+        m for m in _SPEC_CLS_RE.findall(spec)
+        if m not in _SPEC_SKIP_EXT and m not in _SPEC_JS_PROPS
+    })
+    data_attrs = sorted({m for m in _SPEC_DATA_RE.findall(spec) if m != "data-jepa-probe"})
+    exceptions = sorted({m for m in _SPEC_EXC_RE.findall(spec) if m != "NotImplementedError"})
+    symbols = sorted({
+        m for m in _SPEC_BT_SYM_RE.findall(spec)
+        if m not in _SPEC_BUILTINS
+        and m not in exceptions
+        and m not in _SPEC_SKIP_EXT
+        and not m.startswith("data-")
+        and m not in file_stems
+        and "." not in m
+    })
+    raw_lits = [a or b for a, b in _SPEC_QUOTED_LIT_RE.findall(spec)]
+    literals = sorted({
+        lit for lit in raw_lits
+        if lit not in _SPEC_SKIP_EXT and lit not in _SPEC_STOPWORDS and lit not in ids and lit not in classes
+    })
+    low = spec.lower()
+    bt_lower = {m.lower() for m in re.findall(r"`([^`]{2,40})`", spec)}
+    interactions = sorted(
+        {
+            tok for tok in _STRICT_INTER_WORDS
+            if (tok in low if tok.endswith("-") else bool(re.search(rf"\b{re.escape(tok)}\b", low)))
+        }
+        | {tok for tok in _BT_INTER_WORDS if tok in bt_lower}
+    )
+    numbers = sorted({m for m in _SPEC_NUM_RE.findall(spec)})
+    requires_error_guard = bool(exceptions or re.search(r"\b(?:raise|raises|throw|throws)\b", spec, re.I))
+    # Domain tokens for recall (excluding generic prose words)
+    domain_tokens = sorted({
+        tok for tok in _SPEC_TOK_RE.findall(low)
+        if tok not in _SPEC_STOPWORDS and len(tok) >= 3
+    })
+    return {
+        "files": files,
+        "ids": ids,
+        "classes": classes,
+        "data_attrs": data_attrs,
+        "exceptions": exceptions,
+        "symbols": symbols,
+        "literals": literals,
+        "interactions": interactions,
+        "numbers": numbers,
+        "requires_error_guard": requires_error_guard,
+        "domain_tokens": domain_tokens,
+    }
+
+
+def _spec_missing_stats(
+    c: dict[str, Any],
+    files_map: dict[str, str],
+    touched_files: set[str],
+    all_src: str,
+    html_src: str,
+    js_src: str,
+    *,
+    is_before: bool = False,
+    before_src: str = "",
+    before_js_src: str = "",
+) -> dict[str, float]:
+    norm_keys = {k.rsplit("/", 1)[-1] for k in files_map}
+    touched_bases = {k.rsplit("/", 1)[-1] for k in touched_files}
+    low_all = all_src.lower()
+    low_html = html_src.lower()
+    low_js = js_src.lower()
+
+    def _miss_ratio(items: list[str], haystack: str, *, case_sens: bool = True) -> tuple[float, int, int]:
+        if not items:
+            return 0.0, 0, 0
+        miss = 0
+        for it in items:
+            if case_sens:
+                ok = it in haystack
+            else:
+                ok = it.lower() in haystack
+            if not ok:
+                miss += 1
+        return float(miss / len(items)), miss, len(items)
+
+    def _sym_present(sym: str, src: str) -> bool:
+        return bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(sym)}(?![A-Za-z0-9_])", src))
+
+    m_files = sum(1 for f in c["files"] if f.rsplit("/", 1)[-1] not in norm_keys)
+    r_files = float(m_files / len(c["files"])) if c["files"] else 0.0
+    r_untouched = (
+        float(sum(1 for f in c["files"] if f.rsplit("/", 1)[-1] not in touched_bases) / len(c["files"]))
+        if (c["files"] and not is_before)
+        else 0.0
+    )
+
+    m_syms = sum(1 for s in c["symbols"] if not _sym_present(s, all_src))
+    r_syms = float(m_syms / len(c["symbols"])) if c["symbols"] else 0.0
+
+    new_syms = [s for s in c["symbols"] if not _sym_present(s, before_src)] if before_src else list(c["symbols"])
+    m_new_syms = sum(1 for s in new_syms if not _sym_present(s, all_src))
+    r_new_syms = float(m_new_syms / len(new_syms)) if new_syms else 0.0
+
+    prev_syms = [s for s in c["symbols"] if _sym_present(s, before_src)] if before_src else []
+    m_rem_syms = sum(1 for s in prev_syms if not _sym_present(s, all_src))
+    r_rem_syms = float(m_rem_syms / len(prev_syms)) if prev_syms else 0.0
+
+    m_excs = sum(1 for e in c["exceptions"] if not _sym_present(e, all_src))
+    r_excs = float(m_excs / len(c["exceptions"])) if c["exceptions"] else 0.0
+
+    # Real raise/throw excluding NotImplementedError stubs
+    stripped_notimpl = re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", all_src)
+    has_real_raise = bool(re.search(r"\b(?:raise|throw)\b", stripped_notimpl))
+    raise_deficit = 1.0 if (c["requires_error_guard"] and not has_real_raise) else 0.0
+
+    r_ids_html, m_ids_html, n_ids_html = _miss_ratio(c["ids"], html_src) if html_src else (0.0, 0, 0)
+    # Check JS regression strictly on spec #ids that were already referenced in before_js_src
+    # to avoid false missingness on HTML-only container IDs.
+    bef_js_ids = [it for it in c["ids"] if it in before_js_src] if before_js_src else []
+    if (not is_before) and bef_js_ids:
+        r_ids_js, m_ids_js, n_ids_js = _miss_ratio(bef_js_ids, js_src)
+    else:
+        r_ids_js, m_ids_js, n_ids_js = 0.0, 0, 0
+    r_cls, m_cls, n_cls = _miss_ratio(c["classes"], all_src)
+    r_data, m_data, n_data = _miss_ratio(c["data_attrs"], low_all, case_sens=False)
+    r_lit, m_lit, n_lit = _miss_ratio(c["literals"], low_all, case_sens=False)
+    r_int, m_int, n_int = _miss_ratio(c["interactions"], low_all, case_sens=False)
+    r_num = 0.0
+    m_num = 0
+    if c["numbers"]:
+        for num in c["numbers"]:
+            if not re.search(rf"(?<![0-9.]){re.escape(num)}(?![0-9.])", all_src):
+                m_num += 1
+        r_num = float(m_num / len(c["numbers"]))
+
+    # Pooled contract missing ratio across all extracted obligations
+    tot_miss = m_files + m_syms + m_excs + m_ids_html + m_ids_js + m_cls + m_data + m_lit + m_int + m_num
+    tot_items = (
+        len(c["files"]) + len(c["symbols"]) + len(c["exceptions"])
+        + n_ids_html + n_ids_js + n_cls + n_data + n_lit + n_int + len(c["numbers"])
+    )
+    if c["requires_error_guard"]:
+        tot_miss += int(raise_deficit > 0.5)
+        tot_items += 1
+    tot_ratio = float(tot_miss / tot_items) if tot_items > 0 else 0.0
+    return {
+        "r_files": r_files,
+        "r_untouched": r_untouched,
+        "r_syms": r_syms,
+        "r_new_syms": r_new_syms,
+        "r_rem_syms": r_rem_syms,
+        "r_excs": r_excs,
+        "raise_deficit": raise_deficit,
+        "r_ids_html": r_ids_html,
+        "r_ids_js": r_ids_js,
+        "r_cls": r_cls,
+        "r_data": r_data,
+        "r_lit": r_lit,
+        "r_int": r_int,
+        "r_num": r_num,
+        "tot_ratio": tot_ratio,
+    }
+
+
+def extract_code_spec_contract_telemetry(
+    spec_text: str,
+    diff_text: str,
+    current_code: str = "",
+) -> np.ndarray:
+    """Extract a 24-dim pure-stdlib Spec/Contract-Aware telemetry vector.
+
+    Compares explicit contract obligations parsed from natural-language `spec_text`
+    against the reconstructed `before`/`after` multi-file bundle and added `+` diff lines.
+    Zero test keywords, zero supervised labels; returns all zeros when `spec_text` is empty.
+    """
+    vec = np.zeros(CODE_SPEC_DIM, dtype=np.float32)
+    if not (spec_text or "").strip():
+        return vec
+
+    before_files, after_files, _, touched_files = _apply_unified_diff_to_bundle(current_code, diff_text)
+    after_all_src = "\n".join(after_files.values())
+    before_all_src = "\n".join(before_files.values())
+    after_html_src = "\n".join(v for k, v in after_files.items() if k.endswith((".html", ".htm")))
+    after_js_src = "\n".join(v for k, v in after_files.items() if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+    if after_html_src:
+        js_inline = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", after_html_src, re.I))
+        if js_inline.strip():
+            after_js_src = f"{after_js_src}\n{js_inline}"
+    before_html_src = "\n".join(v for k, v in before_files.items() if k.endswith((".html", ".htm")))
+    before_js_src = "\n".join(v for k, v in before_files.items() if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+    if before_html_src:
+        js_inline_b = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", before_html_src, re.I))
+        if js_inline_b.strip():
+            before_js_src = f"{before_js_src}\n{js_inline_b}"
+
+    added_src = "\n".join(
+        ln[1:] for ln in (diff_text or "").splitlines()
+        if ln.startswith("+") and not ln.startswith("+++ ")
+    )
+    all_keys = set(after_files.keys()) | set(before_files.keys()) | touched_files
+    is_py = any(k.endswith(".py") for k in all_keys)
+    is_fe = any(k.endswith(_FE_EXTS) for k in all_keys)
+
+    contracts = _extract_spec_contracts(spec_text)
+    a_st = _spec_missing_stats(
+        contracts, after_files, touched_files, after_all_src, after_html_src, after_js_src,
+        is_before=False, before_src=before_all_src, before_js_src=before_js_src,
+    )
+    b_st = _spec_missing_stats(
+        contracts, before_files, set(), before_all_src, before_html_src, before_js_src,
+        is_before=True, before_src=before_all_src, before_js_src=before_js_src,
+    )
+
+    dtoks = contracts["domain_tokens"]
+    low_after = after_all_src.lower()
+    low_added = added_src.lower()
+    tok_recall = float(sum(1 for t in dtoks if t in low_after) / len(dtoks)) if dtoks else 0.0
+    diff_tok_recall = float(sum(1 for t in dtoks if t in low_added) / len(dtoks)) if dtoks else 0.0
+    has_stub = bool(re.search(r"\bNotImplementedError\b|\bTODO\b", after_all_src))
+
+    vec[0] = 1.0
+    vec[1] = 1.0 if is_py else 0.0
+    vec[2] = 1.0 if is_fe else 0.0
+    vec[3] = a_st["r_files"]
+    vec[4] = a_st["r_untouched"]
+    vec[5] = a_st["r_syms"]
+    vec[6] = a_st["r_new_syms"]
+    vec[7] = a_st["r_rem_syms"]
+    vec[8] = 1.0 if contracts["requires_error_guard"] else 0.0
+    vec[9] = a_st["r_excs"]
+    vec[10] = a_st["raise_deficit"]
+    vec[11] = a_st["r_ids_html"]
+    vec[12] = a_st["r_ids_js"]
+    vec[13] = a_st["r_cls"]
+    vec[14] = a_st["r_data"]
+    vec[15] = a_st["r_lit"]
+    vec[16] = a_st["r_int"]
+    vec[17] = a_st["r_num"]
+    vec[18] = a_st["tot_ratio"]
+    vec[19] = float(max(0.0, b_st["tot_ratio"] - a_st["tot_ratio"]))
+    vec[20] = float(max(0.0, a_st["tot_ratio"] - b_st["tot_ratio"]))
+    vec[21] = 1.0 if has_stub else 0.0
+    vec[22] = tok_recall
+    vec[23] = diff_tok_recall
+    return vec
+
+
 def compute_style_bytes_removed_ratio(diff_text: str) -> float:
     """Compute fraction of removed diff bytes that belong to <style> / CSS rules (pure structural metric)."""
     rem_total = 0

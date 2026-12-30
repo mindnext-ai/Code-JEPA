@@ -145,6 +145,7 @@ def _shared_context_payload(args: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key in (
         "current_code",
+        "spec_text",
         "dom_0",
         "term_0",
         "term_num",
@@ -187,6 +188,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "diff": {"type": "string", "description": "Unified diff text for the proposed edit."},
                 "name": {"type": "string", "description": "Optional identifier for the candidate edit."},
                 "current_code": {"type": "string", "description": "Optional current file/bundle source context."},
+                "spec_text": {"type": "string", "description": "Optional natural-language task specification/contracts for V3.5 Spec-Contract-24 gating."},
                 "dom_0": {
                     "type": "array",
                     "items": {"type": "number"},
@@ -229,6 +231,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                             "name": {"type": "string"},
                             "diff": {"type": "string"},
                             "current_code": {"type": "string"},
+                            "spec_text": {"type": "string"},
                             "dom_0": {"type": "array", "items": {"type": "number"}},
                             "event_modality": {"type": "string"},
                         },
@@ -236,6 +239,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                     },
                 },
                 "current_code": {"type": "string"},
+                "spec_text": {"type": "string"},
                 "dom_0": {"type": "array", "items": {"type": "number"}},
                 "event_modality": {
                     "type": "string",
@@ -277,6 +281,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "allow_repeat": {"type": "boolean", "default": False},
                 "top_k": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
                 "current_code": {"type": "string"},
+                "spec_text": {"type": "string"},
                 "dom_0": {"type": "array", "items": {"type": "number"}},
                 "event_modality": {
                     "type": "string",

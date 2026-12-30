@@ -1326,6 +1326,181 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             self.assertEqual(g34._candidate_v30_ckpts(), [(v34_path, "v3.4_delta_ast_multifile")])
             self.assertEqual(g34._active_v30_checkpoint_version(), "v3.4_delta_ast_multifile")
 
+    def test_v35_spec_contract_telemetry_and_adapter_parity(self) -> None:
+        import math
+        import numpy as np
+        from jepa_world_model.spatial_true_jepa import (
+            CODE_SPEC_DIM,
+            _extract_spec_contracts,
+            extract_code_spec_contract_telemetry,
+        )
+        from jepa_world_model.v30_omni_world_model import OmniWorldV3BeamPlanner
+
+        # Word-boundary / backtick-only interaction matching avoids substring false positives
+        c_sub = _extract_spec_contracts("Upgrade notification center with tag input widget")
+        self.assertNotIn("enter", c_sub["interactions"])
+        self.assertNotIn("input", c_sub["interactions"])
+        c_bt = _extract_spec_contracts("Handle `Enter` and Escape keys plus `input` events.")
+        self.assertTrue({"enter", "escape", "input"}.issubset(set(c_bt["interactions"])))
+
+        py_bundle = (
+            "=== FILE: service.py ===\n"
+            "def compute(x: int) -> int:\n"
+            "    raise NotImplementedError\n"
+        )
+        py_spec = (
+            "Implement `compute(x: int) -> int` in `service.py`. "
+            "Raise `ValueError` when `x < 0`."
+        )
+        py_bad_diff = (
+            "--- a/service.py\n+++ b/service.py\n@@ -1,3 +1,3 @@\n"
+            " def compute(x: int) -> int:\n"
+            "-    raise NotImplementedError\n"
+            "+    return x * 2\n"
+        )
+        py_good_diff = (
+            "--- a/service.py\n+++ b/service.py\n@@ -1,3 +1,5 @@\n"
+            " def compute(x: int) -> int:\n"
+            "-    raise NotImplementedError\n"
+            "+    if x < 0:\n"
+            "+        raise ValueError('negative')\n"
+            "+    return x * 2\n"
+        )
+        v_empty = extract_code_spec_contract_telemetry("", py_bad_diff, current_code=py_bundle)
+        self.assertEqual(v_empty.shape, (CODE_SPEC_DIM,))
+        self.assertTrue(np.all(v_empty == 0.0))
+
+        v_bad = extract_code_spec_contract_telemetry(py_spec, py_bad_diff, current_code=py_bundle)
+        v_good = extract_code_spec_contract_telemetry(py_spec, py_good_diff, current_code=py_bundle)
+        self.assertEqual(v_bad[0], 1.0)
+        self.assertEqual(v_bad[8], 1.0)  # spec_requires_error_guard
+        self.assertEqual(v_bad[9], 1.0)  # missing ValueError
+        self.assertEqual(v_bad[10], 1.0)  # spec_raise_deficit
+        self.assertEqual(v_good[9], 0.0)
+        self.assertEqual(v_good[10], 0.0)
+
+        # Pure computation spec (no raises demanded) -> guard & deficit stay 0.0
+        pure_spec = "Implement `compute(x: int) -> int` in `service.py` returning `x * 2`."
+        v_pure = extract_code_spec_contract_telemetry(pure_spec, py_bad_diff, current_code=py_bundle)
+        self.assertEqual(v_pure[8], 0.0)
+        self.assertEqual(v_pure[10], 0.0)
+
+        # Missing FE #id and data-* contract
+        fe_bundle = (
+            "=== FILE: index.html ===\n"
+            "<!doctype html><html><body><div id=\"app\"></div></body></html>\n"
+            "=== FILE: app.js ===\n"
+            "const app = document.getElementById('app');\n"
+        )
+        fe_spec = "Add `#open-modal` button with `data-step` attribute in `index.html` and wire in `app.js`."
+        fe_bad_diff = "--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-const app = document.getElementById('app');\n+const app = document.getElementById('app'); // noop\n"
+        v_fe_bad = extract_code_spec_contract_telemetry(fe_spec, fe_bad_diff, current_code=fe_bundle)
+        self.assertEqual(v_fe_bad[11], 1.0)  # missing #open-modal in HTML
+        self.assertEqual(v_fe_bad[14], 1.0)  # missing data-step
+
+        # Config validation
+        with self.assertRaises(ValueError):
+            OmniWorldJEPAV3(
+                OmniWorldV3Config(
+                    branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+                    enable_code_direct_adapter=True, enable_code_context_adapter=True,
+                    enable_code_ast_adapter=True, code_ast_dim=48,
+                    enable_code_fe_ast_adapter=False, enable_code_spec_adapter=True,
+                )
+            )
+
+        # Zero-init parity & isolation against V3.4 base on both code and dom
+        torch.manual_seed(23)
+        cfg_v34 = OmniWorldV3Config(
+            branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+            enable_term_telemetry_adapter=True, enable_code_direct_adapter=True,
+            enable_code_context_adapter=True, enable_code_ast_adapter=True,
+            code_ast_dim=48, enable_code_fe_ast_adapter=True,
+        )
+        m_v34 = OmniWorldJEPAV3(cfg_v34).eval()
+        cfg_v35 = OmniWorldV3Config(**{**cfg_v34.to_dict(), "enable_code_spec_adapter": True, "code_spec_dim": 24})
+        m_v35 = OmniWorldJEPAV3(cfg_v35).eval()
+        missing, unexpected = m_v35.load_state_dict(m_v34.state_dict(), strict=False)
+        self.assertTrue(all(k.startswith("code_spec_") for k in missing))
+        self.assertEqual(unexpected, [])
+
+        code_a = torch.randn(2, 3, 768)
+        mask = torch.tensor([[True, True, False], [True, False, False]])
+        act = torch.randn(2, 2, 768)
+        amask = torch.tensor([[True, True], [True, False]])
+        topo = torch.randn(2, 24)
+        dom = torch.randn(2, 20)
+        term = torch.randn(2, 384)
+        sp_mixed = torch.tensor(np.stack([v_bad, v_empty]), dtype=torch.float32)
+        spec_emb = torch.randn(2, 768)
+
+        with torch.no_grad():
+            c0 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            c1 = m_v35.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_spec=sp_mixed, spec_emb=spec_emb, event_modality="code")
+            d0 = m_v34.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="dom")
+            d1 = m_v35.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, code_spec=sp_mixed, spec_emb=spec_emb, event_modality="dom")
+            self.assertTrue(torch.equal(c0["event_risk"], c1["event_risk"]))
+            self.assertTrue(torch.equal(d0["event_risk"], d1["event_risk"]))
+
+            # Activate monotonic residual heads (out_scale=1.0) and verify strict sign constraints
+            m_v35.code_spec_head.out_scale.fill_(1.0)  # type: ignore[union-attr]
+            m_v35.code_spec_head.w_pos.fill_(0.0)  # type: ignore[union-attr]
+            m_v35.code_spec_head.w_neg.fill_(0.0)  # type: ignore[union-attr]
+            m_v35.code_spec_logit_bias.fill_(0.4)  # type: ignore[union-attr]
+            m_v35.code_spec_log_temp.fill_(math.log(1.5))  # type: ignore[union-attr]
+            m_v35.code_spec_dom_head.out_scale.fill_(1.0)  # type: ignore[union-attr]
+            m_v35.code_spec_dom_head.w_pos.fill_(0.0)  # type: ignore[union-attr]
+            m_v35.code_spec_dom_head.w_neg.fill_(0.0)  # type: ignore[union-attr]
+            m_v35.code_spec_dom_logit_bias.fill_(0.3)  # type: ignore[union-attr]
+
+            # Monotonicity invariant on _MonotonicSpecResidualHead
+            bl_z = torch.zeros(1)
+            x_low = torch.zeros(1, 27); x_low[0, 0] = 1.0
+            x_viol = x_low.clone(); x_viol[0, 10] = 1.0  # raise_deficit
+            x_align = x_low.clone(); x_align[0, 24] = 0.8  # cos_mean
+            self.assertGreater(float(m_v35.code_spec_head(bl_z, x_viol).item()), float(m_v35.code_spec_head(bl_z, x_low).item()))  # type: ignore[misc]
+            self.assertLess(float(m_v35.code_spec_head(bl_z, x_align).item()), float(m_v35.code_spec_head(bl_z, x_low).item()))  # type: ignore[misc]
+
+            c2 = m_v35.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_spec=sp_mixed, spec_emb=spec_emb, event_modality="code")
+            d2 = m_v35.predict(dom=dom, act_code=act, act_hunk_mask=amask, topo=topo, code_spec=sp_mixed, spec_emb=spec_emb, event_modality="dom")
+            self.assertGreater(abs(float(c2["event_risk"][0] - c0["event_risk"][0])), 1e-4)
+            self.assertTrue(torch.allclose(c2["event_risk"][1], c0["event_risk"][1], atol=1e-6))
+            self.assertGreater(abs(float(d2["event_risk"][0] - d0["event_risk"][0])), 1e-4)
+            self.assertTrue(torch.allclose(d2["event_risk"][1], d0["event_risk"][1], atol=1e-6))
+
+            t0 = m_v34.predict(term=term, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="terminal")
+            t1 = m_v35.predict(term=term, act_code=act, act_hunk_mask=amask, topo=topo, code_spec=sp_mixed, spec_emb=spec_emb, event_modality="terminal")
+            self.assertTrue(torch.equal(t0["event_risk"], t1["event_risk"]))
+
+            # Beam planner auto-dispatches spec_text + spec_emb
+            cands = [
+                {"name": "good", "diff": py_good_diff, "current_code": py_bundle, "act_code": act[0], "act_hunk_mask": amask[0], "topo": topo[0]},
+                {"name": "bad", "diff": py_bad_diff, "current_code": py_bundle, "act_code": act[1], "act_hunk_mask": amask[1], "topo": topo[1]},
+            ]
+            p35 = OmniWorldV3BeamPlanner(m_v35, device="cpu").plan_beam(
+                candidate_actions=cands, code_0=code_a[0], code_hunk_mask_0=mask[0],
+                horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
+                spec_text=py_spec, spec_emb=spec_emb[0],
+            )
+            self.assertEqual(len(p35[0]["actions"]), 2)
+
+        # Canonical tag mapping for explicit --ckpt data/code_jepa_v35_omni.pt
+        import sys
+        from pathlib import Path
+        repo_root = Path(__file__).resolve().parents[3]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import RTX4060GuardBundle
+        v35_path = repo_root / "data" / "code_jepa_v35_omni.pt"
+        if v35_path.exists():
+            g35 = RTX4060GuardBundle(
+                v1_ckpt=repo_root / "data" / "missing_v1.pt",
+                v2_ckpt=None, v3_ckpt=None, v30_ckpt=v35_path,
+            )
+            self.assertEqual(g35._candidate_v30_ckpts(), [(v35_path, "v3.5_spec_contract_aware")])
+            self.assertEqual(g35._active_v30_checkpoint_version(), "v3.5_spec_contract_aware")
+
 
 if __name__ == "__main__":
     unittest.main()
