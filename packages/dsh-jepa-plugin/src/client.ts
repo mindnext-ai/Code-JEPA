@@ -210,6 +210,7 @@ export class JepaWorldModelClient {
   async worldV3Predict(params: {
     readonly diff: string
     readonly currentCode?: string
+    readonly specText?: string
     readonly name?: string
     readonly dom0?: readonly number[]
     readonly term0?: string
@@ -224,6 +225,7 @@ export class JepaWorldModelClient {
       diff: params.diff,
       name: params.name ?? 'diff',
       ...(params.currentCode ? { current_code: params.currentCode } : {}),
+      ...(params.specText ? { spec_text: params.specText } : {}),
       ...(params.dom0 ? { dom_0: params.dom0 } : {}),
       ...(params.term0 ? { term_0: params.term0 } : {}),
       ...(params.termNum !== undefined ? { term_num: params.termNum } : {}),
@@ -240,6 +242,7 @@ export class JepaWorldModelClient {
       readonly name: string
       readonly diff: string
       readonly current_code?: string
+      readonly spec_text?: string
       readonly dom_0?: readonly number[]
       readonly term_0?: string
       readonly term_num?: readonly number[]
@@ -251,6 +254,7 @@ export class JepaWorldModelClient {
     }>,
     sharedContext?: {
       readonly currentCode?: string
+      readonly specText?: string
       readonly dom0?: readonly number[]
       readonly term0?: string
       readonly termNum?: readonly number[]
@@ -264,6 +268,7 @@ export class JepaWorldModelClient {
     return this.post<WorldV3PredictRankResponse>('/world-v3/predict', {
       patches,
       ...(sharedContext?.currentCode ? { current_code: sharedContext.currentCode } : {}),
+      ...(sharedContext?.specText ? { spec_text: sharedContext.specText } : {}),
       ...(sharedContext?.dom0 ? { dom_0: sharedContext.dom0 } : {}),
       ...(sharedContext?.term0 ? { term_0: sharedContext.term0 } : {}),
       ...(sharedContext?.termNum !== undefined ? { term_num: sharedContext.termNum } : {}),
@@ -278,6 +283,7 @@ export class JepaWorldModelClient {
   async worldV3Plan(params: {
     readonly candidateDiffs: ReadonlyArray<VisualPlanCandidate>
     readonly currentCode?: string
+    readonly specText?: string
     readonly dom0?: readonly number[]
     readonly term0?: string
     readonly termNum?: readonly number[]
@@ -297,6 +303,7 @@ export class JepaWorldModelClient {
       allow_repeat: params.allowRepeat ?? false,
       top_k: params.topK ?? 5,
       ...(params.currentCode ? { current_code: params.currentCode } : {}),
+      ...(params.specText ? { spec_text: params.specText } : {}),
       ...(params.dom0 ? { dom_0: params.dom0 } : {}),
       ...(params.term0 ? { term_0: params.term0 } : {}),
       ...(params.termNum !== undefined ? { term_num: params.termNum } : {}),

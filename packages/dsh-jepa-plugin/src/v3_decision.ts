@@ -20,10 +20,12 @@ export interface WorldV3DecisionOptions {
   readonly oodEpiThreshold?: number
   readonly isVisual?: boolean
   readonly domNeuralOnlyPolicy?: 'deny' | 'ask_verify'
+  readonly useAttributionGate?: boolean
 }
 
 export interface WorldV3SharedContext {
   readonly currentCode?: string
+  readonly specText?: string
   readonly dom0?: readonly number[]
   readonly term0?: string
   readonly currentImagePath?: string
@@ -41,42 +43,62 @@ export function evaluateWorldV3WriteDecision(
   const oodEpiThreshold = options.oodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
   const isVisual = options.isVisual ?? false
   const domNeuralOnlyPolicy = options.domNeuralOnlyPolicy ?? 'ask_verify'
+  const useAttributionGate = options.useAttributionGate ?? false
+
+  const attr = result.attribution
+  const violationCodes = attr?.violation_codes ? [...attr.violation_codes] : []
+  const repairDirectives = attr?.repair_directives ? [...attr.repair_directives] : []
+  const effectiveRisk =
+    useAttributionGate && typeof attr?.attributed_combined_risk === 'number'
+      ? Math.max(result.combined_risk, attr.attributed_combined_risk)
+      : result.combined_risk
+  const repairSuffix =
+    repairDirectives.length > 0
+      ? ` [Violations: ${violationCodes.join(', ')}] Repair: ${repairDirectives.slice(0, 3).join('; ')}`
+      : ''
 
   const ckpt = result.checkpoint_version ?? result.model_version
   const oodFlagged = result.epi_std >= oodEpiThreshold
   const summary =
-    `risk=${result.combined_risk.toFixed(4)} neural=${result.neural_risk.toFixed(4)} ` +
+    `risk=${effectiveRisk.toFixed(4)} neural=${result.neural_risk.toFixed(4)} ` +
     `mod=${result.event_modality} epi=${result.epi_std.toFixed(4)} ` +
     `flags=${JSON.stringify(result.l1_flags)} ${result.latency_ms}ms`
 
-  if (result.hard_block || result.combined_risk >= blockThreshold) {
+  if (result.hard_block || effectiveRisk >= blockThreshold) {
     if (
       domNeuralOnlyPolicy === 'ask_verify'
       && result.event_modality === 'dom'
       && !result.hard_block
       && result.l1_flags.length === 0
+      && (!useAttributionGate || (attr?.n_violations ?? 0) === 0)
     ) {
       return {
         action: 'ask',
         needsPostVerify: true,
         oodFlagged,
-        reason: `[RTX4060 Omni-V3 ${ckpt} DOM_VERIFY ${summary}] Unflagged neural DOM alert routed to confirmation and post-write verification.`,
+        ...(violationCodes.length > 0 ? { violationCodes } : {}),
+        ...(repairDirectives.length > 0 ? { repairDirectives } : {}),
+        reason: `[RTX4060 Omni-V3 ${ckpt} DOM_VERIFY ${summary}] Unflagged neural DOM alert routed to confirmation and post-write verification.${repairSuffix}`,
       }
     }
     return {
       action: 'deny',
       needsPostVerify: false,
       oodFlagged,
-      reason: `[RTX4060 Omni-V3 ${ckpt} BLOCK ${summary}] Predicted high regression risk before write.`,
+      ...(violationCodes.length > 0 ? { violationCodes } : {}),
+      ...(repairDirectives.length > 0 ? { repairDirectives } : {}),
+      reason: `[RTX4060 Omni-V3 ${ckpt} BLOCK ${summary}] Predicted high regression risk before write.${repairSuffix}`,
     }
   }
 
-  if (result.combined_risk >= askThreshold || result.l1_flags.length > 0) {
+  if (effectiveRisk >= askThreshold || result.l1_flags.length > 0 || (useAttributionGate && (attr?.n_violations ?? 0) > 0)) {
     return {
       action: 'ask',
       needsPostVerify: isVisual || oodFlagged,
       oodFlagged,
-      reason: `[RTX4060 Omni-V3 ${ckpt} CONFIRM ${summary}] Elevated regression risk or structural flag detected.`,
+      ...(violationCodes.length > 0 ? { violationCodes } : {}),
+      ...(repairDirectives.length > 0 ? { repairDirectives } : {}),
+      reason: `[RTX4060 Omni-V3 ${ckpt} CONFIRM ${summary}] Elevated regression risk or structural flag detected.${repairSuffix}`,
     }
   }
 
@@ -156,6 +178,7 @@ export async function rankAndSelectPatchWithV3(
     readonly name: string
     readonly diff: string
     readonly current_code?: string
+    readonly spec_text?: string
     readonly dom_0?: readonly number[]
     readonly term_0?: string
     readonly current_image_path?: string
@@ -169,11 +192,13 @@ export async function rankAndSelectPatchWithV3(
     readonly askThreshold?: number
     readonly oodEpiThreshold?: number
     readonly allowBlockedFallback?: boolean
+    readonly useAttributionGate?: boolean
   } = {},
 ): Promise<WorldV3CandidateSelectionResult> {
   const blockThreshold = options.blockThreshold ?? DEFAULT_WORLD_V3_BLOCK_THRESHOLD
   const askThreshold = options.askThreshold ?? DEFAULT_WORLD_V3_ASK_THRESHOLD
   const oodEpiThreshold = options.oodEpiThreshold ?? DEFAULT_WORLD_V3_OOD_EPI_THRESHOLD
+  const useAttributionGate = options.useAttributionGate ?? false
 
   if (patches.length === 0) {
     return {
@@ -187,11 +212,20 @@ export async function rankAndSelectPatchWithV3(
   }
 
   const res = await client.worldV3RankPatches(patches, sharedContext)
-  const ranked = res.ranked ?? []
+  const riskOf = (item: WorldV3PredictResult): number =>
+    useAttributionGate && typeof item.attribution?.attributed_combined_risk === 'number'
+      ? Math.max(item.combined_risk, item.attribution.attributed_combined_risk)
+      : item.combined_risk
+  const rankedRaw = res.ranked ?? []
+  const ranked = useAttributionGate
+    ? [...rankedRaw]
+        .sort((a, b) => riskOf(a) - riskOf(b))
+        .map((item, idx) => ({ ...item, rank: idx + 1 }))
+    : rankedRaw
   const eligible: WorldV3PredictResult[] = []
   const rejected: WorldV3PredictResult[] = []
   for (const item of ranked) {
-    if (item.hard_block || item.combined_risk >= blockThreshold) {
+    if (item.hard_block || riskOf(item) >= blockThreshold) {
       rejected.push(item)
     } else {
       eligible.push(item)
@@ -200,25 +234,36 @@ export async function rankAndSelectPatchWithV3(
 
   if (eligible.length > 0) {
     const top = eligible[0]
+    const topRisk = riskOf(top)
     const needsVerification =
-      top.epi_std >= oodEpiThreshold || top.combined_risk >= askThreshold || top.l1_flags.length > 0
+      top.epi_std >= oodEpiThreshold || topRisk >= askThreshold || top.l1_flags.length > 0
     return {
       selected: top,
       ranked,
       rejected,
       allBlocked: false,
       needsVerification,
-      reason: `Selected lowest-risk eligible candidate '${top.name}' (risk=${top.combined_risk.toFixed(4)}, epi=${top.epi_std.toFixed(4)}).`,
+      reason: `Selected lowest-risk eligible candidate '${top.name}' (risk=${topRisk.toFixed(4)}, epi=${top.epi_std.toFixed(4)}).`,
     }
   }
 
   const fallback = options.allowBlockedFallback && ranked.length > 0 ? ranked[0] : null
+  const blockedDirs: string[] = []
+  for (const item of rejected) {
+    for (const d of item.attribution?.repair_directives ?? []) {
+      const ds = String(d)
+      if (!blockedDirs.includes(ds)) {
+        blockedDirs.push(ds)
+      }
+    }
+  }
   return {
     selected: fallback,
     ranked,
     rejected,
     allBlocked: ranked.length > 0,
     needsVerification: true,
+    ...(blockedDirs.length > 0 ? { repairDirectives: blockedDirs.slice(0, 6) } : {}),
     reason:
       ranked.length > 0
         ? `All ${ranked.length} candidate patch(es) exceeded risk threshold or triggered hard_block.`
@@ -251,6 +296,7 @@ export async function planSequenceWithV3(
     allowRepeat: options.allowRepeat ?? false,
     topK: options.topK ?? 5,
     currentCode: sharedContext?.currentCode,
+    specText: sharedContext?.specText,
     dom0: sharedContext?.dom0,
     term0: sharedContext?.term0,
     currentImagePath: sharedContext?.currentImagePath,

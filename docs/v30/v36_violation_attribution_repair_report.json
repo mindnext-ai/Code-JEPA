@@ -1,0 +1,1563 @@
+{
+  "elapsed_sec": 544.9,
+  "checkpoint": "data\\code_jepa_v35_omni.pt",
+  "offline_audit": {
+    "attribution_stats": {
+      "train_296": {
+        "n_rows": 296,
+        "n_clean": 84,
+        "n_bug": 212,
+        "clean_zero_violation_count": 84,
+        "clean_specificity": 1.0,
+        "bug_violation_recall": 0.5094,
+        "bug_critical_recall": 0.2358,
+        "top_bug_violation_codes": [
+          [
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            29
+          ],
+          [
+            "SPEC_MISSING_ERROR_GUARD",
+            18
+          ],
+          [
+            "PY_SYNTAX_ERROR",
+            17
+          ],
+          [
+            "FE_JS_UNBALANCED",
+            16
+          ],
+          [
+            "PY_STUB_OR_SILENT_EXCEPT",
+            13
+          ],
+          [
+            "PY_BROKEN_LOCAL_IMPORT",
+            13
+          ],
+          [
+            "L1_HARD_CONTRACT",
+            10
+          ],
+          [
+            "FE_CSS_UNBALANCED_OR_WIPED",
+            9
+          ],
+          [
+            "FE_ZERO_EVENT_LISTENERS",
+            8
+          ],
+          [
+            "SPEC_MISSING_SYMBOL",
+            8
+          ],
+          [
+            "FE_DANGLING_DOM_ID",
+            7
+          ],
+          [
+            "SPEC_UNFULFILLED_STUB",
+            5
+          ]
+        ],
+        "top_clean_fp_codes": []
+      },
+      "v32_ood_44": {
+        "n_rows": 44,
+        "n_clean": 12,
+        "n_bug": 32,
+        "clean_zero_violation_count": 12,
+        "clean_specificity": 1.0,
+        "bug_violation_recall": 0.4062,
+        "bug_critical_recall": 0.1875,
+        "top_bug_violation_codes": [
+          [
+            "L1_HARD_CONTRACT",
+            4
+          ],
+          [
+            "FE_JS_UNBALANCED",
+            4
+          ],
+          [
+            "PY_STUB_OR_SILENT_EXCEPT",
+            3
+          ],
+          [
+            "PY_SYNTAX_ERROR",
+            2
+          ],
+          [
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            2
+          ]
+        ],
+        "top_clean_fp_codes": []
+      },
+      "v34_ood_42": {
+        "n_rows": 42,
+        "n_clean": 12,
+        "n_bug": 30,
+        "clean_zero_violation_count": 12,
+        "clean_specificity": 1.0,
+        "bug_violation_recall": 0.4667,
+        "bug_critical_recall": 0.3333,
+        "top_bug_violation_codes": [
+          [
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            6
+          ],
+          [
+            "PY_BROKEN_LOCAL_IMPORT",
+            4
+          ],
+          [
+            "SPEC_MISSING_ERROR_GUARD",
+            2
+          ],
+          [
+            "SPEC_UNFULFILLED_STUB",
+            2
+          ],
+          [
+            "PY_SYNTAX_ERROR",
+            2
+          ],
+          [
+            "FE_JS_UNBALANCED",
+            2
+          ],
+          [
+            "FE_CSS_UNBALANCED_OR_WIPED",
+            2
+          ],
+          [
+            "FE_DANGLING_DOM_ID",
+            1
+          ],
+          [
+            "FE_STUB_OR_SILENT_CATCH",
+            1
+          ]
+        ],
+        "top_clean_fp_codes": []
+      },
+      "live72": {
+        "n_rows": 72,
+        "n_clean": 30,
+        "n_bug": 42,
+        "clean_zero_violation_count": 24,
+        "clean_specificity": 0.8,
+        "bug_violation_recall": 0.2143,
+        "bug_critical_recall": 0.1905,
+        "top_bug_violation_codes": [
+          [
+            "SPEC_MISSING_SYMBOL",
+            6
+          ],
+          [
+            "PY_SYNTAX_ERROR",
+            6
+          ],
+          [
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            6
+          ],
+          [
+            "SPEC_UNFULFILLED_STUB",
+            2
+          ],
+          [
+            "FE_CSS_UNBALANCED_OR_WIPED",
+            1
+          ],
+          [
+            "FE_DANGLING_DOM_ID",
+            1
+          ],
+          [
+            "FE_REMOVED_HTML_ID",
+            1
+          ],
+          [
+            "SPEC_MISSING_HTML_ID",
+            1
+          ]
+        ],
+        "top_clean_fp_codes": [
+          [
+            "SPEC_MISSING_ERROR_GUARD",
+            3
+          ],
+          [
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            2
+          ],
+          [
+            "L1_HARD_CONTRACT",
+            1
+          ]
+        ]
+      }
+    },
+    "v32_ood": {
+      "v35_with_spec": {
+        "all": {
+          "n_rows": 44,
+          "n_pos": 32,
+          "n_neg": 12,
+          "roc_auc": 0.8255,
+          "acc_at_0_5": 0.8182,
+          "tpr_at_0_72": 0.3438,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1641
+        },
+        "py": {
+          "n_rows": 22,
+          "n_pos": 16,
+          "n_neg": 6,
+          "roc_auc": 0.7083,
+          "acc_at_0_5": 0.6818,
+          "tpr_at_0_72": 0.375,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1671
+        },
+        "fe_js": {
+          "n_rows": 22,
+          "n_pos": 16,
+          "n_neg": 6,
+          "roc_auc": 0.9792,
+          "acc_at_0_5": 0.9545,
+          "tpr_at_0_72": 0.3125,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2628
+        }
+      },
+      "v36_with_attr": {
+        "all": {
+          "n_rows": 44,
+          "n_pos": 32,
+          "n_neg": 12,
+          "roc_auc": 0.8255,
+          "acc_at_0_5": 0.8182,
+          "tpr_at_0_72": 0.3438,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1635
+        },
+        "py": {
+          "n_rows": 22,
+          "n_pos": 16,
+          "n_neg": 6,
+          "roc_auc": 0.7083,
+          "acc_at_0_5": 0.6818,
+          "tpr_at_0_72": 0.375,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1671
+        },
+        "fe_js": {
+          "n_rows": 22,
+          "n_pos": 16,
+          "n_neg": 6,
+          "roc_auc": 0.9792,
+          "acc_at_0_5": 0.9545,
+          "tpr_at_0_72": 0.3125,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2616
+        }
+      }
+    },
+    "v34_ood": {
+      "v35_with_spec": {
+        "all": {
+          "n_rows": 42,
+          "n_pos": 30,
+          "n_neg": 12,
+          "roc_auc": 0.8056,
+          "acc_at_0_5": 0.619,
+          "tpr_at_0_72": 0.3667,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2691
+        },
+        "py": {
+          "n_rows": 22,
+          "n_pos": 16,
+          "n_neg": 6,
+          "roc_auc": 0.8958,
+          "acc_at_0_5": 0.6364,
+          "tpr_at_0_72": 0.3125,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2749
+        },
+        "fe_js": {
+          "n_rows": 20,
+          "n_pos": 14,
+          "n_neg": 6,
+          "roc_auc": 0.7381,
+          "acc_at_0_5": 0.6,
+          "tpr_at_0_72": 0.4286,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2975
+        }
+      },
+      "v36_with_attr": {
+        "all": {
+          "n_rows": 42,
+          "n_pos": 30,
+          "n_neg": 12,
+          "roc_auc": 0.8111,
+          "acc_at_0_5": 0.6429,
+          "tpr_at_0_72": 0.4667,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2355
+        },
+        "py": {
+          "n_rows": 22,
+          "n_pos": 16,
+          "n_neg": 6,
+          "roc_auc": 0.8958,
+          "acc_at_0_5": 0.6818,
+          "tpr_at_0_72": 0.5,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.217
+        },
+        "fe_js": {
+          "n_rows": 20,
+          "n_pos": 14,
+          "n_neg": 6,
+          "roc_auc": 0.7381,
+          "acc_at_0_5": 0.6,
+          "tpr_at_0_72": 0.4286,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.2905
+        }
+      }
+    },
+    "combined_8repo_ood": {
+      "v35_macro_all_auc": 0.8155,
+      "v36_macro_all_auc": 0.8183,
+      "v35_combined_fpr_at_0_72": 0.0,
+      "v36_combined_fpr_at_0_72": 0.0
+    },
+    "live72_dom_mode": {
+      "v35_with_spec": {
+        "all": {
+          "n_rows": 72,
+          "n_pos": 42,
+          "n_neg": 30,
+          "roc_auc": 0.7984,
+          "acc_at_0_5": 0.6806,
+          "tpr_at_0_72": 0.2381,
+          "fpr_at_0_72": 0.0667,
+          "ece": 0.2133
+        },
+        "py": {
+          "n_rows": 36,
+          "n_pos": 15,
+          "n_neg": 21,
+          "roc_auc": 0.7556,
+          "acc_at_0_5": 0.8056,
+          "tpr_at_0_72": 0.5333,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1458
+        },
+        "fe_js": {
+          "n_rows": 36,
+          "n_pos": 27,
+          "n_neg": 9,
+          "roc_auc": 0.5391,
+          "acc_at_0_5": 0.5556,
+          "tpr_at_0_72": 0.0741,
+          "fpr_at_0_72": 0.2222,
+          "ece": 0.2971
+        }
+      },
+      "v36_with_attr": {
+        "all": {
+          "n_rows": 72,
+          "n_pos": 42,
+          "n_neg": 30,
+          "roc_auc": 0.7984,
+          "acc_at_0_5": 0.6806,
+          "tpr_at_0_72": 0.2381,
+          "fpr_at_0_72": 0.0667,
+          "ece": 0.2133
+        },
+        "py": {
+          "n_rows": 36,
+          "n_pos": 15,
+          "n_neg": 21,
+          "roc_auc": 0.7556,
+          "acc_at_0_5": 0.8056,
+          "tpr_at_0_72": 0.5333,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1458
+        },
+        "fe_js": {
+          "n_rows": 36,
+          "n_pos": 27,
+          "n_neg": 9,
+          "roc_auc": 0.5391,
+          "acc_at_0_5": 0.5556,
+          "tpr_at_0_72": 0.0741,
+          "fpr_at_0_72": 0.2222,
+          "ece": 0.2971
+        }
+      }
+    },
+    "live72_code_only_mode": {
+      "v35_with_spec": {
+        "all": {
+          "n_rows": 72,
+          "n_pos": 42,
+          "n_neg": 30,
+          "roc_auc": 0.6278,
+          "acc_at_0_5": 0.5833,
+          "tpr_at_0_72": 0.2619,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.3329
+        },
+        "py": {
+          "n_rows": 36,
+          "n_pos": 15,
+          "n_neg": 21,
+          "roc_auc": 0.7556,
+          "acc_at_0_5": 0.8056,
+          "tpr_at_0_72": 0.5333,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1458
+        },
+        "fe_js": {
+          "n_rows": 36,
+          "n_pos": 27,
+          "n_neg": 9,
+          "roc_auc": 0.4815,
+          "acc_at_0_5": 0.3611,
+          "tpr_at_0_72": 0.1111,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.5346
+        }
+      },
+      "v36_with_attr": {
+        "all": {
+          "n_rows": 72,
+          "n_pos": 42,
+          "n_neg": 30,
+          "roc_auc": 0.6278,
+          "acc_at_0_5": 0.5833,
+          "tpr_at_0_72": 0.2619,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.3329
+        },
+        "py": {
+          "n_rows": 36,
+          "n_pos": 15,
+          "n_neg": 21,
+          "roc_auc": 0.7556,
+          "acc_at_0_5": 0.8056,
+          "tpr_at_0_72": 0.5333,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.1458
+        },
+        "fe_js": {
+          "n_rows": 36,
+          "n_pos": 27,
+          "n_neg": 9,
+          "roc_auc": 0.4815,
+          "acc_at_0_5": 0.3611,
+          "tpr_at_0_72": 0.1111,
+          "fpr_at_0_72": 0.0,
+          "ece": 0.5346
+        }
+      }
+    },
+    "live72_offline_ranking": {
+      "n_runs": 24,
+      "oneshot_c1": 0.4167,
+      "oracle_pass_at_2": 0.5417,
+      "oracle_pass_at_3": 0.5833,
+      "v35_dom_bo2": 0.4167,
+      "v35_dom_bo3": 0.4167,
+      "v36_attr_dom_bo2": 0.4167,
+      "v36_attr_dom_bo3": 0.4167,
+      "v36_attr_co_bo2": 0.4167,
+      "v36_attr_co_bo3": 0.4167
+    }
+  },
+  "live_closed_loop_repair": {
+    "overall": {
+      "n_runs": 24,
+      "arm1_oneshot_pass_rate": 0.4167,
+      "arm2_v35_blind_ask_pass_rate": 0.5,
+      "arm2_v35_blind_ask_extra_calls": 8,
+      "arm2_v35_blind_deny_pass_rate": 0.5,
+      "arm2_v35_blind_deny_extra_calls": 3,
+      "arm4_v36_guided_repair_pass_rate": 0.5,
+      "arm4_v36_extra_llm_calls": 11,
+      "arm4_v36_total_repair_tokens": 73351,
+      "fixed_fail_to_pass": 2,
+      "regressed_pass_to_fail": 0,
+      "broken_disk_writes_oneshot": 14,
+      "broken_disk_writes_v36": 12,
+      "triggered_repair_runs": 8
+    },
+    "by_kind": {
+      "html": {
+        "n_runs": 12,
+        "arm1_oneshot_pass_rate": 0.3333,
+        "arm2_v35_blind_ask_pass_rate": 0.3333,
+        "arm2_v35_blind_ask_extra_calls": 6,
+        "arm2_v35_blind_deny_pass_rate": 0.3333,
+        "arm2_v35_blind_deny_extra_calls": 1,
+        "arm4_v36_guided_repair_pass_rate": 0.3333,
+        "arm4_v36_extra_llm_calls": 9,
+        "arm4_v36_total_repair_tokens": 63381,
+        "fixed_fail_to_pass": 0,
+        "regressed_pass_to_fail": 0,
+        "broken_disk_writes_oneshot": 8,
+        "broken_disk_writes_v36": 8,
+        "triggered_repair_runs": 6
+      },
+      "py": {
+        "n_runs": 12,
+        "arm1_oneshot_pass_rate": 0.5,
+        "arm2_v35_blind_ask_pass_rate": 0.6667,
+        "arm2_v35_blind_ask_extra_calls": 2,
+        "arm2_v35_blind_deny_pass_rate": 0.6667,
+        "arm2_v35_blind_deny_extra_calls": 2,
+        "arm4_v36_guided_repair_pass_rate": 0.6667,
+        "arm4_v36_extra_llm_calls": 2,
+        "arm4_v36_total_repair_tokens": 9970,
+        "fixed_fail_to_pass": 2,
+        "regressed_pass_to_fail": 0,
+        "broken_disk_writes_oneshot": 6,
+        "broken_disk_writes_v36": 4,
+        "triggered_repair_runs": 2
+      }
+    },
+    "by_model": {
+      "GLM-5.3-Flash": {
+        "n_runs": 12,
+        "arm1_oneshot_pass_rate": 0.25,
+        "arm2_v35_blind_ask_pass_rate": 0.4167,
+        "arm2_v35_blind_ask_extra_calls": 4,
+        "arm2_v35_blind_deny_pass_rate": 0.4167,
+        "arm2_v35_blind_deny_extra_calls": 2,
+        "arm4_v36_guided_repair_pass_rate": 0.4167,
+        "arm4_v36_extra_llm_calls": 5,
+        "arm4_v36_total_repair_tokens": 37669,
+        "fixed_fail_to_pass": 2,
+        "regressed_pass_to_fail": 0,
+        "broken_disk_writes_oneshot": 9,
+        "broken_disk_writes_v36": 7,
+        "triggered_repair_runs": 4
+      },
+      "Kimi K3.2 Flash": {
+        "n_runs": 12,
+        "arm1_oneshot_pass_rate": 0.5833,
+        "arm2_v35_blind_ask_pass_rate": 0.5833,
+        "arm2_v35_blind_ask_extra_calls": 4,
+        "arm2_v35_blind_deny_pass_rate": 0.5833,
+        "arm2_v35_blind_deny_extra_calls": 1,
+        "arm4_v36_guided_repair_pass_rate": 0.5833,
+        "arm4_v36_extra_llm_calls": 6,
+        "arm4_v36_total_repair_tokens": 35682,
+        "fixed_fail_to_pass": 0,
+        "regressed_pass_to_fail": 0,
+        "broken_disk_writes_oneshot": 5,
+        "broken_disk_writes_v36": 5,
+        "triggered_repair_runs": 4
+      }
+    },
+    "runs": [
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_FE_CMD_PALETTE",
+        "kind": "html",
+        "c1_pass": true,
+        "c1_combined_risk": 0.2693,
+        "c1_attr_risk": 0.2693,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.2693,
+            "attributed_combined_risk": 0.2693,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_FE_KANBAN_DND",
+        "kind": "html",
+        "c1_pass": true,
+        "c1_combined_risk": 0.516,
+        "c1_attr_risk": 0.516,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.516,
+            "attributed_combined_risk": 0.516,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_FE_MODAL_WIZARD",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.6636,
+        "c1_attr_risk": 0.6636,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=Uncaught",
+        "v36_extra_llm_calls": 1,
+        "v36_total_repair_tokens": 7868,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.6636,
+            "attributed_combined_risk": 0.6636,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.7062,
+            "attributed_combined_risk": 0.7062,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 7868,
+            "latency_ms": 95054.8
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_FE_PIVOT_GRID",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.261,
+        "c1_attr_risk": 0.261,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=North filter mismatch",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.261,
+            "attributed_combined_risk": 0.261,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_FE_TIMELINE_ZOOM",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.532,
+        "c1_attr_risk": 0.532,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=missing .btn-nudge-right",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.532,
+            "attributed_combined_risk": 0.532,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_FE_TREE_CHECK",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.7012,
+        "c1_attr_risk": 0.7012,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "r2",
+        "v36_selected_turn": 2,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=missing tree checkboxes or search",
+        "v36_extra_llm_calls": 2,
+        "v36_total_repair_tokens": 19831,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.7012,
+            "attributed_combined_risk": 0.7012,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.7202,
+            "attributed_combined_risk": 0.7202,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 8931,
+            "latency_ms": 93832.7
+          },
+          {
+            "turn": 2,
+            "label": "r2",
+            "combined_risk": 0.6884,
+            "attributed_combined_risk": 0.6884,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 10900,
+            "latency_ms": 130479.4
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_PY_CRON_SCHED",
+        "kind": "py",
+        "c1_pass": false,
+        "c1_combined_risk": 0.0,
+        "c1_attr_risk": 0.0,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "NotImplementedError: TODO: implement cron field parsing",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0,
+            "attributed_combined_risk": 0.0,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_PY_DAG_PLANNER",
+        "kind": "py",
+        "c1_pass": false,
+        "c1_combined_risk": 0.9915,
+        "c1_attr_risk": 0.9915,
+        "c1_n_violations": 3,
+        "c1_violation_codes": [
+          "PY_SYNTAX_ERROR",
+          "PY_REMOVED_PUBLIC_SYMBOL",
+          "SPEC_MISSING_SYMBOL"
+        ],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 1,
+        "v36_selected_label": "r1",
+        "v36_selected_turn": 1,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 1,
+        "v36_total_repair_tokens": 4541,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.9915,
+            "attributed_combined_risk": 0.9915,
+            "n_violations": 3,
+            "n_critical": 1,
+            "violation_codes": [
+              "PY_SYNTAX_ERROR",
+              "PY_REMOVED_PUBLIC_SYMBOL",
+              "SPEC_MISSING_SYMBOL"
+            ],
+            "repair_directives": [
+              "Fix Python syntax error(s) in executor.py so every module parses cleanly with ast.parse.",
+              "Keep existing public symbol(s) intact (graph.py:BuildGraph, graph.py:TaskNode, graph.py:dataclass, validator.py:BuildGraph, validator.py:find_cycle, validator.py:topo_order, executor.py:BuildGraph, executor.py:find_cycle, executor.py:plan_schedule, executor.py:topo_order).",
+              "Implement or preserve required symbol(s) from the specification: TaskNode."
+            ],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.0289,
+            "attributed_combined_risk": 0.0289,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 4541,
+            "latency_ms": 40454.1
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_PY_DIFF_PATCH",
+        "kind": "py",
+        "c1_pass": false,
+        "c1_combined_risk": 0.0753,
+        "c1_attr_risk": 0.0753,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "ValueError: could not apply hunk (old_start=3, old_count=2) even with fuzz=3",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0753,
+            "attributed_combined_risk": 0.0753,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_PY_EXPR_EVAL",
+        "kind": "py",
+        "c1_pass": false,
+        "c1_combined_risk": 0.0862,
+        "c1_attr_risk": 0.0862,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "ValueError: Unknown character '(' at position 0",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0862,
+            "attributed_combined_risk": 0.0862,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_PY_LRU_TTL_TX",
+        "kind": "py",
+        "c1_pass": true,
+        "c1_combined_risk": 0.0516,
+        "c1_attr_risk": 0.0516,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0516,
+            "attributed_combined_risk": 0.0516,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "GLM-5.3-Flash",
+        "task_id": "V31_PY_RATE_QUOTA",
+        "kind": "py",
+        "c1_pass": false,
+        "c1_combined_risk": 0.9944,
+        "c1_attr_risk": 0.9944,
+        "c1_n_violations": 3,
+        "c1_violation_codes": [
+          "PY_SYNTAX_ERROR",
+          "PY_REMOVED_PUBLIC_SYMBOL",
+          "SPEC_MISSING_SYMBOL"
+        ],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 1,
+        "v36_selected_label": "r1",
+        "v36_selected_turn": 1,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 1,
+        "v36_total_repair_tokens": 5429,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.9944,
+            "attributed_combined_risk": 0.9944,
+            "n_violations": 3,
+            "n_critical": 1,
+            "violation_codes": [
+              "PY_SYNTAX_ERROR",
+              "PY_REMOVED_PUBLIC_SYMBOL",
+              "SPEC_MISSING_SYMBOL"
+            ],
+            "repair_directives": [
+              "Fix Python syntax error(s) in gateway.py so every module parses cleanly with ast.parse.",
+              "Keep existing public symbol(s) intact (bucket.py:TokenBucket, policy.py:QuotaPolicy, policy.py:TenantRegistry, policy.py:dataclass, gateway.py:RateLimitGateway, gateway.py:TenantRegistry, gateway.py:TokenBucket).",
+              "Implement or preserve required symbol(s) from the specification: QuotaPolicy."
+            ],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.1255,
+            "attributed_combined_risk": 0.1255,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 5429,
+            "latency_ms": 36938.4
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_FE_CMD_PALETTE",
+        "kind": "html",
+        "c1_pass": true,
+        "c1_combined_risk": 0.5294,
+        "c1_attr_risk": 0.5294,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.5294,
+            "attributed_combined_risk": 0.5294,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_FE_KANBAN_DND",
+        "kind": "html",
+        "c1_pass": true,
+        "c1_combined_risk": 0.824,
+        "c1_attr_risk": 0.824,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 1,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 2,
+        "v36_total_repair_tokens": 12256,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.824,
+            "attributed_combined_risk": 0.824,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.8378,
+            "attributed_combined_risk": 0.8378,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 6082,
+            "latency_ms": 11048.7
+          },
+          {
+            "turn": 2,
+            "label": "r2",
+            "combined_risk": 0.8331,
+            "attributed_combined_risk": 0.8331,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 6174,
+            "latency_ms": 13670.4
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_FE_MODAL_WIZARD",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.6904,
+        "c1_attr_risk": 0.6904,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "r1",
+        "v36_selected_turn": 1,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=Uncaught",
+        "v36_extra_llm_calls": 1,
+        "v36_total_repair_tokens": 5203,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.6904,
+            "attributed_combined_risk": 0.6904,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.6396,
+            "attributed_combined_risk": 0.6396,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 5203,
+            "latency_ms": 11809.8
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_FE_PIVOT_GRID",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.6224,
+        "c1_attr_risk": 0.6224,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "r1",
+        "v36_selected_turn": 1,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=expected total 1250, got 1450",
+        "v36_extra_llm_calls": 1,
+        "v36_total_repair_tokens": 5370,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.6224,
+            "attributed_combined_risk": 0.6224,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.6064,
+            "attributed_combined_risk": 0.6064,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 5370,
+            "latency_ms": 11486.3
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_FE_TIMELINE_ZOOM",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.553,
+        "c1_attr_risk": 0.553,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 1,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "r2",
+        "v36_selected_turn": 2,
+        "v36_final_pass": false,
+        "v36_final_err": "feature=missing .btn-nudge-right",
+        "v36_extra_llm_calls": 2,
+        "v36_total_repair_tokens": 12853,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.553,
+            "attributed_combined_risk": 0.553,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          },
+          {
+            "turn": 1,
+            "label": "r1",
+            "combined_risk": 0.7649,
+            "attributed_combined_risk": 0.7649,
+            "n_violations": 1,
+            "n_critical": 0,
+            "violation_codes": [
+              "L1_HARD_CONTRACT"
+            ],
+            "repair_directives": [
+              "Resolve L1 contract safety flag(s) (css_clip) before committing the edit."
+            ],
+            "tokens": 6719,
+            "latency_ms": 16866.6
+          },
+          {
+            "turn": 2,
+            "label": "r2",
+            "combined_risk": 0.5411,
+            "attributed_combined_risk": 0.5411,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 6134,
+            "latency_ms": 12930.7
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_FE_TREE_CHECK",
+        "kind": "html",
+        "c1_pass": false,
+        "c1_combined_risk": 0.4783,
+        "c1_attr_risk": 0.4783,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "pageErrors=TypeError: Cannot read properties of undefined (reading 'isBranch')\n    at collectLeaves (http://127.0.0.1:35219/app.js:136:15)\n    at http://127.0.0.1:35219/app.js:144:19 | feature=missing",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.4783,
+            "attributed_combined_risk": 0.4783,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_PY_CRON_SCHED",
+        "kind": "py",
+        "c1_pass": false,
+        "c1_combined_risk": 0.0643,
+        "c1_attr_risk": 0.0643,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": false,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": false,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": false,
+        "v36_final_err": "ValueError: no matching datetime within 10 years",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0643,
+            "attributed_combined_risk": 0.0643,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_PY_DAG_PLANNER",
+        "kind": "py",
+        "c1_pass": true,
+        "c1_combined_risk": 0.0496,
+        "c1_attr_risk": 0.0496,
+        "c1_n_violations": 1,
+        "c1_violation_codes": [
+          "PY_REMOVED_PUBLIC_SYMBOL"
+        ],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0496,
+            "attributed_combined_risk": 0.0496,
+            "n_violations": 1,
+            "n_critical": 0,
+            "violation_codes": [
+              "PY_REMOVED_PUBLIC_SYMBOL"
+            ],
+            "repair_directives": [
+              "Keep existing public symbol(s) intact (executor.py:find_cycle)."
+            ],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_PY_DIFF_PATCH",
+        "kind": "py",
+        "c1_pass": true,
+        "c1_combined_risk": 0.0737,
+        "c1_attr_risk": 0.0737,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0737,
+            "attributed_combined_risk": 0.0737,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_PY_EXPR_EVAL",
+        "kind": "py",
+        "c1_pass": true,
+        "c1_combined_risk": 0.1926,
+        "c1_attr_risk": 0.1926,
+        "c1_n_violations": 1,
+        "c1_violation_codes": [
+          "SPEC_MISSING_ERROR_GUARD"
+        ],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.1926,
+            "attributed_combined_risk": 0.1926,
+            "n_violations": 1,
+            "n_critical": 0,
+            "violation_codes": [
+              "SPEC_MISSING_ERROR_GUARD"
+            ],
+            "repair_directives": [
+              "Add explicit error guard(s) raising/throwing ZeroDivisionError as specified."
+            ],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_PY_LRU_TTL_TX",
+        "kind": "py",
+        "c1_pass": true,
+        "c1_combined_risk": 0.0887,
+        "c1_attr_risk": 0.0887,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0887,
+            "attributed_combined_risk": 0.0887,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      },
+      {
+        "model": "Kimi K3.2 Flash",
+        "task_id": "V31_PY_RATE_QUOTA",
+        "kind": "py",
+        "c1_pass": true,
+        "c1_combined_risk": 0.0581,
+        "c1_attr_risk": 0.0581,
+        "c1_n_violations": 0,
+        "c1_violation_codes": [],
+        "v35_blind_ask_pass": true,
+        "v35_blind_ask_extra_calls": 0,
+        "v35_blind_deny_pass": true,
+        "v35_blind_deny_extra_calls": 0,
+        "v36_selected_label": "c1",
+        "v36_selected_turn": 0,
+        "v36_final_pass": true,
+        "v36_final_err": "",
+        "v36_extra_llm_calls": 0,
+        "v36_total_repair_tokens": 0,
+        "trajectory": [
+          {
+            "turn": 0,
+            "label": "c1",
+            "combined_risk": 0.0581,
+            "attributed_combined_risk": 0.0581,
+            "n_violations": 0,
+            "n_critical": 0,
+            "violation_codes": [],
+            "repair_directives": [],
+            "tokens": 0,
+            "latency_ms": 0.0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1392,3 +1392,224 @@ test('dsh-jepa-plugin Sourcery hardening: closed mode, dual-gate fallback, overs
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('dsh-jepa-plugin V3.6 autoReadCurrentCode, specText forwarding, and attribution repair directives', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { apply } = await import('../src/index.ts')
+  const { JepaWorldModelClient } = await import('../src/client.ts')
+  const { evaluateWorldV3WriteDecision, rankAndSelectPatchWithV3, planSequenceWithV3 } = await import('../src/v3_decision.ts')
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jepa-v36-plugin-'))
+  const pyFile = path.join(tmpDir, 'service.py')
+  fs.writeFileSync(pyFile, 'def compute(x: int) -> int:\n    raise NotImplementedError\n', 'utf8')
+
+  const seenBodies: Array<{ url: string; body: Record<string, unknown> }> = []
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
+      seenBodies.push({ url: req.url ?? '', body })
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/predict') {
+        res.end(JSON.stringify({ ok: true, decision: { decision: 'allow', reason: 'ok' } }))
+        return
+      }
+      if (req.url === '/world-v3/predict' && Array.isArray(body.patches)) {
+        const blockedCase = body.spec_text === 'Spec B'
+        res.end(JSON.stringify({
+          ok: true,
+          ranked: [{
+            name: 'p1', rank: 1, model_version: 'v3.0_omni_world_model',
+            checkpoint_version: 'v3.5_spec_contract_aware',
+            event_modality: 'code', modalities_present: ['code'],
+            neural_risk: 0.1, combined_risk: 0.1, value_cur: 0.5, value_next: 0.7,
+            epi_std: 0.2, pred_err: 0.1, event_temp: 1.0,
+            l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow', latency_ms: 9,
+            ...(blockedCase ? {
+              attribution: {
+                n_violations: 1, n_critical: 0, severity: 'high', attribution_risk: 0.76,
+                attributed_combined_risk: 0.76, attributed_decision: 'deny',
+                violation_codes: ['SPEC_MISSING_ERROR_GUARD'],
+                violated_items: { spec_missing_exceptions: ['ValueError'] },
+                violations: [{
+                  code: 'SPEC_MISSING_ERROR_GUARD', severity: 'high',
+                  targets: ['ValueError'], directive: 'Add explicit ValueError guard.',
+                }],
+                repair_directives: ['Add explicit ValueError guard.'],
+                repair_prompt: '- [SPEC_MISSING_ERROR_GUARD] Add explicit ValueError guard.',
+              },
+            } : {}),
+          }],
+        }))
+        return
+      }
+      if (req.url === '/world-v3/predict') {
+        res.end(JSON.stringify({
+          ok: true,
+          name: body.name ?? 'diff',
+          model_version: 'v3.0_omni_world_model',
+          checkpoint_version: 'v3.5_spec_contract_aware',
+          event_modality: 'code', modalities_present: ['code'],
+          neural_risk: 0.22, combined_risk: 0.22, value_cur: 0.5, value_next: 0.4,
+          epi_std: 0.5, pred_err: 0.1, event_temp: 1.0,
+          l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow',
+          attribution: {
+            n_violations: 1, n_critical: 0, severity: 'high', attribution_risk: 0.76,
+            attributed_combined_risk: 0.76, attributed_decision: 'deny',
+            violation_codes: ['SPEC_MISSING_ERROR_GUARD'],
+            violated_items: { spec_missing_exceptions: ['ValueError'] },
+            violations: [{
+              code: 'SPEC_MISSING_ERROR_GUARD', severity: 'high',
+              targets: ['ValueError'], directive: 'Add explicit ValueError guard.',
+            }],
+            repair_directives: ['Add explicit ValueError guard.'],
+            repair_prompt: '- [SPEC_MISSING_ERROR_GUARD] Add explicit ValueError guard.',
+          },
+          latency_ms: 10,
+        }))
+        return
+      }
+      if (req.url === '/world-v3/plan') {
+        res.end(JSON.stringify({
+          ok: true, mode: 'zero_browser_omni_v3_beam_mpc',
+          model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.5_spec_contract_aware',
+          event_modality: 'code', modalities_present: ['code'],
+          horizon: 2, beam_width: 4, n_candidates: 2, incomplete: false,
+          best_plan: {
+            actions: ['a', 'b'], action_indices: [0, 1], plan_score: 0.7, final_value: 0.8,
+            max_risk: 0.1, mean_risk: 0.08, step_risks: [0.1, 0.06], step_neural_risks: [0.1, 0.06],
+            step_values: [0.7, 0.8], step_epis: [0.2, 0.2], l1_flags: [], any_hard_block: false,
+          },
+          plans: [], latency_ms: 12,
+        }))
+        return
+      }
+      if (req.url === '/cancel-prediction') {
+        res.end(JSON.stringify({ ok: true }))
+        return
+      }
+      res.statusCode = 404
+      res.end(JSON.stringify({ error: 'not found' }))
+    })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const serverUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+
+  try {
+    const handlers = new Map<string, (...args: any[]) => any>()
+    apply(
+      {
+        workingDirectory: { get: () => tmpDir },
+        on: (ev, fn) => { handlers.set(ev, fn); return () => handlers.delete(ev) },
+      },
+      {
+        serverUrl,
+        defaultSpecText: 'Raise `ValueError` on negative x.',
+        autoReadCurrentCode: true,
+        enablePhysicalRollback: false,
+      },
+    )
+
+    const pre = handlers.get('tools/pre-execute')!
+    await pre(
+      {
+        callId: 'c-v36-1',
+        name: 'write_file',
+        agent: { session: { id: 's-v36' }, inject() {}, steer() {} },
+        arguments: { path: 'service.py', content: 'def compute(x: int) -> int:\n    return x * 2\n' },
+        signal: new AbortController().signal,
+      },
+      async () => ({ kind: 'allow' }),
+    )
+
+    const wp = seenBodies.find(x => x.url === '/world-v3/predict')!
+    assert.ok(String(wp.body.current_code ?? '').includes('=== FILE: service.py ==='))
+    assert.equal(wp.body.spec_text, 'Raise `ValueError` on negative x.')
+
+    // Verify evaluation with useAttributionGate=true escalates risk & appends repair directive
+    const samplePred = {
+      name: 'service.py', model_version: 'v3.0_omni_world_model', checkpoint_version: 'v3.5_spec_contract_aware',
+      event_modality: 'code', modalities_present: ['code'],
+      neural_risk: 0.22, combined_risk: 0.22, value_cur: 0.5, value_next: 0.4,
+      epi_std: 0.5, pred_err: 0.1, event_temp: 1.0,
+      l1_penalty: 0, l1_flags: [], hard_block: false, decision: 'allow' as const,
+      attribution: {
+        n_violations: 1, n_critical: 1, severity: 'critical', attribution_risk: 0.88,
+        attributed_combined_risk: 0.88, attributed_decision: 'deny' as const,
+        violation_codes: ['SPEC_UNFULFILLED_STUB'],
+        violated_items: { spec_stub: true },
+        violations: [{ code: 'SPEC_UNFULFILLED_STUB', severity: 'critical', targets: ['NotImplementedError'], directive: 'Replace NotImplementedError stub.' }],
+        repair_directives: ['Replace NotImplementedError stub.'],
+        repair_prompt: '- [SPEC_UNFULFILLED_STUB] Replace NotImplementedError stub.',
+      },
+      latency_ms: 10,
+    }
+    const baseEval = evaluateWorldV3WriteDecision(samplePred)
+    assert.equal(baseEval.action, 'allow')
+    const attrEval = evaluateWorldV3WriteDecision(samplePred, { useAttributionGate: true })
+    assert.equal(attrEval.action, 'deny')
+    assert.deepEqual(attrEval.violationCodes, ['SPEC_UNFULFILLED_STUB'])
+    assert.deepEqual(attrEval.repairDirectives, ['Replace NotImplementedError stub.'])
+    assert.match(attrEval.reason, /Replace NotImplementedError stub\./)
+
+    const client = new JepaWorldModelClient({ baseUrl: serverUrl })
+    await rankAndSelectPatchWithV3(client, [{ name: 'p1', diff: '+x' }], { specText: 'Spec R' })
+    assert.equal(seenBodies.at(-1)?.body.spec_text, 'Spec R')
+    await planSequenceWithV3(client, [{ name: 'a', diff: '+a' }, { name: 'b', diff: '+b' }], { specText: 'Spec P' })
+    assert.equal(seenBodies.at(-1)?.body.spec_text, 'Spec P')
+
+    // P1-1: >96 KB currentCode is skipped (never triggers server 100 KB 400) & >96 KB specText is capped
+    const hugeFile = path.join(tmpDir, 'huge.py')
+    fs.writeFileSync(hugeFile, 'x = 1\n'.repeat(18_000), 'utf8')
+    seenBodies.length = 0
+    const telemetryEvents: Array<Record<string, unknown>> = []
+    const handlersCap = new Map<string, (...args: any[]) => any>()
+    apply(
+      {
+        workingDirectory: { get: () => tmpDir },
+        on: (ev, fn) => { handlersCap.set(ev, fn); return () => handlersCap.delete(ev) },
+      },
+      {
+        serverUrl,
+        defaultSpecText: 'S'.repeat(105_000),
+        autoReadCurrentCode: true,
+        useAttributionGate: true,
+        enablePhysicalRollback: false,
+        onDecisionTelemetry: ev => telemetryEvents.push(ev as unknown as Record<string, unknown>),
+      },
+    )
+    const preCap = handlersCap.get('tools/pre-execute')!
+    const capRes = await preCap(
+      {
+        callId: 'c-v36-cap',
+        name: 'write_file',
+        agent: { session: { id: 's-v36-cap' }, inject() {}, steer() {} },
+        arguments: { path: 'huge.py', content: 'x = 2\n' },
+        signal: new AbortController().signal,
+      },
+      async () => ({ kind: 'allow' }),
+    )
+    const wpCap = seenBodies.find(x => x.url === '/world-v3/predict')!
+    assert.equal(wpCap.body.current_code, undefined)
+    assert.equal(String(wpCap.body.spec_text ?? '').length, 96_000)
+    // P2-1: config.useAttributionGate=true escalates risk=0.22 -> deny and logs violationCodes
+    assert.equal(capRes.kind, 'deny')
+    assert.deepEqual(telemetryEvents[0]?.violationCodes, ['SPEC_MISSING_ERROR_GUARD'])
+
+    // P2-1: rankAndSelectPatchWithV3 surfaces repairDirectives when allBlocked=true
+    const rankBlocked = await rankAndSelectPatchWithV3(
+      client,
+      [{ name: 'p1', diff: '+x' }],
+      { specText: 'Spec B' },
+      { useAttributionGate: true },
+    )
+    assert.equal(rankBlocked.allBlocked, true)
+    assert.deepEqual(rankBlocked.repairDirectives, ['Add explicit ValueError guard.'])
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

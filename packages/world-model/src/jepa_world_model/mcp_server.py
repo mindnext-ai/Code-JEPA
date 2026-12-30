@@ -29,6 +29,7 @@ def evaluate_write_policy(
     ask_threshold: float = DEFAULT_ASK_THRESHOLD,
     ood_epi_threshold: float = DEFAULT_OOD_EPI_THRESHOLD,
     dom_neural_only_policy: str = "ask_verify",
+    use_attribution_gate: bool = False,
 ) -> dict[str, Any]:
     """Mirror exact `packages/dsh-jepa-plugin/src/v3_decision.ts` decision semantics."""
     combined = float(result.get("combined_risk") or 0.0)
@@ -39,57 +40,89 @@ def evaluate_write_policy(
     modality = str(result.get("event_modality") or "code")
     ood_flagged = epi >= ood_epi_threshold
 
-    if hard_block or combined >= block_threshold:
+    attr = result.get("attribution") if isinstance(result.get("attribution"), dict) else None
+    n_violations = int(attr.get("n_violations") or 0) if attr is not None else 0
+    v_codes = [str(c) for c in (attr.get("violation_codes") or [])] if attr is not None else []
+    repair_dirs = list(attr.get("repair_directives") or []) if attr is not None else []
+    effective_risk = (
+        max(combined, float(attr.get("attributed_combined_risk") or 0.0))
+        if (use_attribution_gate and attr is not None and attr.get("attributed_combined_risk") is not None)
+        else combined
+    )
+    code_tag = f" [Violations: {', '.join(v_codes)}]" if v_codes else ""
+    repair_suffix = (
+        f"{code_tag} | Repair: {'; '.join(str(x) for x in repair_dirs[:3])}"
+        if repair_dirs
+        else ""
+    )
+
+    if hard_block or effective_risk >= block_threshold:
         if (
             dom_neural_only_policy == "ask_verify"
             and modality == "dom"
             and not hard_block
             and len(flags) == 0
+            and (not use_attribution_gate or n_violations == 0)
         ):
-            return {
+            out = {
                 "action": "ask",
                 "needs_post_verify": True,
                 "ood_flagged": ood_flagged,
                 "reason": (
                     f"Unflagged neural DOM alert routed to confirmation and post-write verification "
-                    f"(risk={combined:.4f}, neural={neural:.4f}, epi={epi:.4f})."
+                    f"(risk={effective_risk:.4f}, neural={neural:.4f}, epi={epi:.4f}).{repair_suffix}"
                 ),
             }
-        return {
+            if attr is not None:
+                out["attribution"] = attr
+            return out
+        out = {
             "action": "deny",
             "needs_post_verify": False,
             "ood_flagged": ood_flagged,
             "reason": (
                 f"Predicted high regression risk before write "
-                f"(risk={combined:.4f}, neural={neural:.4f}, mod={modality}, flags={flags})."
+                f"(risk={effective_risk:.4f}, neural={neural:.4f}, mod={modality}, flags={flags}).{repair_suffix}"
             ),
         }
+        if attr is not None:
+            out["attribution"] = attr
+        return out
 
-    if combined >= ask_threshold or len(flags) > 0:
-        return {
+    if effective_risk >= ask_threshold or len(flags) > 0 or (use_attribution_gate and n_violations > 0):
+        out = {
             "action": "ask",
             "needs_post_verify": bool(modality == "dom" or ood_flagged),
             "ood_flagged": ood_flagged,
             "reason": (
                 f"Elevated regression risk or structural L1 flag detected "
-                f"(risk={combined:.4f}, flags={flags})."
+                f"(risk={effective_risk:.4f}, flags={flags}).{repair_suffix}"
             ),
         }
+        if attr is not None:
+            out["attribution"] = attr
+        return out
 
     if ood_flagged:
-        return {
+        out = {
             "action": "allow",
             "needs_post_verify": True,
             "ood_flagged": True,
             "reason": f"Elevated epistemic uncertainty (epi={epi:.4f}); post-write verification scheduled.",
         }
+        if attr is not None:
+            out["attribution"] = attr
+        return out
 
-    return {
+    out = {
         "action": "allow",
         "needs_post_verify": False,
         "ood_flagged": False,
-        "reason": f"Low predicted regression risk (risk={combined:.4f}).",
+        "reason": f"Low predicted regression risk (risk={effective_risk:.4f}).",
     }
+    if attr is not None:
+        out["attribution"] = attr
+    return out
 
 
 class GuardHttpBackend:
@@ -207,6 +240,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "block_threshold": {"type": "number", "default": DEFAULT_BLOCK_THRESHOLD},
                 "ask_threshold": {"type": "number", "default": DEFAULT_ASK_THRESHOLD},
                 "ood_epi_threshold": {"type": "number", "default": DEFAULT_OOD_EPI_THRESHOLD},
+                "use_attribution_gate": {"type": "boolean", "default": False},
             },
             "additionalProperties": False,
         },
@@ -250,6 +284,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "ask_threshold": {"type": "number", "default": DEFAULT_ASK_THRESHOLD},
                 "ood_epi_threshold": {"type": "number", "default": DEFAULT_OOD_EPI_THRESHOLD},
                 "allow_blocked_fallback": {"type": "boolean", "default": False},
+                "use_attribution_gate": {"type": "boolean", "default": False},
             },
             "additionalProperties": False,
         },
@@ -346,6 +381,7 @@ class CodeJepaMCPServer:
                 ask_threshold=float(args.get("ask_threshold", DEFAULT_ASK_THRESHOLD)),
                 ood_epi_threshold=float(args.get("ood_epi_threshold", DEFAULT_OOD_EPI_THRESHOLD)),
                 dom_neural_only_policy=dom_pol,
+                use_attribution_gate=bool(args.get("use_attribution_gate", False)),
             )
             return {
                 "ok": True,
@@ -374,26 +410,35 @@ class CodeJepaMCPServer:
             ask_t = float(args.get("ask_threshold", DEFAULT_ASK_THRESHOLD))
             epi_t = float(args.get("ood_epi_threshold", DEFAULT_OOD_EPI_THRESHOLD))
             allow_fb = bool(args.get("allow_blocked_fallback", False))
+            use_attr_gate = bool(args.get("use_attribution_gate", False))
 
             self._ready()
             payload = {**_shared_context_payload(args), "patches": patches}
             raw = self.backend.post_json("/world-v3/predict", payload)
+            def _risk_of(item: dict[str, Any]) -> float:
+                base = float(item.get("combined_risk") or 0.0)
+                if use_attr_gate and isinstance(item.get("attribution"), dict):
+                    ac = item["attribution"].get("attributed_combined_risk")
+                    if ac is not None:
+                        return max(base, float(ac))
+                return base
             ranked = list(raw.get("ranked") or [])
-            ranked.sort(key=lambda x: float(x.get("combined_risk") or 0.0))
+            ranked.sort(key=_risk_of)
             for idx, item in enumerate(ranked, 1):
                 item["rank"] = idx
             eligible: list[dict[str, Any]] = []
             rejected: list[dict[str, Any]] = []
             for item in ranked:
-                if bool(item.get("hard_block")) or float(item.get("combined_risk") or 0.0) >= block_t:
+                if bool(item.get("hard_block")) or _risk_of(item) >= block_t:
                     rejected.append(item)
                 else:
                     eligible.append(item)
             if eligible:
                 top = eligible[0]
+                top_risk = _risk_of(top)
                 needs_ver = bool(
                     float(top.get("epi_std") or 0.0) >= epi_t
-                    or float(top.get("combined_risk") or 0.0) >= ask_t
+                    or top_risk >= ask_t
                     or len(top.get("l1_flags") or []) > 0
                 )
                 return {
@@ -403,10 +448,17 @@ class CodeJepaMCPServer:
                     "rejected": rejected,
                     "all_blocked": False,
                     "needs_verification": needs_ver,
-                    "reason": f"Selected lowest-risk eligible candidate '{top.get('name')}' (risk={float(top.get('combined_risk') or 0.0):.4f}).",
+                    "reason": f"Selected lowest-risk eligible candidate '{top.get('name')}' (risk={top_risk:.4f}).",
                 }
             fallback = ranked[0] if (allow_fb and ranked) else None
-            return {
+            blocked_dirs: list[str] = []
+            for item in rejected:
+                iattr = item.get("attribution") if isinstance(item.get("attribution"), dict) else None
+                for d in (iattr.get("repair_directives") or []) if iattr else []:
+                    ds = str(d)
+                    if ds not in blocked_dirs:
+                        blocked_dirs.append(ds)
+            out_blocked: dict[str, Any] = {
                 "ok": True,
                 "selected": fallback,
                 "ranked": ranked,
@@ -418,6 +470,9 @@ class CodeJepaMCPServer:
                     if ranked else "No candidate patches scored by V3.1."
                 ),
             }
+            if blocked_dirs:
+                out_blocked["repair_directives"] = blocked_dirs[:6]
+            return out_blocked
 
         if name == "jepa_plan_sequence":
             candidates = args.get("candidates")

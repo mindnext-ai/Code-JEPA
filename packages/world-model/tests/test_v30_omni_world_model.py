@@ -1501,6 +1501,213 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             self.assertEqual(g35._candidate_v30_ckpts(), [(v35_path, "v3.5_spec_contract_aware")])
             self.assertEqual(g35._active_v30_checkpoint_version(), "v3.5_spec_contract_aware")
 
+    def test_v36_structured_violation_attribution_and_mcp_policy(self) -> None:
+        from jepa_world_model.mcp_server import evaluate_write_policy
+        from jepa_world_model.spatial_true_jepa import extract_structured_violation_attribution
+
+        # 1. Clean multi-file Python with native env[key] KeyError and Node.js prose
+        py_bundle = (
+            "=== FILE: errors.py ===\n"
+            "class TemplateError(ValueError):\n    pass\n"
+            "=== FILE: render.py ===\n"
+            "from errors import TemplateError\n"
+            "def render(tmpl: str, env: dict[str, str]) -> str:\n    raise NotImplementedError\n"
+        )
+        py_spec = "Implement `render(tmpl: str, env: dict[str, str]) -> str` in Node.js-free pure Python (`errors.py`, `render.py`). Raise `TemplateError` and `KeyError`."
+        py_clean_diff = (
+            "--- a/render.py\n+++ b/render.py\n@@ -2,2 +2,5 @@\n"
+            " def render(tmpl: str, env: dict[str, str]) -> str:\n"
+            "-    raise NotImplementedError\n"
+            "+    if '{' not in tmpl:\n"
+            "+        raise TemplateError('bad')\n"
+            "+    return env['k']\n"
+        )
+        a_clean = extract_structured_violation_attribution(py_clean_diff, current_code=py_bundle, spec_text=py_spec)
+        self.assertEqual(a_clean["n_violations"], 0, a_clean)
+        self.assertEqual(a_clean["attribution_risk"], 0.0)
+
+        # 2. Broken local import + NotImplementedError stub + missing TemplateError (P3-3: deduplicated PY_STUB_OR_SILENT_EXCEPT)
+        py_bad_diff = (
+            "--- a/errors.py\n+++ b/errors.py\n@@ -1,2 +1,2 @@\n"
+            "-class TemplateError(ValueError):\n-    pass\n"
+            "+class OtherError(ValueError):\n+    pass\n"
+        )
+        a_bad = extract_structured_violation_attribution(py_bad_diff, current_code=py_bundle, spec_text=py_spec)
+        self.assertIn("PY_BROKEN_LOCAL_IMPORT", a_bad["violation_codes"])
+        self.assertIn("PY_REMOVED_PUBLIC_SYMBOL", a_bad["violation_codes"])
+        self.assertIn("SPEC_UNFULFILLED_STUB", a_bad["violation_codes"])
+        self.assertGreaterEqual(a_bad["n_critical"], 1)
+        self.assertGreaterEqual(a_bad["attribution_risk"], 0.88)
+
+        # P3-3: When touched Python file itself raises NotImplementedError, SPEC_UNFULFILLED_STUB is deduplicated
+        py_touch_stub_diff = (
+            "--- a/render.py\n+++ b/render.py\n@@ -2,2 +2,2 @@\n"
+            " def render(tmpl: str, env: dict[str, str]) -> str:\n"
+            "-    raise NotImplementedError\n"
+            "+    raise NotImplementedError('todo')\n"
+        )
+        a_dedup = extract_structured_violation_attribution(py_touch_stub_diff, current_code=py_bundle, spec_text=py_spec)
+        self.assertIn("PY_STUB_OR_SILENT_EXCEPT", a_dedup["violation_codes"])
+        self.assertNotIn("SPEC_UNFULFILLED_STUB", a_dedup["violation_codes"])
+
+        # P1-2: Generic type annotations like dict[str, str] / list[int] must NOT satisfy KeyError
+        py_annot_only_diff = (
+            "--- a/render.py\n+++ b/render.py\n@@ -2,2 +2,4 @@\n"
+            " def render(tmpl: str, env: dict[str, str]) -> str:\n"
+            "-    raise NotImplementedError\n"
+            "+    if '{' not in tmpl:\n"
+            "+        raise TemplateError('bad')\n"
+            "+    return env.get('k', '')\n"
+        )
+        a_annot = extract_structured_violation_attribution(py_annot_only_diff, current_code=py_bundle, spec_text=py_spec)
+        self.assertIn("SPEC_MISSING_ERROR_GUARD", a_annot["violation_codes"])
+        self.assertIn("KeyError", a_annot["violated_items"]["spec_missing_exceptions"])
+
+        # P1-3: _split_noeol_concat_diff must NOT split a genuine deleted line `-x+1` when `x` appears earlier
+        from jepa_world_model.spatial_true_jepa import _split_noeol_concat_diff
+        arith_src = "x\nx+1\nend_line\n"
+        arith_diff = "--- a/calc.py\n+++ b/calc.py\n@@ -1,3 +1,2 @@\n x\n-x+1\n end_line"
+        self.assertEqual(_split_noeol_concat_diff(arith_diff, {"calc.py": arith_src}), arith_diff)
+        arith_diff_unlisted = "--- a/calc.py\n+++ b/calc.py\n@@ -1,3 +1,2 @@\n x\n-x+99\n end_line"
+        self.assertEqual(_split_noeol_concat_diff(arith_diff_unlisted, {"calc.py": arith_src}), arith_diff_unlisted)
+
+        # P3-1 & P3-2: Case-insensitive JS Not Implemented stub & dynamic script target (main.ts)
+        ts_bundle = (
+            "=== FILE: index.html ===\n"
+            "<!doctype html><html><body><button id=\"go\"></button></body></html>\n"
+            "=== FILE: main.ts ===\n"
+            "export function run() { return 1; }\n"
+        )
+        ts_stub_diff = (
+            "--- a/main.ts\n+++ b/main.ts\n@@ -1 +1 @@\n"
+            "-export function run() { return 1; }\n"
+            "+export function run() { throw new Error('Not Implemented'); }\n"
+        )
+        a_ts = extract_structured_violation_attribution(ts_stub_diff, current_code=ts_bundle)
+        self.assertIn("FE_STUB_OR_SILENT_CATCH", a_ts["violation_codes"])
+        fe_zero = [v for v in a_ts["violations"] if v["code"] == "FE_ZERO_EVENT_LISTENERS"]
+        self.assertEqual(len(fe_zero), 1)
+        self.assertEqual(fe_zero[0]["targets"], ["main.ts"])
+
+        # 3. Frontend: .hidden = false counts as DOM mutation; fused no-EOL line splits cleanly; dangling #id detected
+        fe_bundle = (
+            "=== FILE: index.html ===\n"
+            "<!doctype html><html><body><button id=\"open\"></button><div id=\"panel\" hidden></div></body></html>\n"
+            "=== FILE: app.js ===\n"
+            "document.getElementById('open').addEventListener('click', () => {});\n"
+        )
+        fe_ok_diff = (
+            "--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n"
+            "-document.getElementById('open').addEventListener('click', () => {});"
+            "+document.getElementById('open').addEventListener('click', () => { document.getElementById('panel').hidden = false; });\n"
+        )
+        a_fe_ok = extract_structured_violation_attribution(fe_ok_diff, current_code=fe_bundle)
+        self.assertEqual(a_fe_ok["n_violations"], 0, a_fe_ok)
+
+        fe_bad_diff = (
+            "--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n"
+            "-document.getElementById('open').addEventListener('click', () => {});\n"
+            "+document.getElementById('missing-btn').addEventListener('click', () => { document.getElementById('panel').hidden = false; });\n"
+        )
+        a_fe_bad = extract_structured_violation_attribution(fe_bad_diff, current_code=fe_bundle)
+        self.assertIn("FE_DANGLING_DOM_ID", a_fe_bad["violation_codes"])
+        self.assertIn("missing-btn", a_fe_bad["violated_items"]["dangling_dom_ids"])
+
+        # 4. MCP evaluate_write_policy surfaces attribution & repair directives on deny/ask and supports use_attribution_gate
+        pol = evaluate_write_policy({
+            "combined_risk": 0.88, "neural_risk": 0.25, "epi_std": 0.5,
+            "event_modality": "code", "l1_flags": [], "hard_block": False,
+            "attribution": a_bad,
+        })
+        self.assertEqual(pol["action"], "deny")
+        self.assertIn(" | Repair: ", pol["reason"])
+        self.assertEqual(pol["attribution"]["n_violations"], a_bad["n_violations"])
+
+        pol_attr_off = evaluate_write_policy({
+            "combined_risk": 0.20, "neural_risk": 0.20, "epi_std": 0.5,
+            "event_modality": "code", "l1_flags": [], "hard_block": False,
+            "attribution": {**a_bad, "attributed_combined_risk": 0.88},
+        })
+        self.assertEqual(pol_attr_off["action"], "allow")
+        pol_attr_on = evaluate_write_policy({
+            "combined_risk": 0.20, "neural_risk": 0.20, "epi_std": 0.5,
+            "event_modality": "code", "l1_flags": [], "hard_block": False,
+            "attribution": {**a_bad, "attributed_combined_risk": 0.88},
+        }, use_attribution_gate=True)
+        self.assertEqual(pol_attr_on["action"], "deny")
+        self.assertIn("Violations:", pol_attr_on["reason"])
+
+        # P2-2: Non-code/dom L1 attribution count consistency & batch spec_text="" override
+        import io
+        import json
+        import sys
+        from pathlib import Path
+        from unittest.mock import patch
+        repo_root = Path(__file__).resolve().parents[3]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import RTX4060GuardBundle, create_rtx4060_server
+
+        dummy_guard = object.__new__(RTX4060GuardBundle)
+        dummy_guard._lock = __import__("threading").Lock()
+        dummy_guard.device = torch.device("cpu")
+        dummy_guard.patch_block_threshold = 0.72
+        dummy_guard.patch_ask_threshold = 0.55
+        dummy_guard.patch_scores = 0
+        dummy_guard._v30_checkpoint_version = "mock"
+        dummy_cfg = type("Cfg", (), {"code_dim": 768, "term_num_dim": 36, "term_act_num_dim": 20})()
+        dummy_model = type("Model", (), {
+            "cfg": dummy_cfg,
+            "predict": lambda self, **kw: {
+                "event_risk": torch.tensor([0.1]), "value_cur": torch.tensor([0.5]),
+                "value_next": torch.tensor([0.5]), "epi_std": torch.tensor([0.1]),
+                "pred_err": torch.tensor([0.05]), "event_temp": torch.tensor([1.0]),
+            },
+        })()
+        dummy_guard._ensure_v30 = lambda: (dummy_model, None)
+        dummy_guard._parse_optional_numeric_vec = lambda v, n, d: None
+        dummy_guard._encode_v30_context = lambda **kw: {"term_t": torch.zeros(1, 384), "dom_t": None, "vis_p": None, "vis_g": None}
+        dummy_guard._encode_terminal_action_bge_padded = lambda txts, target_dim=768: torch.zeros(1, 1, target_dim)
+
+        with patch("jepa_world_model.v30_omni_world_model.score_with_orthogonal_l1", return_value={
+            "neural_risk": 0.1, "combined_risk": 0.65,
+            "l1_gate": {"flags": ["rm_rf_root"], "l1_penalty": 0.65, "hard_block": True},
+        }):
+            term_res = dummy_guard.world_v3_predict(diff_text="rm -rf /", event_modality="terminal")
+        t_attr = term_res["attribution"]
+        self.assertEqual(t_attr["n_violations"], len(t_attr["violation_codes"]))
+        self.assertEqual(t_attr["n_violations"], len(t_attr["violations"]))
+        self.assertEqual(t_attr["n_violations"], 1)
+        self.assertEqual(t_attr["n_critical"], 1)
+        self.assertEqual(t_attr["severity"], "critical")
+        self.assertEqual(len(t_attr["repair_directives"]), 1)
+
+        seen_specs: list[str] = []
+        batch_guard = object.__new__(RTX4060GuardBundle)
+        batch_guard.world_v3_predict = lambda **kw: (seen_specs.append(kw.get("spec_text", "")), {"combined_risk": 0.1})[1]
+        srv = create_rtx4060_server("127.0.0.1", 0, None, batch_guard, auth_token="")
+        try:
+            h = object.__new__(srv.RequestHandlerClass)
+            req_body = json.dumps({
+                "spec_text": "batch-default",
+                "patches": [
+                    {"name": "p1", "diff": "+a"},
+                    {"name": "p2", "diff": "+b", "spec_text": ""},
+                    {"name": "p3", "diff": "+c", "spec_text": "override"},
+                ],
+            }).encode("utf-8")
+            h.path = "/world-v3/predict"
+            h.headers = {"Content-Length": str(len(req_body)), "Content-Type": "application/json"}
+            h.rfile = io.BytesIO(req_body)
+            h.wfile = io.BytesIO()
+            h.client_address = ("127.0.0.1", 12345)
+            h._send_json = lambda code, payload: setattr(h, "_resp", (code, payload))
+            h.do_POST()
+        finally:
+            srv.server_close()
+        self.assertEqual(seen_specs, ["batch-default", "", "override"])
+
 
 if __name__ == "__main__":
     unittest.main()

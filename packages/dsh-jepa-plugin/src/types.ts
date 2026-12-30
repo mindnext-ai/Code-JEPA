@@ -203,6 +203,7 @@ export interface ImagineVisualResult {
 export interface VisualPlanCandidate {
   readonly name: string
   readonly diff: string
+  readonly spec_text?: string
   readonly term_act_num?: readonly number[]
 }
 
@@ -269,6 +270,27 @@ export interface WorldV3PredictSkippedResult {
   readonly reason: string
 }
 
+export interface WorldV3ViolationDetail {
+  readonly code: string
+  readonly severity: 'critical' | 'high' | string
+  readonly targets: string[]
+  readonly directive: string
+}
+
+export interface WorldV3ViolationAttribution {
+  readonly n_violations: number
+  readonly n_critical: number
+  readonly severity: 'none' | 'high' | 'critical' | string
+  readonly attribution_risk: number
+  readonly attributed_combined_risk?: number
+  readonly attributed_decision?: 'allow' | 'ask' | 'deny'
+  readonly violation_codes: string[]
+  readonly violated_items: Record<string, unknown>
+  readonly violations: WorldV3ViolationDetail[]
+  readonly repair_directives: string[]
+  readonly repair_prompt: string
+}
+
 export interface WorldV3PredictResult {
   readonly ok?: boolean
   readonly skipped?: false
@@ -289,6 +311,7 @@ export interface WorldV3PredictResult {
   readonly l1_flags: string[]
   readonly hard_block: boolean
   readonly decision: 'allow' | 'ask' | 'deny'
+  readonly attribution?: WorldV3ViolationAttribution
   readonly latency_ms: number
   readonly rank?: number
 }
@@ -384,6 +407,7 @@ export interface WorldV3DecisionTelemetry {
   readonly combinedRisk?: number
   readonly epiStd?: number
   readonly l1Flags?: readonly string[]
+  readonly violationCodes?: readonly string[]
   readonly hardBlock?: boolean
   readonly oodFlagged?: boolean
   readonly needsPostVerify?: boolean
@@ -394,6 +418,8 @@ export interface WorldV3WriteDecisionEvaluation {
   readonly action: 'allow' | 'ask' | 'deny'
   readonly needsPostVerify: boolean
   readonly oodFlagged: boolean
+  readonly violationCodes?: string[]
+  readonly repairDirectives?: string[]
   readonly reason: string
 }
 
@@ -403,6 +429,7 @@ export interface WorldV3CandidateSelectionResult {
   readonly rejected: WorldV3PredictResult[]
   readonly allBlocked: boolean
   readonly needsVerification: boolean
+  readonly repairDirectives?: string[]
   readonly reason: string
 }
 
@@ -439,5 +466,9 @@ export interface JepaPluginConfig {
   readonly probeDom0?: (filePath: string) => Promise<readonly number[] | null>
   readonly domProbeTimeoutMs?: number
   readonly allowedImageRoots?: readonly string[]
+  readonly defaultSpecText?: string
+  readonly resolveSpecText?: (exec: ToolExecutionLike) => string | undefined
+  readonly autoReadCurrentCode?: boolean
+  readonly useAttributionGate?: boolean
   readonly onDecisionTelemetry?: (event: WorldV3DecisionTelemetry) => void
 }

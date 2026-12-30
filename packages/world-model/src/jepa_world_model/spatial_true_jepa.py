@@ -15,6 +15,7 @@ truncated `diff[:1800]`) to:
 
 from __future__ import annotations
 
+import ast
 import copy
 import math
 import re
@@ -1431,6 +1432,533 @@ def extract_code_spec_contract_telemetry(
     vec[22] = tok_recall
     vec[23] = diff_tok_recall
     return vec
+
+
+_FRAMEWORK_DOT_JS = frozenset({
+    "node.js", "next.js", "vue.js", "react.js", "nuxt.js",
+    "express.js", "three.js", "chart.js", "d3.js", "p5.js",
+})
+_PROSE_DATA_ATTRS = frozenset({
+    "data-driven", "data-structure", "data-flow", "data-type",
+    "data-types", "data-model", "data-binding",
+})
+_ATTR_JS_TODO_STUB_RE = re.compile(
+    r"(?://|/\*+|\#)\s*TODO\b|(?i:throw\s+new\s+Error\(\s*[\"'`]not\s+implemented)"
+)
+_PY_TYPING_SUBSCRIPT_NAMES = frozenset({
+    "Optional", "Union", "List", "Dict", "Set", "Tuple", "Sequence",
+    "Mapping", "MutableMapping", "Iterable", "Iterator", "Callable",
+    "Type", "Literal", "Annotated", "Final", "ClassVar", "Generic",
+    "Protocol", "list", "dict", "set", "tuple", "frozenset", "type",
+})
+
+
+def _py_has_runtime_subscript(src: str) -> bool | None:
+    """Check via AST whether Python code contains a runtime subscript outside type annotations.
+
+    Returns True if a runtime `ast.Subscript` exists, False if parsed cleanly without one,
+    or None if `src` cannot be parsed as Python.
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+
+    found = False
+
+    class _Visitor(ast.NodeVisitor):
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            for d in node.decorator_list:
+                self.visit(d)
+            for a in node.args.defaults:
+                self.visit(a)
+            for a in node.args.kw_defaults:
+                if a is not None:
+                    self.visit(a)
+            for stmt in node.body:
+                self.visit(stmt)
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self.visit_FunctionDef(node)  # type: ignore[arg-type]
+
+        def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+            if node.value is not None:
+                self.visit(node.value)
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            for d in node.decorator_list:
+                self.visit(d)
+            for stmt in node.body:
+                self.visit(stmt)
+
+        def visit_TypeAlias(self, node: ast.AST) -> None:
+            return
+
+        def visit_Subscript(self, node: ast.Subscript) -> None:
+            nonlocal found
+            base = node.value
+            base_name = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else None)
+            if base_name in _PY_TYPING_SUBSCRIPT_NAMES:
+                return
+            found = True
+
+    _Visitor().visit(tree)
+    return found
+
+
+_ATTR_JS_DOM_MUTATION_RE = re.compile(
+    r"\.(?:textContent|innerHTML|innerText|appendChild|insertBefore|replaceChildren|"
+    r"classList|setAttribute|removeAttribute|toggleAttribute|dataset|style|remove)\b"
+    r"|\.(?:hidden|disabled|checked|indeterminate|value)\s*="
+    r"|document\.createElement\s*\("
+)
+
+
+def _split_noeol_concat_diff(diff_text: str, before_files: dict[str, str]) -> str:
+    """Repair `difflib.unified_diff` lines where a missing trailing newline fused `-old+new`."""
+    if not diff_text or not before_files:
+        return diff_text
+    out: list[str] = []
+    cur_last_line = ""
+    cur_base_line_set: set[str] = set()
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ "):
+            fn = _resolve_bundle_key(_norm_bundle_path(raw[4:]), before_files)
+            bsrc = before_files.get(fn)
+            if bsrc is None and "__single__" in before_files:
+                bsrc = before_files["__single__"]
+            if bsrc:
+                bls = bsrc.splitlines()
+                cur_last_line = bls[-1] if bls else ""
+                cur_base_line_set = set(bls)
+            else:
+                cur_last_line = ""
+                cur_base_line_set = set()
+            out.append(raw)
+        elif raw.startswith("-") and not raw.startswith("--- ") and cur_last_line:
+            if raw[1:] not in cur_base_line_set and raw.startswith("-" + cur_last_line + "+"):
+                out.append("-" + cur_last_line)
+                out.append(raw[1 + len(cur_last_line):])
+            else:
+                out.append(raw)
+        else:
+            out.append(raw)
+    return "\n".join(out)
+
+
+def extract_structured_violation_attribution(
+    diff_text: str,
+    current_code: str = "",
+    spec_text: str = "",
+    l1_gate: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Extract deterministic, pure-stdlib structured AST/DOM/Spec violation attributions.
+
+    Does not modify `extract_code_delta_ast_telemetry` or `extract_code_spec_contract_telemetry`
+    outputs, guaranteeing bit-exact `V3.5` neural parity.
+    """
+    from .v27_world_model import evaluate_orthogonal_l1_contract_gate
+
+    has_full_ctx = bool((current_code or "").strip())
+    parsed_bef = _parse_bundle_files(current_code) if has_full_ctx else {}
+    repaired_diff = _split_noeol_concat_diff(diff_text or "", parsed_bef)
+    l1 = l1_gate if l1_gate is not None else evaluate_orthogonal_l1_contract_gate(repaired_diff)
+    before_files, after_files, min_new_starts, touched_files = _apply_unified_diff_to_bundle(
+        current_code, repaired_diff
+    )
+
+    violations: list[dict[str, Any]] = []
+    violated_items: dict[str, Any] = {}
+
+    def _add(code: str, severity: str, targets: list[str], directive: str) -> None:
+        violations.append({
+            "code": code,
+            "severity": severity,
+            "targets": list(targets),
+            "directive": directive,
+        })
+
+    # 1. Orthogonal L1 hard-contract safety gate
+    l1_flags = list(l1.get("flags") or [])
+    if l1_flags:
+        l1_sev = "critical" if bool(l1.get("hard_block")) else "high"
+        violated_items["l1_flags"] = l1_flags
+        _add(
+            "L1_HARD_CONTRACT",
+            l1_sev,
+            l1_flags,
+            f"Resolve L1 contract safety flag(s) ({', '.join(l1_flags)}) before committing the edit.",
+        )
+
+    all_keys = set(after_files.keys()) | set(before_files.keys()) | touched_files
+    is_py = any(k.endswith(".py") for k in all_keys)
+    is_fe = any(k.endswith(_FE_EXTS) for k in all_keys)
+
+    # 2. Python multi-file AST & import/symbol integrity
+    emitted_py_notimpl_stub = False
+    if is_py:
+        py_aft = {k: v for k, v in after_files.items() if k.endswith(".py")}
+        py_bef = {k: v for k, v in before_files.items() if k.endswith(".py")}
+        aft_st: dict[str, dict[str, Any]] = {}
+        bef_st: dict[str, dict[str, Any]] = {}
+        syn_files: list[str] = []
+        for fn, src in py_aft.items():
+            st = _py_ast_stats_for_file(src)
+            if st is not None:
+                aft_st[fn] = st
+            elif fn in touched_files and src.strip() and ((fn in before_files) or min_new_starts.get(fn, 1) <= 1):
+                syn_files.append(fn)
+        for fn, src in py_bef.items():
+            st = _py_ast_stats_for_file(src)
+            if st is not None:
+                bef_st[fn] = st
+
+        if syn_files:
+            syn_sorted = sorted(syn_files)
+            violated_items["py_syntax_error_files"] = syn_sorted
+            _add(
+                "PY_SYNTAX_ERROR",
+                "critical",
+                syn_sorted,
+                f"Fix Python syntax error(s) in {', '.join(syn_sorted)} so every module parses cleanly with ast.parse.",
+            )
+
+        if has_full_ctx:
+            mod_exp = {fn.rsplit("/", 1)[-1][:-3]: st["pub_symbols"] for fn, st in aft_st.items()}
+            known_mods = {fn.rsplit("/", 1)[-1][:-3] for fn in bef_st} | set(mod_exp.keys())
+            brk_imp: list[str] = []
+            for fn, st in aft_st.items():
+                cstem = fn.rsplit("/", 1)[-1][:-3]
+                for mb, imp in st["local_imports"]:
+                    if mb in known_mods and mb != cstem and imp not in mod_exp.get(mb, set()):
+                        brk_imp.append(f"{fn}:{mb}.{imp}")
+            if brk_imp:
+                brk_sorted = sorted(set(brk_imp))
+                violated_items["broken_local_imports"] = brk_sorted
+                _add(
+                    "PY_BROKEN_LOCAL_IMPORT",
+                    "critical",
+                    brk_sorted,
+                    f"Restore missing local import target(s) ({', '.join(brk_sorted)}) across sibling Python modules.",
+                )
+
+            rem_syms: list[str] = []
+            for fn, bst in bef_st.items():
+                if fn in aft_st:
+                    for sym in sorted(s for s in (bst["pub_symbols"] - aft_st[fn]["pub_symbols"]) if not s.startswith("_")):
+                        rem_syms.append(f"{fn}:{sym}")
+                elif fn in touched_files:
+                    for sym in sorted(s for s in bst["pub_symbols"] if not s.startswith("_")):
+                        rem_syms.append(f"{fn}:{sym}")
+            if rem_syms:
+                violated_items["removed_public_symbols"] = rem_syms
+                _add(
+                    "PY_REMOVED_PUBLIC_SYMBOL",
+                    "high",
+                    rem_syms,
+                    f"Keep existing public symbol(s) intact ({', '.join(rem_syms)}).",
+                )
+
+        stub_files: list[str] = []
+        has_notimpl_py = False
+        for fn in sorted(touched_files):
+            if fn in aft_st:
+                fsrc = py_aft.get(fn, "")
+                fn_notimpl = "NotImplementedError" in fsrc
+                if fn_notimpl or aft_st[fn]["n_pass_stub"] > 0:
+                    if has_full_ctx or min_new_starts.get(fn, 1) <= 1:
+                        stub_files.append(fn)
+                        if fn_notimpl:
+                            has_notimpl_py = True
+        if stub_files:
+            violated_items["py_stub_or_silent_except_files"] = stub_files
+            if has_notimpl_py:
+                emitted_py_notimpl_stub = True
+            _add(
+                "PY_STUB_OR_SILENT_EXCEPT",
+                "critical" if has_notimpl_py else "high",
+                stub_files,
+                f"Replace remaining pass/NotImplementedError stubs in {', '.join(stub_files)} with real logic.",
+            )
+
+    # 3. Frontend HTML/CSS/JS/TS structural & DOM binding integrity
+    after_html = "\n".join(v for k, v in after_files.items() if k.endswith((".html", ".htm")))
+    after_js = "\n".join(v for k, v in after_files.items() if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+    if after_html:
+        js_in = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", after_html, re.I))
+        if js_in.strip():
+            after_js = f"{after_js}\n{js_in}"
+    before_html = "\n".join(v for k, v in before_files.items() if k.endswith((".html", ".htm")))
+    before_js = "\n".join(v for k, v in before_files.items() if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+    if before_html:
+        js_in_b = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", before_html, re.I))
+        if js_in_b.strip():
+            before_js = f"{before_js}\n{js_in_b}"
+
+    if is_fe:
+        fe_aft = {k: v for k, v in after_files.items() if k.endswith(_FE_EXTS)}
+        fe_bef = {k: v for k, v in before_files.items() if k.endswith(_FE_EXTS)}
+        af = _fe_stats_for_bundle(fe_aft)
+        bf = _fe_stats_for_bundle(fe_bef) if fe_bef else None
+        has_html = any(k.endswith((".html", ".htm")) for k in fe_aft)
+        min_fe_start = min((min_new_starts.get(f, 1) for f in touched_files if f.endswith(_FE_EXTS)), default=1)
+
+        if (has_full_ctx or min_fe_start <= 1) and af["js_unbalanced"]:
+            _add(
+                "FE_JS_UNBALANCED",
+                "critical",
+                sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm"))),
+                "Fix unbalanced JavaScript/TypeScript braces, parentheses, or brackets so all scripts parse cleanly.",
+            )
+        if has_full_ctx:
+            css_wiped = bool(bf and bf["n_css_rules"] >= 2 and af["n_css_rules"] == 0)
+            if af["css_unbalanced"] or css_wiped:
+                _add(
+                    "FE_CSS_UNBALANCED_OR_WIPED",
+                    "critical" if af["css_unbalanced"] else "high",
+                    sorted(k for k in fe_aft if k.endswith((".css", ".html", ".htm"))),
+                    "Restore balanced CSS braces and preserve existing stylesheet rules." if af["css_unbalanced"] else "Preserve existing stylesheet rules instead of removing all CSS.",
+                )
+            if af["broken_links"] > 0:
+                bundle_keys = {k.rsplit("/", 1)[-1] for k in after_files}
+                local_refs = [
+                    ref.split("?", 1)[0].split("#", 1)[0].lstrip("./").rsplit("/", 1)[-1]
+                    for ref in (
+                        re.findall(r'<script[^>]+src\s*=\s*["\']([^"\']+)["\']', after_html, re.I)
+                        + re.findall(r'<link[^>]+href\s*=\s*["\']([^"\']+\.css[^"\']*)["\']', after_html, re.I)
+                    )
+                    if not ref.startswith(("http://", "https://", "//", "data:"))
+                ]
+                brk_links = sorted({r for r in local_refs if r and r not in bundle_keys})
+                if brk_links:
+                    violated_items["broken_local_links"] = brk_links
+                    _add(
+                        "FE_BROKEN_LOCAL_LINK",
+                        "critical",
+                        brk_links,
+                        f"Fix broken local <script>/<link> reference(s) ({', '.join(brk_links)}) to match files in the bundle.",
+                    )
+            if has_html and af["dangling_ids"] > 0:
+                js_dyn_ids = set(re.findall(r'\bid\s*=\s*["\']([A-Za-z_][\w-]*)["\']', after_js)) | set(
+                    re.findall(r'\.id\s*=\s*["\']([A-Za-z_][\w-]*)["\']', after_js)
+                )
+                js_id_refs = set(re.findall(r'getElementById\(\s*["\']([A-Za-z_][\w-]*)["\']\s*\)', after_js)) | set(
+                    re.findall(r'querySelector(?:All)?\(\s*["\']#([A-Za-z_][\w-]*)["\']\s*\)', after_js)
+                )
+                dangling = sorted(js_id_refs - (af["html_ids"] | js_dyn_ids))
+                if dangling:
+                    violated_items["dangling_dom_ids"] = dangling
+                    _add(
+                        "FE_DANGLING_DOM_ID",
+                        "high",
+                        dangling,
+                        f"Ensure DOM element ID(s) referenced in JS exist in index.html ({', '.join('#' + x for x in dangling)}).",
+                    )
+            if bf and bf["html_ids"]:
+                rem_ids = sorted(bf["html_ids"] - af["html_ids"])
+                if rem_ids:
+                    violated_items["removed_html_ids"] = rem_ids
+                    _add(
+                        "FE_REMOVED_HTML_ID",
+                        "high",
+                        rem_ids,
+                        f"Restore removed HTML element ID(s): {', '.join('#' + x for x in rem_ids)}.",
+                    )
+            fe_script_targets = (
+                sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+                or sorted(fe_aft.keys())
+            )
+            if has_html and af["n_listeners"] == 0:
+                _add(
+                    "FE_ZERO_EVENT_LISTENERS",
+                    "high",
+                    fe_script_targets,
+                    "Attach interactive event listener(s) via addEventListener (or handler attributes) so controls respond to user actions.",
+                )
+            if has_html and len(_ATTR_JS_DOM_MUTATION_RE.findall(after_js)) == 0:
+                _add(
+                    "FE_ZERO_DOM_MUTATIONS",
+                    "high",
+                    fe_script_targets,
+                    "Update DOM state (textContent/innerHTML/classList/hidden/disabled/appendChild/setAttribute) inside event handlers.",
+                )
+            if bf and bf["js_exports"]:
+                rem_exp = sorted(bf["js_exports"] - af["js_exports"])
+                if rem_exp:
+                    violated_items["removed_js_exports"] = rem_exp
+                    _add(
+                        "FE_REMOVED_JS_EXPORT",
+                        "high",
+                        rem_exp,
+                        f"Keep existing JS export(s) intact: {', '.join(rem_exp)}.",
+                    )
+        if (has_full_ctx or min_fe_start <= 1) and _ATTR_JS_TODO_STUB_RE.search(after_js):
+            _add(
+                "FE_STUB_OR_SILENT_CATCH",
+                "high",
+                sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm"))),
+                "Remove comment TODO or not-implemented stubs and complete the implementation.",
+            )
+
+    # 4. Spec/Contract violations (requires full pre-edit context and non-empty spec_text)
+    if (spec_text or "").strip() and has_full_ctx:
+        contracts = _extract_spec_contracts(spec_text)
+        after_all = "\n".join(after_files.values())
+        spec_files = [f for f in contracts["files"] if f.lower() not in _FRAMEWORK_DOT_JS]
+        if "__single__" not in after_files and spec_files:
+            nkeys = {k.rsplit("/", 1)[-1] for k in after_files}
+            miss_files = sorted(f for f in spec_files if f.rsplit("/", 1)[-1] not in nkeys)
+            if miss_files:
+                violated_items["spec_missing_files"] = miss_files
+                _add(
+                    "SPEC_MISSING_FILE",
+                    "high",
+                    miss_files,
+                    f"Include required file(s) from the specification: {', '.join(miss_files)}.",
+                )
+        miss_syms = sorted(
+            s for s in contracts["symbols"]
+            if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(s)}(?![A-Za-z0-9_])", after_all)
+        )
+        if miss_syms:
+            violated_items["spec_missing_symbols"] = miss_syms
+            _add(
+                "SPEC_MISSING_SYMBOL",
+                "high",
+                miss_syms,
+                f"Implement or preserve required symbol(s) from the specification: {', '.join(miss_syms)}.",
+            )
+        pos_spec = re.sub(
+            r"\b(?:do\s+not|don't|must\s+not|never|without)\s+(?:raise|raising|throw|throwing)\b[^.;\n]*",
+            "",
+            spec_text,
+            flags=re.I,
+        )
+        pos_req_err = bool(
+            contracts["exceptions"]
+            or re.search(r"\b(?:raise|raises|throw|throws)\b", pos_spec, re.I)
+        )
+        stripped_notimpl = re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", after_all)
+        if is_py:
+            py_sub_results = [
+                _py_has_runtime_subscript(re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", v))
+                for k, v in after_files.items()
+                if k.endswith(".py")
+            ]
+            if any(r is True for r in py_sub_results):
+                has_native_keyerr = True
+            elif any(r is None for r in py_sub_results):
+                fallback_lines = "\n".join(
+                    ln for ln in stripped_notimpl.splitlines()
+                    if not re.match(r"^\s*(?:async\s+)?def\s+", ln) and "->" not in ln
+                )
+                has_native_keyerr = bool(re.search(r"\[[^\]]+\]", fallback_lines))
+            else:
+                has_native_keyerr = False
+        else:
+            has_native_keyerr = bool(re.search(r"\[[^\]]+\]", stripped_notimpl))
+        miss_excs = sorted(
+            e for e in contracts["exceptions"]
+            if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(e)}(?![A-Za-z0-9_])", after_all)
+            and not (e == "KeyError" and has_native_keyerr)
+        )
+        raise_deficit = bool(
+            pos_req_err
+            and not re.search(r"\b(?:raise|throw)\b", stripped_notimpl)
+            and not ("KeyError" in contracts["exceptions"] and has_native_keyerr)
+        )
+        if miss_excs or raise_deficit:
+            exc_targets = list(miss_excs) if miss_excs else ["raise/throw"]
+            if miss_excs:
+                violated_items["spec_missing_exceptions"] = miss_excs
+            if raise_deficit:
+                violated_items["spec_raise_deficit"] = True
+            _add(
+                "SPEC_MISSING_ERROR_GUARD",
+                "high",
+                exc_targets,
+                f"Add explicit error guard(s) raising/throwing {', '.join(exc_targets)} as specified.",
+            )
+        if after_html and contracts["ids"]:
+            miss_ih = sorted(it for it in contracts["ids"] if it not in after_html)
+            if miss_ih:
+                violated_items["spec_missing_html_ids"] = miss_ih
+                _add(
+                    "SPEC_MISSING_HTML_ID",
+                    "high",
+                    miss_ih,
+                    f"Add or preserve required HTML element ID(s): {', '.join('#' + x for x in miss_ih)}.",
+                )
+        bef_js_ids = [it for it in contracts["ids"] if it in before_js] if before_js else []
+        if bef_js_ids:
+            miss_ij = sorted(it for it in bef_js_ids if it not in after_js)
+            if miss_ij:
+                violated_items["spec_dropped_js_ids"] = miss_ij
+                _add(
+                    "SPEC_DROPPED_JS_ID_BINDING",
+                    "high",
+                    miss_ij,
+                    f"Keep JS wiring for existing spec element ID(s): {', '.join('#' + x for x in miss_ij)}.",
+                )
+        after_all_low = after_all.lower()
+
+        def _data_attr_present(attr_name: str) -> bool:
+            if attr_name.lower() in after_all_low:
+                return True
+            parts = attr_name[5:].split("-") if attr_name.lower().startswith("data-") else attr_name.split("-")
+            if parts:
+                camel = parts[0] + "".join(p.capitalize() for p in parts[1:])
+                if (
+                    f"dataset.{camel}" in after_js
+                    or f"dataset['{camel}']" in after_js
+                    or f'dataset["{camel}"]' in after_js
+                ):
+                    return True
+            return False
+
+        miss_data = sorted(
+            d for d in contracts["data_attrs"]
+            if d.lower() not in _PROSE_DATA_ATTRS and not _data_attr_present(d)
+        )
+        if miss_data:
+            violated_items["spec_missing_data_attrs"] = miss_data
+            _add(
+                "SPEC_MISSING_DATA_ATTR",
+                "high",
+                miss_data,
+                f"Include required data-* attribute(s) from the specification: {', '.join(miss_data)}.",
+            )
+        if not emitted_py_notimpl_stub and re.search(r"\bNotImplementedError\b", after_all):
+            _add(
+                "SPEC_UNFULFILLED_STUB",
+                "critical",
+                ["NotImplementedError"],
+                "Replace every remaining NotImplementedError stub with complete implementation code.",
+            )
+
+    n_violations = len(violations)
+    n_critical = sum(1 for v in violations if v["severity"] == "critical")
+    severity = "critical" if n_critical > 0 else ("high" if n_violations > 0 else "none")
+    base_attr_risk = 0.88 if n_critical > 0 else 0.0
+    attribution_risk = round(float(max(float(l1.get("l1_penalty") or 0.0), base_attr_risk)), 4)
+    violation_codes = [v["code"] for v in violations]
+    repair_directives = [v["directive"] for v in violations]
+    repair_prompt = (
+        "\n".join(f"- [{v['code']}] {v['directive']}" for v in violations)
+        if violations
+        else ""
+    )
+    return {
+        "n_violations": n_violations,
+        "n_critical": n_critical,
+        "severity": severity,
+        "attribution_risk": attribution_risk,
+        "violation_codes": violation_codes,
+        "violated_items": violated_items,
+        "violations": violations,
+        "repair_directives": repair_directives,
+        "repair_prompt": repair_prompt,
+    }
 
 
 def compute_style_bytes_removed_ratio(diff_text: str) -> float:
