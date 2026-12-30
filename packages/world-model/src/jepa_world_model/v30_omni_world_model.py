@@ -130,6 +130,8 @@ class OmniWorldV3Config:
     code_ast_dim: int = 24
     enable_code_ast_adapter: bool = False
     enable_code_fe_ast_adapter: bool = False
+    code_spec_dim: int = 24
+    enable_code_spec_adapter: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -214,6 +216,53 @@ class _SpatialVisualCompressor(nn.Module):
         z_vis = self.global_branch(vis_global)  # (B, branch_dim)
         vis_tokens = self.tok_norm(self.global_to_tokens(z_vis).view(Bsz, self.num_vis_tokens, -1))
         return z_vis, vis_tokens
+
+
+class _MonotonicSpecResidualHead(nn.Module):
+    """Sign-constrained monotonic residual adapter over `[Spec-Contract-24, UniXcoder Sem-3]`.
+
+    - `POS_IDX`: 16 violation/missing-contract/stub dims constrained >= 0 via `F.softplus`.
+      (Omits dim 4 = `untouched_files` so targeted single-file fixes are not penalized.)
+    - `NEG_IDX`: 6 fulfillment/recall/semantic-alignment dims constrained <= 0 via `-F.softplus`.
+    - `w_pure_py`: signed adjustment for zero-raise pure-computation Python specs.
+    - `out_scale`: zero-initialized scalar gate so untrained step-0 output equals `base_logit`
+      bit-for-bit even when both `code_spec` and `spec_emb` are non-zero.
+    - `log_base_scale` (when `scale_base=True`): learnable logit temperature damping for
+      high-variance DOM base logits.
+    """
+
+    POS_IDX: tuple[int, ...] = (3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21)
+    NEG_IDX: tuple[int, ...] = (19, 22, 23, 24, 25, 26)
+
+    def __init__(self, *, scale_base: bool = False) -> None:
+        super().__init__()
+        self.scale_base = bool(scale_base)
+        self.w_pos = nn.Parameter(torch.full((len(self.POS_IDX),), -2.5))
+        self.w_neg = nn.Parameter(torch.full((len(self.NEG_IDX),), -2.5))
+        self.w_pure_py = nn.Parameter(torch.zeros(1))
+        self.bias = nn.Parameter(torch.zeros(1))
+        self.out_scale = nn.Parameter(torch.zeros(1))
+        if self.scale_base:
+            self.log_base_scale: nn.Parameter | None = nn.Parameter(torch.zeros(1))
+        else:
+            self.log_base_scale = None
+
+    def forward(self, base_logit: torch.Tensor, x_27: torch.Tensor) -> torch.Tensor:
+        dev, dt = x_27.device, x_27.dtype
+        s = F.relu(self.out_scale).to(device=dev, dtype=dt)
+        pos_t = (x_27[:, self.POS_IDX] * F.softplus(self.w_pos).to(device=dev, dtype=dt)).sum(dim=-1)
+        neg_t = -(x_27[:, self.NEG_IDX] * F.softplus(self.w_neg).to(device=dev, dtype=dt)).sum(dim=-1)
+        pure_py = (
+            x_27[:, 1]
+            * (1.0 - x_27[:, 8])
+            * (1.0 - x_27[:, 18]).clamp(min=0.0)
+            * self.w_pure_py.to(device=dev, dtype=dt)
+        )
+        res = s * (pos_t + neg_t + pure_py + self.bias.to(device=dev, dtype=dt))
+        if self.scale_base and self.log_base_scale is not None:
+            bs = torch.exp(self.log_base_scale.clamp(-2.0, 0.5)).to(device=base_logit.device, dtype=base_logit.dtype)
+            return base_logit * bs + res.to(device=base_logit.device, dtype=base_logit.dtype)
+        return base_logit + res.to(device=base_logit.device, dtype=base_logit.dtype)
 
 
 class _DecomposableOmniEncoderV3(nn.Module):
@@ -573,6 +622,26 @@ class OmniWorldJEPAV3(nn.Module):
         else:
             self.code_fe_ast_head = None
 
+        # Optional Spec/Contract-Aware residual adapters for code & DOM modes (zero-init for step-0 parity)
+        if self.cfg.enable_code_spec_adapter:
+            if not (self.cfg.enable_code_fe_ast_adapter and self.cfg.code_spec_dim >= 24):
+                raise ValueError(
+                    "enable_code_spec_adapter=True requires enable_code_fe_ast_adapter=True and code_spec_dim>=24."
+                )
+            self.code_spec_head: _MonotonicSpecResidualHead | None = _MonotonicSpecResidualHead(scale_base=False)
+            self.code_spec_dom_head: _MonotonicSpecResidualHead | None = _MonotonicSpecResidualHead(scale_base=True)
+            self.code_spec_log_temp: nn.Parameter | None = nn.Parameter(torch.zeros(1))
+            self.code_spec_logit_bias: nn.Parameter | None = nn.Parameter(torch.zeros(1))
+            self.code_spec_dom_log_temp: nn.Parameter | None = nn.Parameter(torch.zeros(1))
+            self.code_spec_dom_logit_bias: nn.Parameter | None = nn.Parameter(torch.zeros(1))
+        else:
+            self.code_spec_head = None
+            self.code_spec_dom_head = None
+            self.code_spec_log_temp = None
+            self.code_spec_logit_bias = None
+            self.code_spec_dom_log_temp = None
+            self.code_spec_dom_logit_bias = None
+
         # Heteroscedastic latent error calibration head
         self.err_head = nn.Sequential(
             nn.LayerNorm(S * 2 + 1),
@@ -867,6 +936,71 @@ class OmniWorldJEPAV3(nn.Module):
         )
         return ev_res
 
+    @staticmethod
+    def _compute_spec_semantic_alignment(
+        spec_emb: torch.Tensor | None,
+        act_code: torch.Tensor,
+        act_hunk_mask: torch.Tensor | None = None,
+        code: torch.Tensor | None = None,
+        code_hunk_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Compute `[B, 3]` UniXcoder NL-Code cosine alignment `[cos_mean, cos_max, cos_gain]`."""
+        Bsz = int(act_code.shape[0])
+        dev, dt = act_code.device, act_code.dtype
+        if spec_emb is None:
+            return torch.zeros((Bsz, 3), device=dev, dtype=dt)
+        s = spec_emb.to(device=dev, dtype=dt)
+        if s.ndim == 1:
+            s = s.unsqueeze(0)
+        elif s.ndim == 3:
+            s = s[:, 0, :]
+        if s.shape[0] == 1 and Bsz > 1:
+            s = s.expand(Bsz, -1)
+        sn = F.normalize(s, dim=-1, eps=1e-8)
+
+        if act_code.ndim == 2:
+            a_h = act_code.unsqueeze(1)
+            a_m = torch.ones((Bsz, 1), device=dev, dtype=torch.bool)
+        else:
+            a_h = act_code
+            a_m = (
+                act_hunk_mask.to(device=dev, dtype=torch.bool)
+                if act_hunk_mask is not None
+                else torch.ones((Bsz, a_h.shape[1]), device=dev, dtype=torch.bool)
+            )
+        a_mf = a_m.to(dtype=dt).unsqueeze(-1)
+        a_mean = (a_h * a_mf).sum(dim=1) / a_mf.sum(dim=1).clamp(min=1.0)
+        cos_mean = (sn * F.normalize(a_mean, dim=-1, eps=1e-8)).sum(dim=-1)
+
+        ah_n = F.normalize(a_h, dim=-1, eps=1e-8)
+        cos_hunks = (ah_n * sn.unsqueeze(1)).sum(dim=-1)
+        cos_hunks = cos_hunks.masked_fill(~a_m, -1.0)
+        cos_max = cos_hunks.max(dim=1).values
+        cos_max = torch.where(a_m.any(dim=1), cos_max, torch.zeros_like(cos_max))
+
+        if code is not None:
+            c = code.to(device=dev, dtype=dt)
+            if c.ndim == 2:
+                c_h = c.unsqueeze(1)
+                c_m = torch.ones((c_h.shape[0], 1), device=dev, dtype=torch.bool)
+            else:
+                c_h = c
+                c_m = (
+                    code_hunk_mask.to(device=dev, dtype=torch.bool)
+                    if code_hunk_mask is not None
+                    else torch.ones((c_h.shape[0], c_h.shape[1]), device=dev, dtype=torch.bool)
+                )
+            if c_h.shape[0] == 1 and Bsz > 1:
+                c_h = c_h.expand(Bsz, -1, -1)
+                c_m = c_m.expand(Bsz, -1)
+            c_mf = c_m.to(dtype=dt).unsqueeze(-1)
+            c_mean = (c_h * c_mf).sum(dim=1) / c_mf.sum(dim=1).clamp(min=1.0)
+            cos_starter = (sn * F.normalize(c_mean, dim=-1, eps=1e-8)).sum(dim=-1)
+            cos_gain = (cos_mean - cos_starter).clamp(-1.0, 1.0)
+        else:
+            cos_gain = torch.zeros_like(cos_mean)
+        return torch.stack([cos_mean, cos_max, cos_gain], dim=-1)
+
     def predict_from_latent(
         self,
         z_shared: torch.Tensor,
@@ -878,6 +1012,8 @@ class OmniWorldJEPAV3(nn.Module):
         event_logit_scale: torch.Tensor | None = None,
         context_active_mask: torch.Tensor | None = None,
         ast_active_mask: torch.Tensor | None = None,
+        code_spec: torch.Tensor | None = None,
+        spec_sem: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         idx = max(0, min(self.cfg.max_horizon - 1, int(step_idx)))
         s_emb = self.step_emb(torch.tensor(idx, device=z_shared.device, dtype=torch.long)).view(1, -1)
@@ -934,6 +1070,61 @@ class OmniWorldJEPAV3(nn.Module):
                 if bool(m_ast.all().item()):
                     effective_temp = ast_t
 
+        if self.code_spec_head is not None and code_spec is not None and ev_key in ("code", "dom"):
+            spec_t = code_spec.to(device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+            if spec_t.ndim == 1:
+                spec_t = spec_t.unsqueeze(0)
+            if spec_t.shape[-1] >= 27:
+                x_27 = spec_t[:, :27]
+            else:
+                if spec_sem is not None:
+                    sem_t = spec_sem.to(device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                    if sem_t.ndim == 1:
+                        sem_t = sem_t.unsqueeze(0)
+                    if sem_t.shape[0] == 1 and spec_t.shape[0] > 1:
+                        sem_t = sem_t.expand(spec_t.shape[0], -1)
+                else:
+                    sem_t = torch.zeros((spec_t.shape[0], 3), device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                x_27 = torch.cat([spec_t[:, :24], sem_t[:, :3]], dim=-1)
+            spec_active = x_27[:, 0] > 0.5
+            if bool(spec_active.any().item()):
+                if ev_key == "code":
+                    spec_logit = self.code_spec_head(calibrated_logit, x_27)
+                    spec_t_scale = (
+                        torch.exp(self.code_spec_log_temp).clamp(min=0.20, max=10.0).to(
+                            device=calibrated_logit.device, dtype=calibrated_logit.dtype
+                        )
+                        if self.code_spec_log_temp is not None
+                        else torch.ones((), device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                    )
+                    spec_b = (
+                        self.code_spec_logit_bias.to(device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                        if self.code_spec_logit_bias is not None
+                        else torch.zeros((), device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                    )
+                    spec_cal = (spec_logit + spec_b) / spec_t_scale
+                    calibrated_logit = torch.where(spec_active, spec_cal, calibrated_logit)
+                    if bool(spec_active.all().item()):
+                        effective_temp = spec_t_scale
+                elif self.code_spec_dom_head is not None:
+                    spec_logit = self.code_spec_dom_head(calibrated_logit, x_27)
+                    spec_t_scale = (
+                        torch.exp(self.code_spec_dom_log_temp).clamp(min=0.20, max=10.0).to(
+                            device=calibrated_logit.device, dtype=calibrated_logit.dtype
+                        )
+                        if self.code_spec_dom_log_temp is not None
+                        else torch.ones((), device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                    )
+                    spec_b = (
+                        self.code_spec_dom_logit_bias.to(device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                        if self.code_spec_dom_logit_bias is not None
+                        else torch.zeros((), device=calibrated_logit.device, dtype=calibrated_logit.dtype)
+                    )
+                    spec_cal = (spec_logit + spec_b) / spec_t_scale
+                    calibrated_logit = torch.where(spec_active, spec_cal, calibrated_logit)
+                    if bool(spec_active.all().item()):
+                        effective_temp = spec_t_scale
+
         pred_err = F.softplus(self.err_head(torch.cat([za, epi_std.unsqueeze(-1).detach()], dim=-1)).squeeze(-1))
         value_next = torch.sigmoid(self.value_head(z_hat_next).squeeze(-1))
 
@@ -967,6 +1158,8 @@ class OmniWorldJEPAV3(nn.Module):
         act_hunk_mask: torch.Tensor | None = None,
         topo: torch.Tensor,
         code_ast: torch.Tensor | None = None,
+        code_spec: torch.Tensor | None = None,
+        spec_emb: torch.Tensor | None = None,
         step_idx: int = 0,
         event_modality: str = "shared",
         apply_modality_dropout: bool = False,
@@ -996,6 +1189,9 @@ class OmniWorldJEPAV3(nn.Module):
             term_num=term_num,
             term_act_num=term_act_num,
         )
+        spec_sem: torch.Tensor | None = None
+        if code_spec is not None and spec_emb is not None and self.code_spec_head is not None:
+            spec_sem = self._compute_spec_semantic_alignment(spec_emb, act_code, act_hunk_mask, code, code_hunk_mask)
         step_out = self.predict_from_latent(
             z0["z_shared"],
             act_emb,
@@ -1005,6 +1201,8 @@ class OmniWorldJEPAV3(nn.Module):
             event_logit_scale=ev_scale,
             context_active_mask=ctx_mask,
             ast_active_mask=ast_mask,
+            code_spec=code_spec,
+            spec_sem=spec_sem,
         )
         step_out["value_cur"] = torch.sigmoid(self.value_head(z0["z_shared"]).squeeze(-1))
         return {**z0, **step_out}
@@ -1023,6 +1221,8 @@ class OmniWorldJEPAV3(nn.Module):
         topos: list[torch.Tensor],
         act_hunk_masks: list[torch.Tensor | None] | None = None,
         code_asts: list[torch.Tensor | None] | None = None,
+        code_specs: list[torch.Tensor | None] | None = None,
+        spec_emb: torch.Tensor | None = None,
         term_act_nums: list[torch.Tensor | None] | None = None,
         event_modality: str = "shared",
         detach_between_steps: bool = False,
@@ -1046,6 +1246,7 @@ class OmniWorldJEPAV3(nn.Module):
             act_emb = self.encode_action(ac, tp, act_hunk_mask=mk)
             tan_h = term_act_nums[h] if term_act_nums is not None and h < len(term_act_nums) else None
             ast_h = code_asts[h] if code_asts is not None and h < len(code_asts) else None
+            spec_h = code_specs[h] if code_specs is not None and h < len(code_specs) else None
             ev_res, ctx_mask_h, ast_mask_h, ev_scale_h = self._compute_event_logit_terms(
                 event_modality=event_modality,
                 act_code=ac,
@@ -1058,6 +1259,11 @@ class OmniWorldJEPAV3(nn.Module):
                 term_num=term_num_0 if h == 0 else None,
                 term_act_num=tan_h,
             )
+            spec_sem_h = (
+                self._compute_spec_semantic_alignment(spec_emb, ac, mk, code_0, code_hunk_mask_0)
+                if (spec_h is not None and spec_emb is not None and self.code_spec_head is not None)
+                else None
+            )
             out_h = self.predict_from_latent(
                 z_cur,
                 act_emb,
@@ -1067,6 +1273,8 @@ class OmniWorldJEPAV3(nn.Module):
                 event_logit_scale=ev_scale_h,
                 context_active_mask=ctx_mask_h,
                 ast_active_mask=ast_mask_h,
+                code_spec=spec_h,
+                spec_sem=spec_sem_h,
             )
             steps.append(out_h)
             z_cur = out_h["z_hat_next"].detach() if detach_between_steps else out_h["z_hat_next"]
@@ -1298,6 +1506,8 @@ class OmniWorldV3BeamPlanner:
         event_modality: str = "shared",
         lambda_epi: float = 0.10,
         use_l1_gate: bool = True,
+        spec_text: str = "",
+        spec_emb: torch.Tensor | None = None,
     ) -> list[dict[str, Any]]:
         if not candidate_actions:
             return []
@@ -1356,6 +1566,8 @@ class OmniWorldV3BeamPlanner:
         ev_scale_list: list[torch.Tensor | None] = []
         ctx_mask_list: list[torch.Tensor | None] = []
         ast_mask_list: list[torch.Tensor | None] = []
+        spec_list: list[torch.Tensor | None] = []
+        spec_sem_list: list[torch.Tensor | None] = []
         l1_gates: list[dict[str, Any]] = []
         for idx, cand in enumerate(candidate_actions):
             names.append(str(cand.get("name") or f"action_{idx}"))
@@ -1397,6 +1609,32 @@ class OmniWorldV3BeamPlanner:
                     from .spatial_true_jepa import extract_code_ast_telemetry
                     ast_vec = extract_code_ast_telemetry(diff_txt, current_code=str(cand.get("current_code") or ""))
                 cand_ast = torch.tensor(ast_vec, dtype=torch.float32, device=dev).unsqueeze(0)
+            cand_spec = cand.get("code_spec")
+            if cand_spec is not None:
+                cand_spec = cand_spec.to(dev)
+                if cand_spec.ndim == 1:
+                    cand_spec = cand_spec.unsqueeze(0)
+            elif (
+                event_modality in ("code", "dom")
+                and self.model.code_spec_head is not None
+                and str(cand.get("spec_text") or spec_text).strip()
+            ):
+                from .spatial_true_jepa import extract_code_spec_contract_telemetry
+                spec_vec = extract_code_spec_contract_telemetry(
+                    str(cand.get("spec_text") or spec_text),
+                    diff_txt,
+                    current_code=str(cand.get("current_code") or ""),
+                )
+                cand_spec = torch.tensor(spec_vec, dtype=torch.float32, device=dev).unsqueeze(0)
+            spec_list.append(cand_spec.squeeze(0) if cand_spec is not None else None)
+            cand_spec_emb = cand.get("spec_emb", spec_emb)
+            if cand_spec is not None and cand_spec_emb is not None and self.model.code_spec_head is not None:
+                c_sem = self.model._compute_spec_semantic_alignment(
+                    cand_spec_emb.to(dev), ac, am, c0, cm0
+                ).squeeze(0)
+            else:
+                c_sem = None
+            spec_sem_list.append(c_sem)
             act_embs.append(self.model.encode_action(ac, tp, act_hunk_mask=am).squeeze(0))
             # Reuse initial code_0 context across H>=2 steps because intermediate mutated files are not materialized.
             ev_res, cm_cand, am_cand, ev_scale_c = self.model._compute_event_logit_terms(
@@ -1441,6 +1679,19 @@ class OmniWorldV3BeamPlanner:
             if has_ast_mask
             else None
         )
+        has_spec = any(x is not None for x in spec_list)
+        spec_dim = int(getattr(self.model.cfg, "code_spec_dim", 24))
+        spec_bank = (
+            torch.stack([x if x is not None else torch.zeros(spec_dim, device=dev) for x in spec_list], dim=0)
+            if has_spec
+            else None
+        )
+        has_spec_sem = any(x is not None for x in spec_sem_list)
+        spec_sem_bank = (
+            torch.stack([x if x is not None else torch.zeros(3, device=dev) for x in spec_sem_list], dim=0)
+            if has_spec_sem
+            else None
+        )
 
         # Beam entries hold latent state + cumulative telemetry
         beams: list[dict[str, Any]] = [
@@ -1476,6 +1727,8 @@ class OmniWorldV3BeamPlanner:
             s_batch = torch.stack([ev_scale_bank[ci] for _, ci in pairs], dim=0) if ev_scale_bank is not None else None
             cm_batch = torch.stack([ctx_mask_bank[ci] for _, ci in pairs], dim=0) if ctx_mask_bank is not None else None
             am_batch = torch.stack([ast_mask_bank[ci] for _, ci in pairs], dim=0) if ast_mask_bank is not None else None
+            sp_batch = torch.stack([spec_bank[ci] for _, ci in pairs], dim=0) if spec_bank is not None else None
+            ss_batch = torch.stack([spec_sem_bank[ci] for _, ci in pairs], dim=0) if spec_sem_bank is not None else None
             out = self.model.predict_from_latent(
                 z_batch,
                 a_batch,
@@ -1485,6 +1738,8 @@ class OmniWorldV3BeamPlanner:
                 event_logit_scale=s_batch,
                 context_active_mask=cm_batch,
                 ast_active_mask=am_batch,
+                code_spec=sp_batch,
+                spec_sem=ss_batch,
             )
             z_next_all = out["z_hat_next"]
             risks_all = out["event_risk"].detach().cpu().tolist()

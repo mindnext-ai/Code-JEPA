@@ -44,6 +44,7 @@ V31_CKPT = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
 V32_CKPT = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
 V33_CKPT = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
 V34_CKPT = REPO_ROOT / "data" / "code_jepa_v34_omni.pt"
+V35_CKPT = REPO_ROOT / "data" / "code_jepa_v35_omni.pt"
 GF_JSONL = REPO_ROOT / "data" / "v32_greenfield_exec_corpus.jsonl"
 OUT_JSON = REPO_ROOT / "docs" / "v30" / "v32_long_horizon_planning_report.json"
 
@@ -112,7 +113,13 @@ def _bench_quad_horizons(model: OmniWorldJEPAV3, device: torch.device, quad: Any
     return out
 
 
-def _bench_greenfield_h3(model: OmniWorldJEPAV3, device: torch.device, gf_ood_repos: list[dict[str, Any]]) -> dict[str, Any]:
+def _bench_greenfield_h3(
+    model: OmniWorldJEPAV3,
+    device: torch.device,
+    gf_ood_repos: list[dict[str, Any]],
+    *,
+    use_spec: bool = False,
+) -> dict[str, Any]:
     planner = OmniWorldV3BeamPlanner(model, device=device)
     safe_all3 = 0
     clean_fracs: list[float] = []
@@ -120,6 +127,12 @@ def _bench_greenfield_h3(model: OmniWorldJEPAV3, device: torch.device, gf_ood_re
     per_repo: dict[str, Any] = {}
     for repo in gf_ood_repos:
         t0 = time.perf_counter()
+        spec_kwargs: dict[str, Any] = {}
+        if use_spec and repo.get("spec_text") and repo.get("spec_emb") is not None:
+            spec_kwargs = {
+                "spec_text": str(repo["spec_text"]),
+                "spec_emb": torch.tensor(repo["spec_emb"], dtype=torch.float32, device=device),
+            }
         plans = planner.plan_beam(
             candidate_actions=repo["cands"],
             code_0=torch.tensor(repo["ctx_h"], dtype=torch.float32, device=device),
@@ -130,6 +143,7 @@ def _bench_greenfield_h3(model: OmniWorldJEPAV3, device: torch.device, gf_ood_re
             top_k=4,
             event_modality="code",
             use_l1_gate=True,
+            **spec_kwargs,
         )
         lats.append((time.perf_counter() - t0) * 1000.0)
         if plans:
@@ -165,6 +179,7 @@ def main() -> None:
     q_png = torch.tensor(quad["png_patches"].astype(np.float32))
 
     # Encode 4 OOD greenfield repos
+    from build_v35_spec_contract_corpus import EXISTING_SPECS
     enc = FrozenCodeEncoder("microsoft/unixcoder-base", device)
     gf_rows = [r for r in _load_jsonl(GF_JSONL) if r["split"] == "ood"]
     by_repo: dict[str, list[dict[str, Any]]] = {}
@@ -178,6 +193,8 @@ def main() -> None:
         chosen = cleans + bugs
         ctx_h, ctx_hm = _encode_hunks(enc, [chosen[0]["starter_code"]], max_hunks=4)
         act_h, act_hm = _encode_hunks(enc, [x["diff"] for x in chosen], max_hunks=6)
+        spec_txt = EXISTING_SPECS.get(rid, "")
+        spec_emb_vec = _encode_hunks(enc, [spec_txt], max_hunks=1)[0][0] if spec_txt else None
         cands = [
             {
                 "name": chosen[k]["variant"],
@@ -193,6 +210,8 @@ def main() -> None:
             "repo_id": rid,
             "ctx_h": ctx_h[0],
             "ctx_hm": ctx_hm[0],
+            "spec_text": spec_txt,
+            "spec_emb": spec_emb_vec,
             "cands": cands,
             "clean_names": {x["variant"] for x in cleans},
         })
@@ -201,15 +220,18 @@ def main() -> None:
         torch.cuda.empty_cache()
 
     results: dict[str, Any] = {}
-    for tag, p in (("v31", V31_CKPT), ("v32", V32_CKPT), ("v33", V33_CKPT), ("v34", V34_CKPT)):
+    for tag, p in (("v31", V31_CKPT), ("v32", V32_CKPT), ("v33", V33_CKPT), ("v34", V34_CKPT), ("v35", V35_CKPT)):
         if not p.exists():
             continue
         m = _load_model(p, device)
-        results[tag] = {
+        entry: dict[str, Any] = {
             "checkpoint": str(p.relative_to(REPO_ROOT)),
             "quad_modal_horizons": _bench_quad_horizons(m, device, quad, q_png, h1_rows, h1_ood),
-            "greenfield_ood_h3": _bench_greenfield_h3(m, device, gf_ood_repos),
+            "greenfield_ood_h3": _bench_greenfield_h3(m, device, gf_ood_repos, use_spec=False),
         }
+        if getattr(m, "code_spec_head", None) is not None:
+            entry["greenfield_ood_h3_with_spec"] = _bench_greenfield_h3(m, device, gf_ood_repos, use_spec=True)
+        results[tag] = entry
         del m
         if device.type == "cuda":
             torch.cuda.empty_cache()
