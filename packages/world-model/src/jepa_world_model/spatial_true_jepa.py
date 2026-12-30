@@ -476,6 +476,572 @@ def extract_code_ast_telemetry(diff_text: str, current_code: str = "") -> np.nda
     return vec
 
 
+CODE_DELTA_AST_DIM = 48
+
+_FE_EXTS = (".html", ".htm", ".css", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+
+
+def _norm_bundle_path(raw_name: str) -> str:
+    s = raw_name.split("\t", 1)[0].strip()
+    if s.startswith(("a/", "b/")):
+        s = s[2:]
+    return s.replace("\\", "/")
+
+
+def _parse_bundle_files(bundle_text: str) -> dict[str, str]:
+    """Parse `=== FILE: <name> ===` multi-file bundle text into `{basename: content}`."""
+    import re
+
+    txt = bundle_text or ""
+    if not txt.strip():
+        return {}
+    if "=== FILE:" not in txt:
+        return {"__single__": txt}
+    files: dict[str, list[str]] = {}
+    cur_key: str | None = None
+    for ln in txt.splitlines():
+        m = re.match(r"^=== FILE:\s*(.+?)\s*===\s*$", ln)
+        if m:
+            key = _norm_bundle_path(m.group(1)).rsplit("/", 1)[-1]
+            cur_key = key
+            files[cur_key] = []
+        elif cur_key is not None:
+            files[cur_key].append(ln)
+    return {k: "\n".join(v) for k, v in files.items()}
+
+
+def _apply_unified_diff_to_bundle(
+    current_code: str,
+    diff_text: str,
+) -> tuple[dict[str, str], dict[str, str], dict[str, int], set[str]]:
+    """Split a multi-file unified diff and reconstruct `(before_files, after_files, min_new_starts, touched_files)`."""
+    import re
+
+    hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+    before_files = _parse_bundle_files(current_code)
+    after_files = dict(before_files)
+    min_new_starts: dict[str, int] = {}
+    touched_files: set[str] = set()
+
+    file_sections: list[tuple[str, list[str], int]] = []
+    cur_name: str | None = None
+    cur_lines: list[str] = []
+    cur_min = 10**9
+    saw_hunk = False
+
+    def _flush() -> None:
+        nonlocal cur_name, cur_lines, cur_min, saw_hunk
+        if cur_name is not None:
+            file_sections.append((cur_name, cur_lines, cur_min if saw_hunk else 1))
+        cur_name = None
+        cur_lines = []
+        cur_min = 10**9
+        saw_hunk = False
+
+    for raw in (diff_text or "").splitlines():
+        if raw.startswith("+++ "):
+            _flush()
+            fn = _norm_bundle_path(raw[4:])
+            if fn and fn != "/dev/null":
+                cur_name = fn.rsplit("/", 1)[-1]
+                cur_lines = [raw]
+            continue
+        if cur_name is not None:
+            cur_lines.append(raw)
+            if raw.startswith("@@ "):
+                m = hunk_re.match(raw)
+                if m:
+                    saw_hunk = True
+                    ns = int(m.group(1))
+                    if ns < cur_min:
+                        cur_min = ns
+
+    _flush()
+
+    if not file_sections and (diff_text or "").strip():
+        # Headerless snippet fallback
+        raw_lns = [ln[1:] for ln in diff_text.splitlines() if ln.startswith(("+", " "))]
+        if raw_lns and ("def " in "\n".join(raw_lns) or "import " in "\n".join(raw_lns)):
+            after_files["__snippet__.py"] = "\n".join(raw_lns)
+            min_new_starts["__snippet__.py"] = 1
+            touched_files.add("__snippet__.py")
+        return before_files, after_files, min_new_starts, touched_files
+
+    for fname, sec_lines, min_s in file_sections:
+        touched_files.add(fname)
+        min_new_starts[fname] = min_s
+        sec_diff = "\n".join(sec_lines)
+        base_src: str | None = before_files.get(fname)
+        if base_src is None and "__single__" in before_files and len(file_sections) == 1:
+            base_src = before_files["__single__"]
+            before_files = {fname: base_src}
+            after_files.pop("__single__", None)
+        if base_src is not None:
+            patched = _apply_unified_diff_to_source(base_src, sec_diff)
+            if patched is not None:
+                after_files[fname] = patched
+                continue
+        # Fallback: extract `+` and ` ` lines directly from this file section
+        fb_lines = [
+            ln[1:] for ln in sec_lines
+            if not ln.startswith(("--- ", "+++ ", "@@ ", "diff --git", "index "))
+            and ln.startswith(("+", " "))
+        ]
+        after_files[fname] = "\n".join(fb_lines)
+
+    return before_files, after_files, min_new_starts, touched_files
+
+
+def _py_ast_stats_for_file(src: str) -> dict[str, Any] | None:
+    """Parse one Python source string and return raw structural counts (None if unparseable)."""
+    import ast
+    import textwrap
+
+    if not src.strip():
+        return None
+    tree: ast.AST | None = None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        try:
+            tree = ast.parse(textwrap.dedent(src))
+        except SyntaxError:
+            return None
+
+    pub_symbols: set[str] = set()
+    local_imports: list[tuple[str, str]] = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pub_symbols.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Name):
+                    pub_symbols.add(t.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            pub_symbols.add(node.target.id)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            mod_base = node.module.lstrip(".").split(".")[-1]
+            for alias in node.names:
+                pub_symbols.add(alias.asname or alias.name)
+                if alias.name != "*":
+                    local_imports.append((mod_base, alias.name))
+
+    n_funcs = n_if = n_loops = n_raise = 0
+    n_guard_raise = n_empty_guard = n_none_type_guard = 0
+    n_silent_except = n_pass_stub = n_ret = n_ret_empty = 0
+    n_cmp = n_strict_cmp = n_boolop = n_subscript = n_mut_calls = 0
+    unused_params = total_params = max_depth = n_nodes = 0
+
+    def _walk_depth(node: ast.AST, d: int = 0) -> None:
+        nonlocal max_depth
+        if d > max_depth:
+            max_depth = d
+        for ch in ast.iter_child_nodes(node):
+            _walk_depth(ch, d + (1 if isinstance(ch, (ast.If, ast.For, ast.While, ast.Try, ast.With)) else 0))
+
+    _walk_depth(tree)
+
+    for node in ast.walk(tree):
+        n_nodes += 1
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            n_funcs += 1
+            arg_names = [a.arg for a in node.args.args + node.args.kwonlyargs if a.arg not in ("self", "cls")]
+            total_params += len(arg_names)
+            used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+            unused_params += sum(1 for a in arg_names if a not in used)
+            body = [
+                s for s in node.body
+                if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+            ]
+            for s in body:
+                if (
+                    isinstance(s, ast.Pass)
+                    or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is Ellipsis)
+                    or (
+                        isinstance(s, ast.Raise)
+                        and (
+                            (isinstance(s.exc, ast.Name) and s.exc.id == "NotImplementedError")
+                            or (isinstance(s.exc, ast.Call) and isinstance(s.exc.func, ast.Name) and s.exc.func.id == "NotImplementedError")
+                        )
+                    )
+                ):
+                    n_pass_stub += 1
+        elif isinstance(node, ast.If):
+            n_if += 1
+            if any(isinstance(s, ast.Raise) for s in node.body):
+                n_guard_raise += 1
+            if (isinstance(node.test, ast.UnaryOp) and isinstance(node.test.op, ast.Not)) or any(
+                isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "len"
+                for x in ast.walk(node.test)
+            ):
+                n_empty_guard += 1
+            if any(
+                (isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "isinstance")
+                or (isinstance(x, ast.Constant) and x.value is None)
+                for x in ast.walk(node.test)
+            ):
+                n_none_type_guard += 1
+            for s in node.body:
+                if isinstance(s, ast.Pass):
+                    n_pass_stub += 1
+        elif isinstance(node, (ast.For, ast.While, ast.AsyncFor)):
+            n_loops += 1
+        elif isinstance(node, ast.Raise):
+            n_raise += 1
+        elif isinstance(node, ast.Try):
+            for h in node.handlers:
+                if all(
+                    isinstance(s, ast.Pass)
+                    or (
+                        isinstance(s, ast.Return)
+                        and (s.value is None or (isinstance(s.value, ast.Constant) and s.value.value in (None, False, 0, "")))
+                    )
+                    for s in h.body
+                ):
+                    n_silent_except += 1
+        elif isinstance(node, ast.Return):
+            n_ret += 1
+            if (
+                node.value is None
+                or (isinstance(node.value, ast.Constant) and node.value.value in (None, False, 0, ""))
+                or (
+                    isinstance(node.value, (ast.List, ast.Dict, ast.Tuple, ast.Set))
+                    and len(getattr(node.value, "elts", getattr(node.value, "keys", []))) == 0
+                )
+            ):
+                n_ret_empty += 1
+        elif isinstance(node, ast.Compare):
+            n_cmp += len(node.ops)
+            for op in node.ops:
+                if isinstance(op, (ast.Lt, ast.Gt, ast.LtE, ast.GtE)):
+                    n_strict_cmp += 1
+        elif isinstance(node, ast.BoolOp):
+            n_boolop += 1
+        elif isinstance(node, ast.Subscript):
+            n_subscript += 1
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in ("append", "pop", "extend", "update", "clear", "remove", "sort", "reverse"):
+                n_mut_calls += 1
+
+    # Also catch imports nested inside functions/blocks
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node not in tree.body:
+            mod_base = node.module.lstrip(".").split(".")[-1]
+            for alias in node.names:
+                if alias.name != "*":
+                    local_imports.append((mod_base, alias.name))
+
+    n_lines = len([ln for ln in src.splitlines() if ln.strip()])
+    return {
+        "pub_symbols": pub_symbols,
+        "local_imports": local_imports,
+        "n_funcs": n_funcs,
+        "n_if": n_if,
+        "n_loops": n_loops,
+        "n_raise": n_raise,
+        "n_guard_raise": n_guard_raise,
+        "n_empty_guard": n_empty_guard,
+        "n_none_type_guard": n_none_type_guard,
+        "n_silent_except": n_silent_except,
+        "n_pass_stub": n_pass_stub,
+        "n_ret": n_ret,
+        "n_ret_empty": n_ret_empty,
+        "n_cmp": n_cmp,
+        "n_strict_cmp": n_strict_cmp,
+        "n_boolop": n_boolop,
+        "n_subscript": n_subscript,
+        "n_mut_calls": n_mut_calls,
+        "unused_params": unused_params,
+        "total_params": total_params,
+        "max_depth": max_depth,
+        "n_nodes": n_nodes,
+        "n_lines": n_lines,
+    }
+
+
+def _check_js_css_balance(src: str, *, braces_only: bool = False) -> bool:
+    """Pure-stdlib comment/string-aware delimiter balance check for JS/TS/CSS."""
+    stack: list[str] = []
+    pairs = {"}": "{", ")": "(", "]": "["}
+    opens = {"{", "(", "["} if not braces_only else {"{"}
+    closes = set(pairs.keys()) if not braces_only else {"}"}
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch in opens:
+            stack.append(ch)
+        elif ch in closes:
+            if not stack or stack[-1] != pairs[ch]:
+                return False
+            stack.pop()
+        i += 1
+    return len(stack) == 0
+
+
+def _fe_stats_for_bundle(files: dict[str, str]) -> dict[str, Any]:
+    import re
+
+    html_txt = "\n".join(v for k, v in files.items() if k.endswith((".html", ".htm")))
+    css_txt = "\n".join(v for k, v in files.items() if k.endswith(".css"))
+    js_txt = "\n".join(v for k, v in files.items() if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
+    # Also scan inline <script> and <style> inside HTML
+    if html_txt:
+        js_inline = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", html_txt, re.I))
+        css_inline = "\n".join(re.findall(r"<style[^>]*>([\s\S]*?)</style>", html_txt, re.I))
+        if js_inline.strip():
+            js_txt = f"{js_txt}\n{js_inline}"
+        if css_inline.strip():
+            css_txt = f"{css_txt}\n{css_inline}"
+
+    html_ids = set(re.findall(r'\bid\s*=\s*["\']([A-Za-z_][\w-]*)["\']', html_txt))
+    js_dyn_ids = set(re.findall(r'\bid\s*=\s*["\']([A-Za-z_][\w-]*)["\']', js_txt)) | set(
+        re.findall(r'\.id\s*=\s*["\']([A-Za-z_][\w-]*)["\']', js_txt)
+    )
+    js_id_refs = set(re.findall(r'getElementById\(\s*["\']([A-Za-z_][\w-]*)["\']\s*\)', js_txt)) | set(
+        re.findall(r'querySelector(?:All)?\(\s*["\']#([A-Za-z_][\w-]*)["\']\s*\)', js_txt)
+    )
+    known_ids = html_ids | js_dyn_ids
+    dangling_ids = sum(1 for x in js_id_refs if x not in known_ids) if (html_txt and js_id_refs) else 0
+
+    html_classes: set[str] = set()
+    for m in re.findall(r'\bclass\s*=\s*["\']([^"\']+)["\']', html_txt):
+        html_classes.update(m.split())
+    js_dyn_classes: set[str] = set()
+    for m in re.findall(r'\bclass\s*=\s*["\']([^"\']+)["\']', js_txt):
+        js_dyn_classes.update(m.split())
+    js_dyn_classes.update(re.findall(r'classList\.(?:add|toggle)\(\s*["\']([A-Za-z_][\w-]*)["\']', js_txt))
+    js_class_refs = set(re.findall(r'querySelector(?:All)?\(\s*["\']\.([A-Za-z_][\w-]*)["\']\s*\)', js_txt))
+    known_classes = html_classes | js_dyn_classes
+    dangling_classes = sum(1 for x in js_class_refs if x not in known_classes) if (html_txt and js_class_refs) else 0
+
+    local_refs = [
+        ref.split("?", 1)[0].split("#", 1)[0].lstrip("./").rsplit("/", 1)[-1]
+        for ref in (
+            re.findall(r'<script[^>]+src\s*=\s*["\']([^"\']+)["\']', html_txt, re.I)
+            + re.findall(r'<link[^>]+href\s*=\s*["\']([^"\']+\.css[^"\']*)["\']', html_txt, re.I)
+        )
+        if not ref.startswith(("http://", "https://", "//", "data:"))
+    ]
+    bundle_keys = {k.rsplit("/", 1)[-1] for k in files}
+    broken_links = sum(1 for r in local_refs if r and r not in bundle_keys) if (html_txt and local_refs and len(files) > 1) else 0
+
+    js_exports = set(re.findall(r'\bexport\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][\w$]*)', js_txt))
+    for grp in re.findall(r'\bmodule\.exports\s*=\s*\{([^}]+)\}', js_txt):
+        for tok in grp.split(","):
+            nm = tok.split(":", 1)[0].strip()
+            if re.match(r"^[A-Za-z_$][\w$]*$", nm):
+                js_exports.add(nm)
+
+    n_listeners = len(re.findall(r'\baddEventListener\s*\(', js_txt)) + len(re.findall(r'\bon[a-z]+\s*=', js_txt + html_txt, re.I))
+    n_dom_writes = len(re.findall(r'\.(?:textContent|innerHTML|innerText|appendChild|insertBefore|replaceChildren|classList)\b|document\.createElement\s*\(', js_txt))
+    n_controls = len(re.findall(r'<(?:button|input|select|textarea)\b', html_txt, re.I))
+    n_css_rules = len(re.findall(r'\{[^{}]*:[^{}]*\}', css_txt))
+    n_js_funcs = len(re.findall(r'\bfunction\b|\b=>\b', js_txt))
+    n_js_branches = len(re.findall(r'\b(?:if|else\s+if|switch|case)\b|\?\s*[^:?]+\s*:', js_txt))
+    n_js_loops = len(re.findall(r'\b(?:for|while)\b|\.(?:map|filter|reduce|forEach|some|every|find)\s*\(', js_txt))
+    n_silent_catch = len(re.findall(r'catch\s*(?:\([^)]*\))?\s*\{\s*\}', js_txt))
+    n_todo_stubs = len(re.findall(r'\bTODO\b|throw\s+new\s+Error\(\s*["\']not\s+implemented', js_txt, re.I))
+    all_fe_src = "\n".join(v for k, v in files.items() if k.endswith(_FE_EXTS))
+    n_lines = len([ln for ln in all_fe_src.splitlines() if ln.strip()])
+
+    js_balanced = _check_js_css_balance(js_txt) if js_txt.strip() else True
+    css_balanced = _check_js_css_balance(css_txt, braces_only=True) if css_txt.strip() else True
+
+    return {
+        "html_ids": html_ids,
+        "js_id_refs": len(js_id_refs),
+        "dangling_ids": dangling_ids,
+        "js_class_refs": len(js_class_refs),
+        "dangling_classes": dangling_classes,
+        "local_refs": len(local_refs),
+        "broken_links": broken_links,
+        "js_exports": js_exports,
+        "n_listeners": n_listeners,
+        "n_dom_writes": n_dom_writes,
+        "n_controls": n_controls,
+        "n_css_rules": n_css_rules,
+        "n_js_funcs": n_js_funcs,
+        "n_js_branches": n_js_branches,
+        "n_js_loops": n_js_loops,
+        "n_silent_catch": n_silent_catch,
+        "n_todo_stubs": n_todo_stubs,
+        "n_lines": n_lines,
+        "js_unbalanced": not js_balanced,
+        "css_unbalanced": not css_balanced,
+        "has_css": bool(css_txt.strip()),
+    }
+
+
+def extract_code_delta_ast_telemetry(diff_text: str, current_code: str = "") -> np.ndarray:
+    """Extract a 48-dim pure-stdlib multi-file Delta-AST telemetry vector.
+
+    - `vec[0:24]`: Python multi-file Hybrid-AST (V3.3 log1p layout on touched `.py` files
+      + cross-file deleted public symbols & broken local imports + full-file syntax error check).
+    - `vec[24:48]`: Frontend HTML/CSS/JS/TS bounded integrity indicators, delimiter balance,
+      dangling DOM/export refs & one-sided deletion losses (zero repo-size bias).
+    Uses Python stdlib only (zero supervised labels, zero test keywords).
+    """
+    before_files, after_files, min_new_starts, touched_files = _apply_unified_diff_to_bundle(current_code, diff_text)
+    touched_py = [f for f in touched_files if f.endswith(".py")]
+    touched_fe = [f for f in touched_files if f.endswith(_FE_EXTS)]
+    bundle_py_after = {k: v for k, v in after_files.items() if k.endswith(".py")}
+    bundle_py_before = {k: v for k, v in before_files.items() if k.endswith(".py")}
+    bundle_fe_after = {k: v for k, v in after_files.items() if k.endswith(_FE_EXTS)}
+    bundle_fe_before = {k: v for k, v in before_files.items() if k.endswith(_FE_EXTS)}
+
+    is_py = len(touched_py) > 0 or (len(touched_files) == 0 and len(bundle_py_before) > 0)
+    is_fe = len(touched_fe) > 0 or (len(touched_files) == 0 and len(bundle_fe_before) > 0 and not is_py)
+
+    vec = np.zeros(CODE_DELTA_AST_DIM, dtype=np.float32)
+    vec[0] = 1.0 if is_py else 0.0
+    vec[1] = 1.0 if is_fe else 0.0
+
+    # ------------------------------------------------------------------
+    # [0:24] Python Multi-File Hybrid-AST + Cross-File Import Integrity
+    # ------------------------------------------------------------------
+    if is_py:
+        target_py = touched_py if touched_py else sorted(bundle_py_after.keys())
+        after_stats: dict[str, dict[str, Any]] = {}
+        before_stats: dict[str, dict[str, Any]] = {}
+        any_parsed = False
+        any_syntax_err = False
+
+        for fname, src in bundle_py_after.items():
+            st = _py_ast_stats_for_file(src)
+            if st is not None:
+                after_stats[fname] = st
+                if fname in target_py:
+                    any_parsed = True
+            elif fname in target_py and src.strip():
+                if (fname in before_files) or (min_new_starts.get(fname, 1) <= 1):
+                    any_syntax_err = True
+        for fname, src in bundle_py_before.items():
+            st = _py_ast_stats_for_file(src)
+            if st is not None:
+                before_stats[fname] = st
+
+        if any_parsed or any_syntax_err:
+            vec[2] = 1.0 if any_parsed else 0.0
+            vec[3] = 1.0 if any_syntax_err else 0.0
+        if any_parsed:
+            # Cross-file deleted public symbols
+            bef_syms_total = 0
+            bef_syms_removed = 0
+            for fn, bst in before_stats.items():
+                if fn in after_stats:
+                    bef_syms_total += len(bst["pub_symbols"])
+                    bef_syms_removed += len(bst["pub_symbols"] - after_stats[fn]["pub_symbols"])
+            removed_sym_ratio = float(bef_syms_removed / max(1, bef_syms_total)) if bef_syms_total > 0 else 0.0
+
+            # Cross-file broken local imports across sibling .py modules in bundle
+            mod_exports = {fn[:-3]: st["pub_symbols"] for fn, st in after_stats.items()}
+            local_imp_total = 0
+            local_imp_broken = 0
+            for fn, st in after_stats.items():
+                for mod_base, imp_name in st["local_imports"]:
+                    if mod_base in mod_exports and mod_base != fn[:-3]:
+                        local_imp_total += 1
+                        if imp_name not in mod_exports[mod_base]:
+                            local_imp_broken += 1
+            broken_imp_ratio = float(local_imp_broken / max(1, local_imp_total)) if local_imp_total > 0 else 0.0
+
+            vals = [after_stats[fn] for fn in target_py if fn in after_stats]
+
+            def _s(k: str) -> float:
+                return float(sum(x[k] for x in vals))
+
+            max_depth = float(max((x["max_depth"] for x in vals), default=0))
+            n_lines = max(1.0, _s("n_lines"))
+
+            vec[4] = min(1.0, math.log1p(_s("n_funcs")) / 3.0)
+            vec[5] = min(1.0, math.log1p(_s("n_if") + _s("n_loops") + _s("n_boolop")) / 4.0)
+            vec[6] = min(1.0, max_depth / 8.0)
+            vec[7] = min(1.0, math.log1p(_s("n_raise")) / 3.0)
+            vec[8] = min(1.0, math.log1p(_s("n_guard_raise")) / 3.0)
+            vec[9] = min(1.0, math.log1p(_s("n_empty_guard")) / 3.0)
+            vec[10] = min(1.0, math.log1p(_s("n_none_type_guard")) / 3.0)
+            vec[11] = min(1.0, (_s("n_pass_stub") + _s("n_silent_except")) / 2.0)
+            vec[12] = min(1.0, removed_sym_ratio)
+            vec[13] = float(_s("unused_params") / max(1.0, _s("total_params")))
+            vec[14] = min(1.0, math.log1p(_s("n_ret")) / 3.0)
+            vec[15] = float(_s("n_ret_empty") / max(1.0, _s("n_ret")))
+            vec[16] = min(1.0, math.log1p(_s("n_loops")) / 3.0)
+            vec[17] = min(1.0, math.log1p(_s("n_cmp")) / 4.0)
+            vec[18] = float(_s("n_strict_cmp") / max(1.0, _s("n_cmp")))
+            vec[19] = min(1.0, math.log1p(_s("n_subscript")) / 4.0)
+            vec[20] = min(1.0, broken_imp_ratio)
+            vec[21] = min(1.0, math.log1p(_s("n_mut_calls")) / 3.0)
+            vec[22] = min(1.0, (_s("n_nodes") / n_lines) / 20.0)
+            vec[23] = min(1.0, math.log1p(n_lines) / 5.0)
+
+    # ------------------------------------------------------------------
+    # [24:48] Frontend HTML/CSS/JS/TS Bounded Integrity & Deletion Losses
+    # ------------------------------------------------------------------
+    if is_fe:
+        a_fe = _fe_stats_for_bundle(bundle_fe_after)
+        b_fe = _fe_stats_for_bundle(bundle_fe_before) if bundle_fe_before else None
+        has_html = any(k.endswith((".html", ".htm")) for k in bundle_fe_after)
+
+        vec[24] = 1.0
+        vec[25] = 1.0 if a_fe["js_unbalanced"] else 0.0
+        css_wiped = bool(b_fe and b_fe["n_css_rules"] >= 2 and a_fe["n_css_rules"] == 0)
+        vec[26] = 1.0 if (a_fe["css_unbalanced"] or css_wiped) else 0.0
+        vec[27] = float(a_fe["dangling_ids"] / max(1, a_fe["js_id_refs"])) if a_fe["js_id_refs"] > 0 else 0.0
+        vec[28] = float(a_fe["dangling_classes"] / max(1, a_fe["js_class_refs"])) if a_fe["js_class_refs"] > 0 else 0.0
+        if b_fe and b_fe["html_ids"]:
+            removed_ids = len(b_fe["html_ids"] - a_fe["html_ids"])
+            vec[29] = float(removed_ids / len(b_fe["html_ids"]))
+        vec[30] = float(a_fe["broken_links"] / max(1, a_fe["local_refs"])) if a_fe["local_refs"] > 0 else 0.0
+        vec[31] = 1.0 if (has_html and a_fe["n_listeners"] == 0) else 0.0
+        vec[32] = float(min(1.0, max(0.0, (math.log1p(b_fe["n_listeners"]) - math.log1p(a_fe["n_listeners"])) / 3.0))) if b_fe else 0.0
+        vec[33] = 1.0 if (has_html and a_fe["n_dom_writes"] == 0) else 0.0
+        vec[34] = float(min(1.0, max(0.0, (math.log1p(b_fe["n_dom_writes"]) - math.log1p(a_fe["n_dom_writes"])) / 3.5))) if b_fe else 0.0
+        vec[35] = 1.0 if (has_html and a_fe["n_controls"] == 0) else 0.0
+        vec[36] = float(min(1.0, max(0.0, (math.log1p(b_fe["n_controls"]) - math.log1p(a_fe["n_controls"])) / 3.0))) if b_fe else 0.0
+        vec[37] = 1.0 if (has_html and a_fe["n_css_rules"] == 0) else 0.0
+        vec[38] = float(min(1.0, max(0.0, (math.log1p(b_fe["n_css_rules"]) - math.log1p(a_fe["n_css_rules"])) / 4.0))) if b_fe else 0.0
+        vec[39] = 1.0 if (a_fe["n_js_funcs"] == 0) else 0.0
+        vec[40] = float(min(1.0, max(0.0, (math.log1p(b_fe["n_js_funcs"]) - math.log1p(a_fe["n_js_funcs"])) / 3.5))) if b_fe else 0.0
+        jf = max(1.0, float(a_fe["n_js_funcs"]))
+        vec[41] = min(1.0, a_fe["n_js_branches"] / jf / 6.0)
+        vec[42] = min(1.0, a_fe["n_js_loops"] / jf / 4.0)
+        vec[43] = min(1.0, a_fe["n_silent_catch"] / 2.0)
+        vec[44] = min(1.0, a_fe["n_todo_stubs"] / 2.0)
+        if b_fe and b_fe["js_exports"]:
+            rem_exp = len(b_fe["js_exports"] - a_fe["js_exports"])
+            vec[45] = float(rem_exp / len(b_fe["js_exports"]))
+        b_jf = max(1.0, float(b_fe["n_js_funcs"])) if b_fe else 1.0
+        vec[46] = float(min(1.0, max(0.0, (b_fe["n_js_branches"] / b_jf - a_fe["n_js_branches"] / jf) / 6.0))) if (b_fe and b_fe["n_js_funcs"] > 0) else 0.0
+        vec[47] = 1.0 if len(touched_files) == 0 else (float(min(1.0, max(0.0, (math.log1p(b_fe["n_lines"]) - math.log1p(a_fe["n_lines"])) / 4.0))) if b_fe else 0.0)
+
+    return vec
+
+
 def compute_style_bytes_removed_ratio(diff_text: str) -> float:
     """Compute fraction of removed diff bytes that belong to <style> / CSS rules (pure structural metric)."""
     rem_total = 0

@@ -43,6 +43,7 @@ from train_v30b_oss_dom_continual import (  # noqa: E402
 V31_CKPT = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
 V32_CKPT = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
 V33_CKPT = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
+V34_CKPT = REPO_ROOT / "data" / "code_jepa_v34_omni.pt"
 GF_JSONL = REPO_ROOT / "data" / "v32_greenfield_exec_corpus.jsonl"
 OUT_JSON = REPO_ROOT / "docs" / "v30" / "v32_long_horizon_planning_report.json"
 
@@ -199,7 +200,7 @@ def main() -> None:
         torch.cuda.empty_cache()
 
     results: dict[str, Any] = {}
-    for tag, p in (("v31", V31_CKPT), ("v32", V32_CKPT), ("v33", V33_CKPT)):
+    for tag, p in (("v31", V31_CKPT), ("v32", V32_CKPT), ("v33", V33_CKPT), ("v34", V34_CKPT)):
         if not p.exists():
             continue
         m = _load_model(p, device)
