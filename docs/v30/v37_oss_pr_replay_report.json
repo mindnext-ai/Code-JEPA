@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 71.8,
+  "elapsed_sec": 42.9,
   "zero_leakage_check": {
     "n_train_repos_checked": 54,
     "n_bench_repos": 6,
@@ -244,17 +244,17 @@
         "n_rows": 176,
         "n_pos": 129,
         "n_neg": 47,
-        "roc_auc": 0.6053,
+        "roc_auc": 0.6045,
         "pairwise_pr_acc": 0.6628,
         "top1_best_of_k_pass": 0.4043,
         "random_best_of_k_pass": 0.2947,
         "tpr_at_0_72": 0.4341,
         "fpr_at_0_72": 0.2553,
-        "ece": 0.3845,
+        "ece": 0.3867,
         "proj_ci_runs_saved_vs_random_pct": 6.8,
-        "clean_zero_violation_specificity": 0.8511,
-        "bug_violation_recall": 0.5194,
-        "bug_critical_recall": 0.2016
+        "clean_zero_violation_specificity": 0.8936,
+        "bug_violation_recall": 0.4651,
+        "bug_critical_recall": 0.1628
       }
     },
     "python_4repo": {
@@ -400,8 +400,8 @@
         "fpr_at_0_72": 0.0357,
         "ece": 0.3963,
         "proj_ci_runs_saved_vs_random_pct": 17.06,
-        "clean_zero_violation_specificity": 0.8214,
-        "bug_violation_recall": 0.5658,
+        "clean_zero_violation_specificity": 0.8571,
+        "bug_violation_recall": 0.5132,
         "bug_critical_recall": 0.2763
       }
     },
@@ -540,17 +540,17 @@
         "n_rows": 72,
         "n_pos": 53,
         "n_neg": 19,
-        "roc_auc": 0.4707,
+        "roc_auc": 0.4667,
         "pairwise_pr_acc": 0.5094,
         "top1_best_of_k_pass": 0.1579,
         "random_best_of_k_pass": 0.3,
         "tpr_at_0_72": 0.5283,
         "fpr_at_0_72": 0.5789,
-        "ece": 0.3794,
+        "ece": 0.3941,
         "proj_ci_runs_saved_vs_random_pct": -8.32,
-        "clean_zero_violation_specificity": 0.8947,
-        "bug_violation_recall": 0.4528,
-        "bug_critical_recall": 0.0943
+        "clean_zero_violation_specificity": 0.9474,
+        "bug_violation_recall": 0.3962,
+        "bug_critical_recall": 0.0
       }
     },
     "multifile_ge2": {
@@ -694,11 +694,11 @@
         "random_best_of_k_pass": 0.2133,
         "tpr_at_0_72": 0.359,
         "fpr_at_0_72": 0.1,
-        "ece": 0.4842,
+        "ece": 0.4923,
         "proj_ci_runs_saved_vs_random_pct": 4.7,
-        "clean_zero_violation_specificity": 0.6,
-        "bug_violation_recall": 0.5897,
-        "bug_critical_recall": 0.3333
+        "clean_zero_violation_specificity": 0.7,
+        "bug_violation_recall": 0.5128,
+        "bug_critical_recall": 0.2051
       }
     },
     "multidir_ge2": {
@@ -992,8 +992,8 @@
         "fpr_at_0_72": 0.1,
         "ece": 0.4533,
         "proj_ci_runs_saved_vs_random_pct": 17.27,
-        "clean_zero_violation_specificity": 0.9,
-        "bug_violation_recall": 0.2609,
+        "clean_zero_violation_specificity": 1.0,
+        "bug_violation_recall": 0.087,
         "bug_critical_recall": 0.087
       }
     },
@@ -1434,11 +1434,11 @@
         "random_best_of_k_pass": 0.2222,
         "tpr_at_0_72": 0.5152,
         "fpr_at_0_72": 0.5556,
-        "ece": 0.3614,
+        "ece": 0.3708,
         "proj_ci_runs_saved_vs_random_pct": -6.49,
-        "clean_zero_violation_specificity": 0.8889,
-        "bug_violation_recall": 0.4545,
-        "bug_critical_recall": 0.1515
+        "clean_zero_violation_specificity": 1.0,
+        "bug_violation_recall": 0.3636,
+        "bug_critical_recall": 0.0
       }
     },
     "repo::fabian-hiller__valibot": {
@@ -1891,15 +1891,7 @@
         3
       ],
       [
-        "SPEC_MISSING_SYMBOL",
-        1
-      ],
-      [
         "L1_HARD_CONTRACT",
-        1
-      ],
-      [
-        "FE_JS_UNBALANCED",
         1
       ],
       [
@@ -1910,7 +1902,7 @@
     "v37_bug_violation_codes": [
       [
         "PY_REMOVED_PUBLIC_SYMBOL",
-        25
+        23
       ],
       [
         "PY_STUB_OR_SILENT_EXCEPT",
@@ -1921,20 +1913,12 @@
         16
       ],
       [
-        "FE_JS_UNBALANCED",
-        5
-      ],
-      [
         "FE_REMOVED_JS_EXPORT",
         4
       ],
       [
         "PY_BROKEN_LOCAL_IMPORT",
         3
-      ],
-      [
-        "SPEC_MISSING_SYMBOL",
-        2
       ],
       [
         "SPEC_MISSING_ERROR_GUARD",
@@ -1949,8 +1933,8 @@
   "live_http_parity": {
     "ok": true,
     "n_checked": 6,
-    "max_abs_http_vs_direct_diff": 0.0001,
-    "mean_latency_ms": 435.76,
-    "p95_latency_ms": 1148.46
+    "max_abs_http_vs_direct_diff": 0.0008,
+    "mean_latency_ms": 422.78,
+    "p95_latency_ms": 1198.18
   }
 }

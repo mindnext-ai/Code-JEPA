@@ -1612,60 +1612,85 @@ def _py_func_stub_counts(src: str) -> tuple[int, int, int]:
 
 def _is_starter_skeleton(bef_funcs: int, bef_stubs: int, bef_notimpl: int) -> bool:
     return bef_funcs > 0 and (
-        bef_stubs >= bef_funcs
-        or (bef_funcs <= 8 and (bef_notimpl > 0 or bef_stubs * 2 >= bef_funcs))
+        bef_stubs * 2 >= bef_funcs
+        or (bef_funcs <= 12 and bef_notimpl > 0)
     )
 
 
-def _py_module_export_info(src: str) -> tuple[set[str], set[tuple[str, str]], bool]:
-    """Collect module exports (including top-level `if`/`try`/`with`), imports, and dynamic-export flag."""
+def _py_module_export_info(src: str) -> tuple[set[str], set[str], set[tuple[int, str, str]], bool]:
+    """Collect `(all_exports, defined_exports, import_specs, has_dynamic_export)` for a Python module.
+
+    - `all_exports`: defined symbols, `__all__` entries, and top-level imported names (including
+      inside top-level `if`/`try`/`with`).
+    - `defined_exports`: symbols actually defined/assigned in the module plus explicit `__all__`
+      names (excludes bare imports so unused-import cleanup does not trigger false removals).
+    - `import_specs`: `(level, module_str, imported_name)` across the module AST.
+    """
     import textwrap
 
     if not src.strip():
-        return (set(), set(), False)
+        return (set(), set(), set(), False)
     try:
         tree = ast.parse(src)
     except SyntaxError:
         try:
             tree = ast.parse(textwrap.dedent(src))
         except SyntaxError:
-            return (set(), set(), False)
+            return (set(), set(), set(), False)
 
-    exports: set[str] = set()
-    local_imports: set[tuple[str, str]] = set()
+    all_exports: set[str] = set()
+    defined_exports: set[str] = set()
+    import_specs: set[tuple[int, str, str]] = set()
     has_dynamic_export = False
+
+    def _collect_dunder_all(val: ast.expr | None) -> None:
+        if isinstance(val, (ast.List, ast.Tuple, ast.Set)):
+            for elt in val.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    all_exports.add(elt.value)
+                    defined_exports.add(elt.value)
 
     def _collect_stmts(stmts: list[ast.stmt]) -> None:
         nonlocal has_dynamic_export
         for stmt in stmts:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                exports.add(stmt.name)
+                all_exports.add(stmt.name)
+                defined_exports.add(stmt.name)
                 if stmt.name == "__getattr__":
                     has_dynamic_export = True
             elif isinstance(stmt, ast.Assign):
                 for t in stmt.targets:
                     if isinstance(t, ast.Name):
-                        exports.add(t.id)
+                        all_exports.add(t.id)
+                        defined_exports.add(t.id)
+                        if t.id == "__all__":
+                            _collect_dunder_all(stmt.value)
                     elif isinstance(t, (ast.Tuple, ast.List)):
                         for elt in t.elts:
                             if isinstance(elt, ast.Name):
-                                exports.add(elt.id)
-                    elif isinstance(t, ast.Subscript) and isinstance(t.value, ast.Call) and isinstance(t.value.func, ast.Name) and t.value.func.id == "globals":
+                                all_exports.add(elt.id)
+                                defined_exports.add(elt.id)
+                    elif (
+                        isinstance(t, ast.Subscript)
+                        and isinstance(t.value, ast.Call)
+                        and isinstance(t.value.func, ast.Name)
+                        and t.value.func.id == "globals"
+                    ):
                         has_dynamic_export = True
             elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
-                exports.add(stmt.target.id)
+                all_exports.add(stmt.target.id)
+                defined_exports.add(stmt.target.id)
+                if stmt.target.id == "__all__":
+                    _collect_dunder_all(stmt.value)
             elif isinstance(stmt, ast.ImportFrom):
-                mod_base = stmt.module.lstrip(".").split(".")[-1] if stmt.module else ""
                 for alias in stmt.names:
                     if alias.name == "*":
                         has_dynamic_export = True
                     else:
-                        exports.add(alias.asname or alias.name)
-                        if mod_base:
-                            local_imports.add((mod_base, alias.name))
+                        all_exports.add(alias.asname or alias.name)
             elif isinstance(stmt, ast.Import):
                 for alias in stmt.names:
-                    exports.add(alias.asname or alias.name.split(".")[0])
+                    all_exports.add(alias.asname or alias.name.split(".")[0])
             elif isinstance(stmt, ast.If):
                 _collect_stmts(stmt.body)
                 _collect_stmts(stmt.orelse)
@@ -1680,12 +1705,70 @@ def _py_module_export_info(src: str) -> tuple[set[str], set[tuple[str, str]], bo
 
     _collect_stmts(tree.body)
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            mod_base = node.module.lstrip(".").split(".")[-1]
-            for alias in node.names:
-                if alias.name != "*":
-                    local_imports.add((mod_base, alias.name))
-    return (exports, local_imports, has_dynamic_export)
+        if isinstance(node, ast.ImportFrom):
+            lvl = int(node.level or 0)
+            mod_s = str(node.module or "")
+            if lvl > 0 or mod_s:
+                for alias in node.names:
+                    if alias.name != "*":
+                        import_specs.add((lvl, mod_s, alias.name))
+    return (all_exports, defined_exports, import_specs, has_dynamic_export)
+
+
+def _resolve_py_import_target(
+    importer_fn: str,
+    level: int,
+    mod_str: str,
+    imp_name: str,
+    known_files: set[str],
+    unique_stem_map: dict[str, str],
+) -> str | None:
+    """Resolve a Python `ImportFrom` strictly by relative/package path, with unique-stem fallback."""
+    if level > 0:
+        parts = importer_fn.split("/")[:-1]
+        up = level - 1
+        if up > len(parts):
+            return None
+        base_parts = parts[: len(parts) - up] if up > 0 else parts
+        base_dir = "/".join(base_parts)
+        if mod_str:
+            mod_rel = mod_str.replace(".", "/")
+            rel_prefix = f"{base_dir}/{mod_rel}" if base_dir else mod_rel
+            for cand in (f"{rel_prefix}.py", f"{rel_prefix}/__init__.py"):
+                if cand in known_files:
+                    return cand if cand != importer_fn else None
+            return None
+        # `from . import foo`
+        sub_mod = f"{base_dir}/{imp_name}.py" if base_dir else f"{imp_name}.py"
+        sub_pkg = f"{base_dir}/{imp_name}/__init__.py" if base_dir else f"{imp_name}/__init__.py"
+        if sub_mod in known_files or sub_pkg in known_files:
+            return None
+        init_cand = f"{base_dir}/__init__.py" if base_dir else "__init__.py"
+        if init_cand in known_files and init_cand != importer_fn:
+            return init_cand
+        return None
+
+    if not mod_str:
+        return None
+    mod_path = mod_str.replace(".", "/")
+    matches = [
+        k for k in known_files
+        if k != importer_fn
+        and (
+            k == f"{mod_path}.py"
+            or k.endswith(f"/{mod_path}.py")
+            or k == f"{mod_path}/__init__.py"
+            or k.endswith(f"/{mod_path}/__init__.py")
+        )
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        return None
+    fallback = unique_stem_map.get(mod_str.split(".")[-1])
+    if fallback is not None and fallback != importer_fn:
+        return fallback
+    return None
 
 
 def _check_js_ts_balance_v37(src: str) -> bool:
@@ -1845,6 +1928,10 @@ def extract_structured_violation_attribution(
     before_files, after_files, min_new_starts, touched_files = _apply_unified_diff_to_bundle(
         current_code, repaired_diff
     )
+    has_all_touched_ctx = has_full_ctx and all(
+        (f in before_files) or min_new_starts.get(f, 1) <= 1
+        for f in touched_files
+    )
 
     violations: list[dict[str, Any]] = []
     violated_items: dict[str, Any] = {}
@@ -1911,33 +1998,39 @@ def extract_structured_violation_attribution(
         bef_stub_info = {fn: _py_func_stub_counts(py_bef[fn]) for fn in bef_st}
 
         if has_full_ctx:
-            mod_exp: dict[str, tuple[set[str], bool]] = {}
-            for fn, (exps, _imps, is_dyn) in aft_exp_info.items():
-                stem = fn.rsplit("/", 1)[-1][:-3]
-                prev_syms, prev_dyn = mod_exp.get(stem, (set(), False))
-                mod_exp[stem] = (prev_syms | exps, prev_dyn or is_dyn)
-            bef_mod_exp: dict[str, set[str]] = {}
-            for fn, (exps, _imps, _is_dyn) in bef_exp_info.items():
-                stem = fn.rsplit("/", 1)[-1][:-3]
-                bef_mod_exp[stem] = bef_mod_exp.get(stem, set()) | exps
+            known_py_files = set(aft_exp_info.keys()) | set(bef_exp_info.keys())
+            stem_buckets: dict[str, list[str]] = {}
+            for kf in known_py_files:
+                if kf.endswith("/__init__.py"):
+                    st_key = kf.rsplit("/", 2)[-2]
+                elif kf == "__init__.py":
+                    st_key = "__init__"
+                else:
+                    st_key = kf.rsplit("/", 1)[-1][:-3]
+                stem_buckets.setdefault(st_key, []).append(kf)
+            unique_stem_map = {st_k: v[0] for st_k, v in stem_buckets.items() if len(v) == 1}
 
             brk_imp: list[str] = []
-            for fn, (_exps, imps, _is_dyn) in aft_exp_info.items():
-                cstem = fn.rsplit("/", 1)[-1][:-3]
-                bef_fn_imps = bef_exp_info[fn][1] if fn in bef_exp_info else set()
-                for mb, imp in imps:
-                    if mb not in mod_exp or mb == cstem:
+            for fn, (_exps, _defs, imps, _is_dyn) in aft_exp_info.items():
+                bef_fn_imps = bef_exp_info[fn][2] if fn in bef_exp_info else set()
+                for lvl, mod_s, imp in imps:
+                    target_fn = _resolve_py_import_target(fn, lvl, mod_s, imp, known_py_files, unique_stem_map)
+                    if target_fn is None or target_fn == fn:
                         continue
-                    aft_syms, aft_dyn = mod_exp[mb]
+                    if target_fn not in aft_exp_info:
+                        if target_fn in bef_exp_info:
+                            brk_imp.append(f"{fn}:{target_fn}.{imp}")
+                        continue
+                    aft_syms, _aft_defs, _aft_imps, aft_dyn = aft_exp_info[target_fn]
                     if aft_dyn or imp in aft_syms:
                         continue
                     is_regression = (
-                        mb not in bef_mod_exp
-                        or imp in bef_mod_exp.get(mb, set())
-                        or (mb, imp) not in bef_fn_imps
+                        target_fn not in bef_exp_info
+                        or imp in bef_exp_info[target_fn][0]
+                        or (lvl, mod_s, imp) not in bef_fn_imps
                     )
                     if is_regression:
-                        brk_imp.append(f"{fn}:{mb}.{imp}")
+                        brk_imp.append(f"{fn}:{mod_s or '.'}.{imp}")
             if brk_imp:
                 brk_sorted = sorted(set(brk_imp))
                 violated_items["broken_local_imports"] = brk_sorted
@@ -1949,12 +2042,14 @@ def extract_structured_violation_attribution(
                 )
 
             rem_syms: list[str] = []
-            for fn, bst in bef_st.items():
-                if fn in aft_st:
-                    for sym in sorted(s for s in (bst["pub_symbols"] - aft_st[fn]["pub_symbols"]) if not s.startswith("_")):
+            for fn, b_info in bef_exp_info.items():
+                b_tracked = b_info[0] if fn.endswith("__init__.py") else b_info[1]
+                if fn in aft_exp_info:
+                    a_all = aft_exp_info[fn][0]
+                    for sym in sorted(s for s in (b_tracked - a_all) if not s.startswith("_")):
                         rem_syms.append(f"{fn}:{sym}")
                 elif fn in touched_files:
-                    for sym in sorted(s for s in bst["pub_symbols"] if not s.startswith("_")):
+                    for sym in sorted(s for s in b_tracked if not s.startswith("_")):
                         rem_syms.append(f"{fn}:{sym}")
             if rem_syms:
                 violated_items["removed_public_symbols"] = rem_syms
@@ -2027,13 +2122,23 @@ def extract_structured_violation_attribution(
             for k, src_k in fe_aft.items():
                 if k.endswith(js_exts_fe):
                     if not _check_js_ts_balance_v37(src_k):
-                        if not has_full_ctx or k not in fe_bef or _check_js_ts_balance_v37(fe_bef[k]):
+                        is_full_k = (
+                            (not has_full_ctx and min_new_starts.get(k, 1) <= 1)
+                            or (k in fe_bef and _check_js_ts_balance_v37(fe_bef[k]))
+                            or (k not in fe_bef and min_new_starts.get(k, 1) <= 1)
+                        )
+                        if is_full_k:
                             unbal_files.append(k)
                 elif k.endswith((".html", ".htm")):
                     inl = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", src_k, re.I))
                     if inl.strip() and not _check_js_ts_balance_v37(inl):
                         bef_inl = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", fe_bef.get(k, ""), re.I))
-                        if not has_full_ctx or k not in fe_bef or _check_js_ts_balance_v37(bef_inl):
+                        is_full_h = (
+                            (not has_full_ctx and min_new_starts.get(k, 1) <= 1)
+                            or (k in fe_bef and _check_js_ts_balance_v37(bef_inl))
+                            or (k not in fe_bef and min_new_starts.get(k, 1) <= 1)
+                        )
+                        if is_full_h:
                             unbal_files.append(k)
             if unbal_files:
                 _add(
@@ -2100,14 +2205,14 @@ def extract_structured_violation_attribution(
                 sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")))
                 or sorted(fe_aft.keys())
             )
-            if has_html and af["n_listeners"] == 0:
+            if has_all_touched_ctx and has_html and af["n_listeners"] == 0:
                 _add(
                     "FE_ZERO_EVENT_LISTENERS",
                     "high",
                     fe_script_targets,
                     "Attach interactive event listener(s) via addEventListener (or handler attributes) so controls respond to user actions.",
                 )
-            if has_html and len(_ATTR_JS_DOM_MUTATION_RE.findall(after_js)) == 0:
+            if has_all_touched_ctx and has_html and len(_ATTR_JS_DOM_MUTATION_RE.findall(after_js)) == 0:
                 _add(
                     "FE_ZERO_DOM_MUTATIONS",
                     "high",
@@ -2170,79 +2275,80 @@ def extract_structured_violation_attribution(
                     miss_files,
                     f"Include required file(s) from the specification: {', '.join(miss_files)}.",
                 )
-        miss_syms = sorted(
-            s for s in contracts["symbols"]
-            if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(s)}(?![A-Za-z0-9_])", after_all)
-        )
-        if miss_syms:
-            violated_items["spec_missing_symbols"] = miss_syms
-            _add(
-                "SPEC_MISSING_SYMBOL",
-                "high",
-                miss_syms,
-                f"Implement or preserve required symbol(s) from the specification: {', '.join(miss_syms)}.",
+        if has_all_touched_ctx:
+            miss_syms = sorted(
+                s for s in contracts["symbols"]
+                if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(s)}(?![A-Za-z0-9_])", after_all)
             )
-        pos_spec = re.sub(
-            r"\b(?:do\s+not|don't|must\s+not|never|without)\s+(?:raise|raising|throw|throwing)\b[^.;\n]*",
-            "",
-            spec_text,
-            flags=re.I,
-        )
-        pos_req_err = bool(
-            contracts["exceptions"]
-            or re.search(r"\b(?:raise|raises|throw|throws)\b", pos_spec, re.I)
-        )
-        stripped_notimpl = re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", after_all)
-        if is_py:
-            py_sub_results = [
-                _py_has_runtime_subscript(re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", v))
-                for k, v in after_files.items()
-                if k.endswith(".py")
-            ]
-            if any(r is True for r in py_sub_results):
-                has_native_keyerr = True
-            elif any(r is None for r in py_sub_results):
-                fallback_lines = "\n".join(
-                    ln for ln in stripped_notimpl.splitlines()
-                    if not re.match(r"^\s*(?:async\s+)?def\s+", ln) and "->" not in ln
-                )
-                has_native_keyerr = bool(re.search(r"\[[^\]]+\]", fallback_lines))
-            else:
-                has_native_keyerr = False
-        else:
-            has_native_keyerr = bool(re.search(r"\[[^\]]+\]", stripped_notimpl))
-        miss_excs = sorted(
-            e for e in contracts["exceptions"]
-            if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(e)}(?![A-Za-z0-9_])", after_all)
-            and not (e == "KeyError" and has_native_keyerr)
-        )
-        raise_deficit = bool(
-            pos_req_err
-            and not re.search(r"\b(?:raise|throw)\b", stripped_notimpl)
-            and not ("KeyError" in contracts["exceptions"] and has_native_keyerr)
-        )
-        if miss_excs or raise_deficit:
-            exc_targets = list(miss_excs) if miss_excs else ["raise/throw"]
-            if miss_excs:
-                violated_items["spec_missing_exceptions"] = miss_excs
-            if raise_deficit:
-                violated_items["spec_raise_deficit"] = True
-            _add(
-                "SPEC_MISSING_ERROR_GUARD",
-                "high",
-                exc_targets,
-                f"Add explicit error guard(s) raising/throwing {', '.join(exc_targets)} as specified.",
-            )
-        if after_html and contracts["ids"]:
-            miss_ih = sorted(it for it in contracts["ids"] if it not in after_html)
-            if miss_ih:
-                violated_items["spec_missing_html_ids"] = miss_ih
+            if miss_syms:
+                violated_items["spec_missing_symbols"] = miss_syms
                 _add(
-                    "SPEC_MISSING_HTML_ID",
+                    "SPEC_MISSING_SYMBOL",
                     "high",
-                    miss_ih,
-                    f"Add or preserve required HTML element ID(s): {', '.join('#' + x for x in miss_ih)}.",
+                    miss_syms,
+                    f"Implement or preserve required symbol(s) from the specification: {', '.join(miss_syms)}.",
                 )
+            pos_spec = re.sub(
+                r"\b(?:do\s+not|don't|must\s+not|never|without)\s+(?:raise|raising|throw|throwing)\b[^.;\n]*",
+                "",
+                spec_text,
+                flags=re.I,
+            )
+            pos_req_err = bool(
+                contracts["exceptions"]
+                or re.search(r"\b(?:raise|raises|throw|throws)\b", pos_spec, re.I)
+            )
+            stripped_notimpl = re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", after_all)
+            if is_py:
+                py_sub_results = [
+                    _py_has_runtime_subscript(re.sub(r"\braise\s+NotImplementedError\b[^\n]*", "", v))
+                    for k, v in after_files.items()
+                    if k.endswith(".py")
+                ]
+                if any(r is True for r in py_sub_results):
+                    has_native_keyerr = True
+                elif any(r is None for r in py_sub_results):
+                    fallback_lines = "\n".join(
+                        ln for ln in stripped_notimpl.splitlines()
+                        if not re.match(r"^\s*(?:async\s+)?def\s+", ln) and "->" not in ln
+                    )
+                    has_native_keyerr = bool(re.search(r"\[[^\]]+\]", fallback_lines))
+                else:
+                    has_native_keyerr = False
+            else:
+                has_native_keyerr = bool(re.search(r"\[[^\]]+\]", stripped_notimpl))
+            miss_excs = sorted(
+                e for e in contracts["exceptions"]
+                if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(e)}(?![A-Za-z0-9_])", after_all)
+                and not (e == "KeyError" and has_native_keyerr)
+            )
+            raise_deficit = bool(
+                pos_req_err
+                and not re.search(r"\b(?:raise|throw)\b", stripped_notimpl)
+                and not ("KeyError" in contracts["exceptions"] and has_native_keyerr)
+            )
+            if miss_excs or raise_deficit:
+                exc_targets = list(miss_excs) if miss_excs else ["raise/throw"]
+                if miss_excs:
+                    violated_items["spec_missing_exceptions"] = miss_excs
+                if raise_deficit:
+                    violated_items["spec_raise_deficit"] = True
+                _add(
+                    "SPEC_MISSING_ERROR_GUARD",
+                    "high",
+                    exc_targets,
+                    f"Add explicit error guard(s) raising/throwing {', '.join(exc_targets)} as specified.",
+                )
+            if after_html and contracts["ids"]:
+                miss_ih = sorted(it for it in contracts["ids"] if it not in after_html)
+                if miss_ih:
+                    violated_items["spec_missing_html_ids"] = miss_ih
+                    _add(
+                        "SPEC_MISSING_HTML_ID",
+                        "high",
+                        miss_ih,
+                        f"Add or preserve required HTML element ID(s): {', '.join('#' + x for x in miss_ih)}.",
+                    )
         bef_js_ids = [it for it in contracts["ids"] if it in before_js] if before_js else []
         if bef_js_ids:
             miss_ij = sorted(it for it in bef_js_ids if it not in after_js)
@@ -2270,18 +2376,19 @@ def extract_structured_violation_attribution(
                     return True
             return False
 
-        miss_data = sorted(
-            d for d in contracts["data_attrs"]
-            if d.lower() not in _PROSE_DATA_ATTRS and not _data_attr_present(d)
-        )
-        if miss_data:
-            violated_items["spec_missing_data_attrs"] = miss_data
-            _add(
-                "SPEC_MISSING_DATA_ATTR",
-                "high",
-                miss_data,
-                f"Include required data-* attribute(s) from the specification: {', '.join(miss_data)}.",
+        if has_all_touched_ctx:
+            miss_data = sorted(
+                d for d in contracts["data_attrs"]
+                if d.lower() not in _PROSE_DATA_ATTRS and not _data_attr_present(d)
             )
+            if miss_data:
+                violated_items["spec_missing_data_attrs"] = miss_data
+                _add(
+                    "SPEC_MISSING_DATA_ATTR",
+                    "high",
+                    miss_data,
+                    f"Include required data-* attribute(s) from the specification: {', '.join(miss_data)}.",
+                )
         unfulfilled_py_notimpl = False
         if is_py and not emitted_py_notimpl_stub:
             for fn, fsrc in after_files.items():

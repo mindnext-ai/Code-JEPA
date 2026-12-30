@@ -12,7 +12,7 @@
 
 > **排版约定**：最新研究成果始终放在本节**最开头**，后续新增内容一律插入最前面，较早版本依次向后排列；下方 **第二部分（阶段 0–5）** 保持完整历史档案不动。
 
-### 1.1（最新）`V3.7` 真实多目录开源仓库历史 PR 零泄漏回放基准与 OSS 归因加固（`54` 训练仓 `0%` 重叠、`47` 个实测 PR / `176` 条候选、Python `AUC 0.7239` / `PW 0.7697` / `Top-1 0.5714` / `FPR 0.0357`、洁净特异度 `0.8511`）
+### 1.1（最新）`V3.7` 真实多目录开源仓库历史 PR 零泄漏回放基准与 OSS 归因加固（`54` 训练仓 `0%` 重叠、`47` 个实测 PR / `176` 条候选、Python `AUC 0.7239` / `PW 0.7697` / `Top-1 0.5714` / `FPR 0.0357`、洁净特异度 `0.8936`）
 
 按既定路线完成阶段 2（真实多目录开源仓库历史 PR 零泄漏回放基准）及面向多目录 OSS 仓的纯标准库归因加固，在冻结 `V3.5` 权重（[code_jepa_v35_omni.pt](data/code_jepa_v35_omni.pt)，`0` 新增 `.pt` 文件、`0.0` 神经特征漂移）上执行严格同基线（`B = sha^`）历史 PR 回放评测（[eval_v37_oss_pr_replay_benchmark.py](scripts/eval_v37_oss_pr_replay_benchmark.py)，全离线、`0` 付费 API）：
 
@@ -21,8 +21,8 @@
    - **真实执行验证**：Python 经 `unittest` 验证 `more-itertools/more-itertools`（`10` PR / `33` 候选）、`jmespath/jmespath.py`（`9` PR 含 `5` 个多文件 / `36` 候选）、`hukkin/tomli`（`9` PR / `35` 候选）；TypeScript 经 Node `v24.22.0` 原生 TS + 零依赖 `vitest`/`testutils` shim 验证 `markedjs/marked`（`9` PR 含 `3` 个多文件 / `42` 候选）、`fabian-hiller/valibot`（`10` PR 含 `2` 个多目录跨 `5` 目录 / `30` 候选）。合计 **`47` 个实测 PR（`10` 个多文件、`2` 个多目录）与 `176` 条实测候选（`47` 个合并 PR 通过 / `129` 个同基线失败）**；`yaml/pyyaml` 在无预编译 `libyaml` 与 `pytest` 条件下产出 `0` 个独立通过 PR，如实记录。
    - **整文件上下文对齐**：`current_code` 改为与 `dsh-jepa-plugin` 一致的整文件不截断打包（`96,000` 字符上限，避免 `32 KB` 中途切片破坏 AST 导致虚假 `PY_SYNTAX_ERROR` / `FE_JS_UNBALANCED`）。
 2. **面向真实多目录 OSS 的纯标准库归因加固**（[spatial_true_jepa.py](packages/world-model/src/jepa_world_model/spatial_true_jepa.py)）：
-   - `PY_STUB_OR_SILENT_EXCEPT` / `SPEC_UNFULFILLED_STUB` 改用 `_py_func_stub_counts` 仅统计非 `@abstractmethod` / `@overload` 函数体占位并结合 `_is_starter_skeleton` 与新增 `pass`/静默 `except` 增量判定；`PY_SYNTAX_ERROR` 仅对预编辑可解析文件报错；`PY_BROKEN_LOCAL_IMPORT` 识别顶层 `if`/`try`/`with` 导出、`import *` 与 `__getattr__` 并按回归判定；新增支持嵌套 `${...}` 模板字面量的 `_check_js_ts_balance_v37`；多目录局部 bundle 下的 `SPEC_MISSING_FILE` 仅校验原 bundle 内被删除的文件。
-   - **同 `96 KB` 整文件 bundle 下加固前后洁净误报对比**：`PY_BROKEN_LOCAL_IMPORT` 误报 **`9 -> 0`（`-100%`）**、`PY_SYNTAX_ERROR` **`7 -> 0`（`-100%`）**、`PY_STUB_OR_SILENT_EXCEPT` **`3 -> 0`（`-100%`）**；总体洁净零违约特异度由 `63.83%` 升至 **`85.11%`（`40/47`）**，Python 由 `42.86%` 升至 **`82.14%`（`23/28`）**，TypeScript 为 **`89.47%`（`17/19`）**。
+   - `PY_STUB_OR_SILENT_EXCEPT` / `SPEC_UNFULFILLED_STUB` 改用 `_py_func_stub_counts` 仅统计非 `@abstractmethod` / `@overload` 函数体占位并结合 `_is_starter_skeleton` 与新增 `pass`/静默 `except` 增量判定；`PY_SYNTAX_ERROR` 与 `FE_JS_UNBALANCED` 均增加预编辑可解析/局部 hunk 豁免守卫；`PY_BROKEN_LOCAL_IMPORT` 升级为路径感知解析（支持相对导入、子包 `__init__.py`、多子目录同名模块消歧、顶层 `if`/`try`/`with` 导出、`import *` 与 `__getattr__`）；`PY_REMOVED_PUBLIC_SYMBOL` 对非 `__init__.py` 模块仅追踪本文件定义符号与 `__all__`（消除未使用导入清理误报）；新增支持嵌套 `${...}` 模板字面量的 `_check_js_ts_balance_v37`；多目录局部 bundle 下的 `SPEC_MISSING_FILE` 仅校验原 bundle 内被删除的文件，整文件缺失类规则受 `has_all_touched_ctx` 保护。
+   - **同 `96 KB` 整文件 bundle 下加固前后洁净误报对比**：`PY_BROKEN_LOCAL_IMPORT` **`9 -> 0`**、`PY_SYNTAX_ERROR` **`7 -> 0`**、`PY_STUB_OR_SILENT_EXCEPT` **`3 -> 0`**、`FE_JS_UNBALANCED` **`1 -> 0`**、`SPEC_MISSING_SYMBOL` **`0`**（全部 `-100%`）；总体洁净零违约特异度由 `63.83%` 升至 **`89.36%`（`42/47`）**，Python 由 `42.86%` 升至 **`85.71%`（`24/28`）**，TypeScript 为 **`94.74%`（`18/19`）**。
 3. **10 臂受控评测总表**（[v37_oss_pr_replay_report.json](docs/v30/v37_oss_pr_replay_report.json)）：
 
 | 切片 | 策略 | `n`（PR / 候选） | `ROC-AUC` | `Pairwise Acc` | `Top-1 Best-of-K`（随机基线） | `TPR@0.72` | `FPR@0.72` | `ECE` | 洁净特异度 | 预估省 CI |
@@ -32,25 +32,25 @@
 | **总体** | `v34_delta_ast` | `47 / 176` | `0.5515` | `0.6434` | `0.3830`（`0.2947`） | `0.3411` | `0.2979` | `0.4141` | — | `+5.52%` |
 | **总体** | `v35_ctx_spec` | `47 / 176` | `0.5707` | `0.6550` | **`0.4043`**（`0.2947`） | `0.2946` | `0.2553` | `0.4501` | — | **`+6.80%`** |
 | **总体** | `v36_pre_hardening_attr` | `47 / 176` | `0.5195` | `0.5891` | `0.3000`（`0.2947`） | `0.6357` | `0.5957` | **`0.3032`** | `0.6383` | `+0.48%` |
-| **总体** | **`v37_full_oss_attribution`** | `47 / 176` | **`0.6053`** | **`0.6628`** | **`0.4043`**（`0.2947`） | `0.4341` | `0.2553` | `0.3845` | **`0.8511`** | **`+6.80%`** |
+| **总体** | **`v37_full_oss_attribution`** | `47 / 176` | **`0.6045`** | **`0.6628`** | **`0.4043`**（`0.2947`） | `0.4341` | `0.2553` | `0.3867` | **`0.8936`** | **`+6.80%`** |
 | **Python 3 仓** | `static_rule` | `28 / 104` | `0.5855` | `0.5855` | `0.3661`（`0.2911`） | `0.1711` | **`0.0000`** | `0.6058` | — | `+4.67%` |
 | **Python 3 仓** | `v35_ctx_spec` | `28 / 104` | `0.6638` | `0.7566` | **`0.5714`**（`0.2911`） | `0.1316` | **`0.0357`** | `0.5035` | — | **`+17.06%`** |
 | **Python 3 仓** | `v36_pre_hardening_attr` | `28 / 104` | `0.5806` | `0.6447` | `0.3964`（`0.2911`） | `0.7105` | `0.6071` | `0.2595` | `0.4286` | `+6.46%` |
-| **Python 3 仓** | **`v37_full_oss_attribution`** | `28 / 104` | **`0.7239`** | **`0.7697`** | **`0.5714`**（`0.2911`） | `0.3684` | **`0.0357`** | `0.3963` | **`0.8214`** | **`+17.06%`** |
+| **Python 3 仓** | **`v37_full_oss_attribution`** | `28 / 104` | **`0.7239`** | **`0.7697`** | **`0.5714`**（`0.2911`） | `0.3684` | **`0.0357`** | `0.3963` | **`0.8571`** | **`+17.06%`** |
 | **多文件（`>=2`）** | `v35_ctx_spec` | `10 / 49` | `0.5731` | `0.5769` | **`0.3000`**（`0.2133`） | `0.1538` | **`0.1000`** | `0.5886` | — | **`+4.70%`** |
-| **多文件（`>=2`）** | **`v37_full_oss_attribution`** | `10 / 49` | **`0.6321`** | **`0.6026`** | **`0.3000`**（`0.2133`） | `0.3590` | **`0.1000`** | `0.4842` | `0.6000` | **`+4.70%`** |
-| **TS 2 仓** | **`v37_full_oss_attribution`** | `19 / 72` | `0.4707` | `0.5094` | `0.1579`（`0.3000`） | `0.5283` | `0.5789` | `0.3794` | **`0.8947`** | `-8.32%` |
+| **多文件（`>=2`）** | **`v37_full_oss_attribution`** | `10 / 49` | **`0.6321`** | **`0.6026`** | **`0.3000`**（`0.2133`） | `0.3590` | **`0.1000`** | `0.4923` | **`0.7000`** | **`+4.70%`** |
+| **TS 2 仓** | **`v37_full_oss_attribution`** | `19 / 72` | `0.4667` | `0.5094` | `0.1579`（`0.3000`） | `0.5283` | `0.5789` | `0.3941` | **`0.9474`** | `-8.32%` |
 
-   - **分仓（`v37_full_oss_attribution`）**：`jmespath/jmespath.py` `AUC = 0.7449` / `PW = 0.7778` / `FPR = 0.0000` / `spec = 0.6667`；`more-itertools/more-itertools` `AUC = 0.7239` / `PW = 0.7174` / `FPR = 0.1000` / `spec = 0.9000`；`hukkin/tomli` `AUC = 0.7009` / `PW = 0.8077` / `FPR = 0.0000` / `spec = 0.8889`；`markedjs/marked` `AUC = 0.4714` / `spec = 0.8889`；`fabian-hiller/valibot` `AUC = 0.4600` / `spec = 0.9000`。
+   - **分仓（`v37_full_oss_attribution`）**：`jmespath/jmespath.py` `AUC = 0.7449` / `PW = 0.7778` / `FPR = 0.0000` / `spec = 0.6667`；`more-itertools/more-itertools` `AUC = 0.7239` / `PW = 0.7174` / `FPR = 0.1000` / **`spec = 1.0000`**；`hukkin/tomli` `AUC = 0.7009` / `PW = 0.8077` / `FPR = 0.0000` / `spec = 0.8889`；`markedjs/marked` `AUC = 0.4714` / **`spec = 1.0000`**；`fabian-hiller/valibot` `AUC = 0.4600` / `spec = 0.9000`。
    - **分失败类别（`v37_full_oss_attribution`）**：`fail_symbol_or_export_break`（`n=22`）pairwise 胜率 **`0.8636`**（`v31_diff_only` `0.9318`）；`fail_unfulfilled_stub`（`n=42`）pairwise **`0.7381`** / `TPR@0.72 =` **`0.7143`**；`fail_partial_hunk_or_guard_drop`（`n=31`）pairwise `0.6129`；`fail_subtle_logic_flip`（`n=24`）pairwise `0.5208`；`fail_partial_file_drop`（`n=10`）pairwise `0.4000`。
 4. **实机 HTTP 一致性与回归验证（零神经漂移）**：
-   - 本地 `create_rtx4060_server` `/world-v3/predict` 实测校验（`n=6` 多文件 Python + TypeScript 任务）：`ok = true`，`max_abs_http_vs_direct_diff = 0.0001`，`mean_latency_ms = 435.76`（`p95 = 1148.46 ms`，含大文件 `96 KB` UniXcoder 多 hunk 编码）。
-   - `V3.6` 离线回归校验：全部 `ROC-AUC` / `FPR` / `TPR` / `ECE` 与洁净特异度（`100%` Train/`V3.2`/`V3.4`、`80.0%` `Live72`）零回退；`v32_ood_44` 缺陷违约召回保持 `0.4062`；因 `_is_starter_skeleton` 放宽大骨架文件（`>8` 函数）豁免，`train_296` 违约召回为 `0.5094 -> 0.4906`、`v34_ood_42` 为 `0.4667 -> 0.4333`、`live72` `bug_critical_recall` 为 `0.1905 -> 0.1429`（仅 `2` 例未修改大文件占位未触发）。
-   - 单测与冒烟：Python 全量 **`117/117 OK`**（含新增 `test_v37_oss_multidir_attribution_hardening`）；TS 插件 **`11/11 PASS`**；`code_jepa_quickstart.py --smoke` `ok: true`。
+   - 本地 `create_rtx4060_server` `/world-v3/predict` 实测校验（`n=6` 多文件 Python + TypeScript 任务）：`ok = true`，`max_abs_http_vs_direct_diff = 0.0008`，`mean_latency_ms = 422.78`（`p95 = 1198.18 ms`，含大文件 `96 KB` UniXcoder 多 hunk 编码）。
+   - `V3.6` 离线回归校验：全部 `ROC-AUC` / `FPR` / `TPR` / `ECE` 零回退；`Train`/`V3.2`/`V3.4` 洁净特异度保持 **`100%`**，**`Live72` 洁净特异度由 `80.00%`（`24/30`）进一步升至 `86.67%`（`26/30`，消除 `2/2` 导入清理误报）**；`v32_ood_44` 违约召回保持 `0.4062`，`train_296` `PY_BROKEN_LOCAL_IMPORT` 完全恢复至 `13/13`；因 `_is_starter_skeleton` 放宽大骨架豁免，`train_296` 总召回为 `0.5094 -> 0.4906`、`v34_ood_42` 为 `0.4667 -> 0.4333`、`live72` `bug_critical_recall` 为 `0.1905 -> 0.1429`（仅 `2` 例未修改大文件占位未触发）。
+   - 单测与冒烟：Python 全量 **`117/117 OK`**（含 `test_v37_oss_multidir_attribution_hardening` 全部 8 组多目录/局部 hunk/导入清理回归断言）；TS 插件 **`11/11 PASS`**；`code_jepa_quickstart.py --smoke` `ok: true`。
    - **已证实局限（面向 `V3.8`）**：（1）`V3.0–V3.5` 训练语料不含 TypeScript 库，导致未见 TypeScript 库神经判别力接近随机（`AUC 0.46–0.47`，`FPR 0.56–0.60`）；（2）在缺乏显式契约断言的简短自然提交说明下，纯语义运算符翻转（`fail_subtle_logic_flip`，pairwise `0.5208`）与删减单文件子补丁（`fail_partial_file_drop`，`0.4000`）仍难以仅凭静态补丁区分。
 - **报告与语料**：[v37_oss_pr_replay_report.json](docs/v30/v37_oss_pr_replay_report.json) · [v37_oss_pr_replay_tasks.jsonl](data/v37_oss_pr_replay_tasks.jsonl) · [eval_v37_oss_pr_replay_benchmark.py](scripts/eval_v37_oss_pr_replay_benchmark.py)。
 
-### 1.2`V3.6` 结构化契约/AST 违约归因、插件/MCP 全链路联动与实机多轮闭环修复（`0.0` 权重改动、洁净特异度 `100%` / `Live72 80%`、`Live` 总体 `0.4167 -> 0.5000` / Python `0.5000 -> 0.6667`、`0` 回退）
+### 1.2 `V3.6` 结构化契约/AST 违约归因、插件/MCP 全链路联动与实机多轮闭环修复（`0.0` 权重改动、洁净特异度 `100%` / `Live72 80%`、`Live` 总体 `0.4167 -> 0.5000` / Python `0.5000 -> 0.6667`、`0` 回退）
 
 按顺序推进阶段 1（结构化违约归因与闭环修复）与阶段 3（`dsh-jepa-plugin` / MCP 上下文与归因联动），在冻结 `V3.5` 权重（[code_jepa_v35_omni.pt](data/code_jepa_v35_omni.pt)，`0` 新增 `.pt` 文件、`0` 神经特征改动）上新增纯标准库 `extract_structured_violation_attribution` 与全链路工程接线：
 

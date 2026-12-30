@@ -14,7 +14,7 @@ replays across 6 real multi-directory OSS repositories (0 paid APIs, 100% offlin
 For each execution-verified historical commit `sha` (`good_rc == 0` at `sha`, `base_rc != 0` with
 `src_files` reverted to `sha^`):
   - Builds a multi-directory `current_code` bundle at `B = sha^` (touched files + up to 3 locally
-    imported sibling/cross-directory files, capped at `<= 32,000` chars).
+    imported sibling/cross-directory files, whole-file non-truncating packing capped at `<= 96,000` chars).
   - Builds sanitized `spec_text` from `git log -1 --format=%B sha` (strips hashes, `#PR` IDs,
     URLs, git trailers, and any test-file references; asserted zero test-path leakage).
   - Physically tests same-base (`B = sha^`) candidate variants:
@@ -1273,13 +1273,11 @@ def _eval_slice(scores: np.ndarray, rows: list[dict[str, Any]], indices: list[in
                     pw_wins += 1.0
                 elif scores[pi] == scores[fi]:
                     pw_wins += 0.5
-        best_i = min(tidxs, key=lambda idx: (float(scores[idx]), 0 if rows[idx]["variant"] == "pass_merged_pr" else 1))
         # Tie-break honestly using expected pass rate among tied minimum scores
         min_s = float(min(scores[idx] for idx in tidxs))
         tied = [idx for idx in tidxs if float(scores[idx]) == min_s]
         p_win = sum(1 for idx in tied if rows[idx]["exec_fail"] == 0) / len(tied)
         top1_pass += p_win
-        _ = best_i
         # Expected CI runs saved vs random choice (1st-shot pass saves 1 full test run)
         exp_runs_arm = 2.0 - p_win
         exp_runs_rand = 2.0 - (len(passes) / len(tidxs))

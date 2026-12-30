@@ -1806,6 +1806,100 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
         self.assertTrue(_check_js_ts_balance_v37('export function fmt(x: string) { return `a=${foo("`")} b=${x}`; }\n'))
         self.assertFalse(_check_js_ts_balance_v37('export function fmt(x: string) { return `a=${foo("`")`; }\n'))
 
+        # 5. P1-1: Omitted TS file with partial hunk (min_new_starts > 1) must NOT false-fire FE_JS_UNBALANCED
+        ts_partial_diff = (
+            "--- a/src/b.ts\n+++ b/src/b.ts\n@@ -20,2 +20,3 @@\n"
+            "   return x;\n"
+            "+  const y = x + 1;\n"
+            " }\n"
+        )
+        a_ts_part = extract_structured_violation_attribution(
+            ts_partial_diff,
+            current_code="=== FILE: src/a.ts ===\nexport const A = 1;\n",
+        )
+        self.assertNotIn("FE_JS_UNBALANCED", a_ts_part["violation_codes"])
+
+        # 6. P1-2: Omitted oversized Python file with partial hunk must NOT false-fire SPEC_MISSING_SYMBOL
+        py_partial_diff = (
+            "--- a/pkg/big.py\n+++ b/pkg/big.py\n@@ -120,2 +120,3 @@\n"
+            " def existing():\n"
+            "-    return 1\n"
+            "+    return 2\n"
+        )
+        a_py_part = extract_structured_violation_attribution(
+            py_partial_diff,
+            current_code="=== FILE: pkg/other.py ===\nVAL = 1\n",
+            spec_text="Preserve `bucket` behavior when updating `existing`.",
+        )
+        self.assertNotIn("SPEC_MISSING_SYMBOL", a_py_part["violation_codes"])
+
+        # 7. P1-3: Multi-subdir same-stem modules (pkg/a/utils.py vs pkg/b/utils.py) & subpackage __init__.py
+        multi_stem_bundle = (
+            "=== FILE: pkg/a/utils.py ===\n"
+            "from .extra import *\n"
+            "=== FILE: pkg/b/utils.py ===\n"
+            "def helper():\n    return 1\n"
+            "=== FILE: pkg/b/service.py ===\n"
+            "from .utils import helper\n"
+            "def run():\n    return helper()\n"
+            "=== FILE: pkg/sub/__init__.py ===\n"
+            "def api_fn():\n    return 2\n"
+            "=== FILE: pkg/client.py ===\n"
+            "from .sub import api_fn\n"
+            "def call():\n    return api_fn()\n"
+        )
+        brk_b_utils = (
+            "--- a/pkg/b/utils.py\n+++ b/pkg/b/utils.py\n@@ -1,2 +1,2 @@\n"
+            "-def helper():\n+def _broken_helper():\n    return 1\n"
+        )
+        a_b_utils = extract_structured_violation_attribution(brk_b_utils, current_code=multi_stem_bundle)
+        self.assertIn("PY_BROKEN_LOCAL_IMPORT", a_b_utils["violation_codes"])
+
+        brk_sub_init = (
+            "--- a/pkg/sub/__init__.py\n+++ b/pkg/sub/__init__.py\n@@ -1,2 +1,2 @@\n"
+            "-def api_fn():\n+def _broken_api():\n    return 2\n"
+        )
+        a_sub_init = extract_structured_violation_attribution(brk_sub_init, current_code=multi_stem_bundle)
+        self.assertIn("PY_BROKEN_LOCAL_IMPORT", a_sub_init["violation_codes"])
+
+        # 8. P3-1: Removing unused import in non-__init__.py does NOT fire PY_REMOVED_PUBLIC_SYMBOL;
+        #    removing re-export from __init__.py or defined function DOES fire it.
+        imp_cleanup_bundle = (
+            "=== FILE: pkg/mod.py ===\n"
+            "from typing import Optional\n"
+            "def public_fn():\n    return 1\n"
+            "=== FILE: pkg/__init__.py ===\n"
+            "from .mod import public_fn\n"
+        )
+        rm_unused_imp = (
+            "--- a/pkg/mod.py\n+++ b/pkg/mod.py\n@@ -1,3 +1,2 @@\n"
+            "-from typing import Optional\n"
+            " def public_fn():\n    return 1\n"
+        )
+        self.assertNotIn(
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            extract_structured_violation_attribution(rm_unused_imp, current_code=imp_cleanup_bundle)["violation_codes"],
+        )
+        rm_init_reexp = (
+            "--- a/pkg/__init__.py\n+++ b/pkg/__init__.py\n@@ -1 +1 @@\n"
+            "-from .mod import public_fn\n"
+            "+# removed\n"
+        )
+        self.assertIn(
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            extract_structured_violation_attribution(rm_init_reexp, current_code=imp_cleanup_bundle)["violation_codes"],
+        )
+        rm_def_fn = (
+            "--- a/pkg/mod.py\n+++ b/pkg/mod.py\n@@ -1,3 +1,2 @@\n"
+            " from typing import Optional\n"
+            "-def public_fn():\n-    return 1\n"
+            "+def other_fn():\n+    return 1\n"
+        )
+        self.assertIn(
+            "PY_REMOVED_PUBLIC_SYMBOL",
+            extract_structured_violation_attribution(rm_def_fn, current_code=imp_cleanup_bundle)["violation_codes"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
