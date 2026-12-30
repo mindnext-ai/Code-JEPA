@@ -1708,6 +1708,104 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             srv.server_close()
         self.assertEqual(seen_specs, ["batch-default", "", "override"])
 
+    def test_v37_oss_multidir_attribution_hardening(self) -> None:
+        from jepa_world_model.spatial_true_jepa import (
+            _check_js_ts_balance_v37,
+            extract_structured_violation_attribution,
+        )
+
+        # 1. Pre-existing CustomError(Exception): pass and @abstractmethod raise NotImplementedError must NOT false-fire
+        py_oss_bundle = (
+            "=== FILE: src/pkg/base.py ===\n"
+            "from abc import ABC, abstractmethod\n"
+            "class CustomError(Exception):\n"
+            "    pass\n"
+            "class Visitor(ABC):\n"
+            "    @abstractmethod\n"
+            "    def visit(self, node):\n"
+            "        raise NotImplementedError\n"
+            "    def run(self, node):\n"
+            "        return self.visit(node)\n"
+        )
+        py_clean_edit = (
+            "--- a/src/pkg/base.py\n+++ b/src/pkg/base.py\n@@ -8,2 +8,3 @@\n"
+            "     def run(self, node):\n"
+            "-        return self.visit(node)\n"
+            "+        if node is None:\n"
+            "+            raise CustomError('none')\n"
+            "+        return self.visit(node)\n"
+        )
+        a_oss_clean = extract_structured_violation_attribution(
+            py_clean_edit,
+            current_code=py_oss_bundle,
+            spec_text="Guard None in `run`; keep compatibility with `src/pkg/other.py`.",
+        )
+        self.assertNotIn("PY_STUB_OR_SILENT_EXCEPT", a_oss_clean["violation_codes"])
+        self.assertNotIn("SPEC_UNFULFILLED_STUB", a_oss_clean["violation_codes"])
+        self.assertNotIn("SPEC_MISSING_FILE", a_oss_clean["violation_codes"])
+
+        # Newly added concrete NotImplementedError stub MUST fire critical (0.88)
+        py_new_stub = (
+            "--- a/src/pkg/base.py\n+++ b/src/pkg/base.py\n@@ -8,2 +8,2 @@\n"
+            "     def run(self, node):\n"
+            "-        return self.visit(node)\n"
+            "+        raise NotImplementedError('TODO')\n"
+        )
+        a_oss_stub = extract_structured_violation_attribution(py_new_stub, current_code=py_oss_bundle)
+        self.assertIn("PY_STUB_OR_SILENT_EXCEPT", a_oss_stub["violation_codes"])
+        self.assertGreaterEqual(a_oss_stub["n_critical"], 1)
+        self.assertGreaterEqual(a_oss_stub["attribution_risk"], 0.88)
+
+        # 2. Star import / conditional top-level exports do NOT false-fire; real broken export DOES fire
+        py_dyn_bundle = (
+            "=== FILE: src/pkg/scanner.py ===\n"
+            "from .tokens import *\n"
+            "if True:\n"
+            "    def make_tok(): return 1\n"
+            "=== FILE: src/pkg/sub/parser.py ===\n"
+            "from pkg.scanner import Token, make_tok\n"
+            "def parse(): return (Token, make_tok())\n"
+        )
+        py_dyn_clean = (
+            "--- a/src/pkg/sub/parser.py\n+++ b/src/pkg/sub/parser.py\n@@ -1,2 +1,2 @@\n"
+            " from pkg.scanner import Token, make_tok\n"
+            "-def parse(): return (Token, make_tok())\n"
+            "+def parse(): return (make_tok(), Token)\n"
+        )
+        self.assertNotIn(
+            "PY_BROKEN_LOCAL_IMPORT",
+            extract_structured_violation_attribution(py_dyn_clean, current_code=py_dyn_bundle)["violation_codes"],
+        )
+        py_static_bundle = (
+            "=== FILE: src/pkg/a.py ===\n"
+            "if True:\n"
+            "    def helper(): return 1\n"
+            "=== FILE: src/pkg/sub/b.py ===\n"
+            "from pkg.a import helper\n"
+            "def run(): return helper()\n"
+        )
+        py_break_exp = (
+            "--- a/src/pkg/a.py\n+++ b/src/pkg/a.py\n@@ -1,2 +1,2 @@\n"
+            " if True:\n"
+            "-    def helper(): return 1\n"
+            "+    def _broken_helper(): return 1\n"
+        )
+        a_brk = extract_structured_violation_attribution(py_break_exp, current_code=py_static_bundle)
+        self.assertIn("PY_BROKEN_LOCAL_IMPORT", a_brk["violation_codes"])
+
+        # 3. Deleting a bundled file named in spec_text still fires SPEC_MISSING_FILE in multi-dir bundles
+        py_del_file = "--- a/src/pkg/a.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-if True:\n-    def helper(): return 1\n"
+        a_del = extract_structured_violation_attribution(
+            py_del_file,
+            current_code=py_static_bundle,
+            spec_text="Keep `src/pkg/a.py` exporting `helper`.",
+        )
+        self.assertIn("SPEC_MISSING_FILE", a_del["violation_codes"])
+
+        # 4. TypeScript template literal with nested `${foo("`")}` balances cleanly
+        self.assertTrue(_check_js_ts_balance_v37('export function fmt(x: string) { return `a=${foo("`")} b=${x}`; }\n'))
+        self.assertFalse(_check_js_ts_balance_v37('export function fmt(x: string) { return `a=${foo("`")`; }\n'))
+
 
 if __name__ == "__main__":
     unittest.main()

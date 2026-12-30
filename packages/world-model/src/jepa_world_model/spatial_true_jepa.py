@@ -1546,6 +1546,285 @@ def _split_noeol_concat_diff(diff_text: str, before_files: dict[str, str]) -> st
     return "\n".join(out)
 
 
+def _is_abstract_or_overload_func(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for dec in node.decorator_list:
+        name = ""
+        if isinstance(dec, ast.Name):
+            name = dec.id
+        elif isinstance(dec, ast.Attribute):
+            name = dec.attr
+        elif isinstance(dec, ast.Call):
+            if isinstance(dec.func, ast.Name):
+                name = dec.func.id
+            elif isinstance(dec.func, ast.Attribute):
+                name = dec.func.attr
+        if name in ("abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod", "overload"):
+            return True
+    return False
+
+
+def _is_notimpl_raise(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.Raise) and (
+        (isinstance(stmt.exc, ast.Name) and stmt.exc.id == "NotImplementedError")
+        or (isinstance(stmt.exc, ast.Call) and isinstance(stmt.exc.func, ast.Name) and stmt.exc.func.id == "NotImplementedError")
+    )
+
+
+def _py_func_stub_counts(src: str) -> tuple[int, int, int]:
+    """Return `(n_funcs, n_stub_funcs, n_notimpl_funcs)` excluding abstract/overload methods."""
+    import textwrap
+
+    if not src.strip():
+        return (0, 0, 0)
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        try:
+            tree = ast.parse(textwrap.dedent(src))
+        except SyntaxError:
+            return (0, 0, 0)
+    n_funcs = 0
+    n_stub_funcs = 0
+    n_notimpl_funcs = 0
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _is_abstract_or_overload_func(node):
+                continue
+            n_funcs += 1
+            body = [
+                s for s in node.body
+                if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+            ]
+            if not body:
+                continue
+            all_stub = all(
+                isinstance(s, ast.Pass)
+                or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is Ellipsis)
+                or _is_notimpl_raise(s)
+                for s in body
+            )
+            if all_stub:
+                n_stub_funcs += 1
+                if any(_is_notimpl_raise(s) for s in body):
+                    n_notimpl_funcs += 1
+    return (n_funcs, n_stub_funcs, n_notimpl_funcs)
+
+
+def _is_starter_skeleton(bef_funcs: int, bef_stubs: int, bef_notimpl: int) -> bool:
+    return bef_funcs > 0 and (
+        bef_stubs >= bef_funcs
+        or (bef_funcs <= 8 and (bef_notimpl > 0 or bef_stubs * 2 >= bef_funcs))
+    )
+
+
+def _py_module_export_info(src: str) -> tuple[set[str], set[tuple[str, str]], bool]:
+    """Collect module exports (including top-level `if`/`try`/`with`), imports, and dynamic-export flag."""
+    import textwrap
+
+    if not src.strip():
+        return (set(), set(), False)
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        try:
+            tree = ast.parse(textwrap.dedent(src))
+        except SyntaxError:
+            return (set(), set(), False)
+
+    exports: set[str] = set()
+    local_imports: set[tuple[str, str]] = set()
+    has_dynamic_export = False
+
+    def _collect_stmts(stmts: list[ast.stmt]) -> None:
+        nonlocal has_dynamic_export
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                exports.add(stmt.name)
+                if stmt.name == "__getattr__":
+                    has_dynamic_export = True
+            elif isinstance(stmt, ast.Assign):
+                for t in stmt.targets:
+                    if isinstance(t, ast.Name):
+                        exports.add(t.id)
+                    elif isinstance(t, (ast.Tuple, ast.List)):
+                        for elt in t.elts:
+                            if isinstance(elt, ast.Name):
+                                exports.add(elt.id)
+                    elif isinstance(t, ast.Subscript) and isinstance(t.value, ast.Call) and isinstance(t.value.func, ast.Name) and t.value.func.id == "globals":
+                        has_dynamic_export = True
+            elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+                exports.add(stmt.target.id)
+            elif isinstance(stmt, ast.ImportFrom):
+                mod_base = stmt.module.lstrip(".").split(".")[-1] if stmt.module else ""
+                for alias in stmt.names:
+                    if alias.name == "*":
+                        has_dynamic_export = True
+                    else:
+                        exports.add(alias.asname or alias.name)
+                        if mod_base:
+                            local_imports.add((mod_base, alias.name))
+            elif isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    exports.add(alias.asname or alias.name.split(".")[0])
+            elif isinstance(stmt, ast.If):
+                _collect_stmts(stmt.body)
+                _collect_stmts(stmt.orelse)
+            elif isinstance(stmt, ast.Try):
+                _collect_stmts(stmt.body)
+                _collect_stmts(stmt.orelse)
+                _collect_stmts(stmt.finalbody)
+                for h in stmt.handlers:
+                    _collect_stmts(h.body)
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                _collect_stmts(stmt.body)
+
+    _collect_stmts(tree.body)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            mod_base = node.module.lstrip(".").split(".")[-1]
+            for alias in node.names:
+                if alias.name != "*":
+                    local_imports.add((mod_base, alias.name))
+    return (exports, local_imports, has_dynamic_export)
+
+
+def _check_js_ts_balance_v37(src: str) -> bool:
+    """JS/TS delimiter balancer for attribution with nested `${...}` template literal support."""
+    stack: list[str] = []
+    pairs = {"}": "{", ")": "(", "]": "["}
+    opens = {"{", "(", "["}
+    closes = set(pairs.keys())
+    regex_prev_chars = set("=(,[!&|?:;{}~^+-*%")
+    regex_prev_words = {
+        "return", "case", "throw", "typeof", "in", "of",
+        "instanceof", "delete", "void", "yield", "await", "new",
+    }
+    # Stack of active template-literal brace depths; when stack len drops to saved depth on `}`, resume template string.
+    tpl_expr_depths: list[int] = []
+    prev_sig = ""
+    prev_word = ""
+    i = 0
+    n = len(src)
+
+    def _consume_template(pos: int) -> tuple[int, bool]:
+        """Consume template literal chars from `pos`. Returns `(next_pos, entered_expr)`."""
+        while pos < n:
+            c = src[pos]
+            if c == "\\":
+                pos += 2
+                continue
+            if c == "`":
+                return (pos + 1, False)
+            if c == "$" and pos + 1 < n and src[pos + 1] == "{":
+                return (pos + 2, True)
+            pos += 1
+        return (pos, False)
+
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        if ch == "/" and nxt not in ("/", "*"):
+            if prev_sig == "" or prev_sig in regex_prev_chars or prev_word in regex_prev_words:
+                j = i + 1
+                in_char_class = False
+                closed = False
+                while j < n and src[j] not in ("\n", "\r"):
+                    cj = src[j]
+                    if cj == "\\":
+                        j += 2
+                        continue
+                    if cj == "[":
+                        in_char_class = True
+                    elif cj == "]":
+                        in_char_class = False
+                    elif cj == "/" and not in_char_class:
+                        closed = True
+                        j += 1
+                        while j < n and src[j].isalpha():
+                            j += 1
+                        break
+                    j += 1
+                if closed:
+                    i = j
+                    prev_sig = "/"
+                    prev_word = ""
+                    continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            prev_sig = quote
+            prev_word = ""
+            continue
+        if ch == "`":
+            i, entered = _consume_template(i + 1)
+            if entered:
+                tpl_expr_depths.append(len(stack))
+                stack.append("{")
+                prev_sig = "{"
+                prev_word = ""
+            else:
+                prev_sig = "`"
+                prev_word = ""
+            continue
+        if ch in opens:
+            stack.append(ch)
+            prev_sig = ch
+            prev_word = ""
+        elif ch in closes:
+            if not stack or stack[-1] != pairs[ch]:
+                return False
+            stack.pop()
+            if ch == "}" and tpl_expr_depths and len(stack) == tpl_expr_depths[-1]:
+                tpl_expr_depths.pop()
+                i, entered = _consume_template(i + 1)
+                if entered:
+                    tpl_expr_depths.append(len(stack))
+                    stack.append("{")
+                    prev_sig = "{"
+                    prev_word = ""
+                else:
+                    prev_sig = "`"
+                    prev_word = ""
+                continue
+            prev_sig = ch
+            prev_word = ""
+        elif ch.isalpha() or ch in ("_", "$"):
+            j = i + 1
+            while j < n and (src[j].isalnum() or src[j] in ("_", "$")):
+                j += 1
+            prev_word = src[i:j]
+            prev_sig = src[j - 1]
+            i = j
+            continue
+        elif not ch.isspace():
+            prev_sig = ch
+            prev_word = ""
+        i += 1
+    return len(stack) == 0 and len(tpl_expr_depths) == 0
+
+
+_SPEC_CODE_FILE_EXTS = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm", ".css")
+
+
 def extract_structured_violation_attribution(
     diff_text: str,
     current_code: str = "",
@@ -1602,16 +1881,19 @@ def extract_structured_violation_attribution(
         aft_st: dict[str, dict[str, Any]] = {}
         bef_st: dict[str, dict[str, Any]] = {}
         syn_files: list[str] = []
-        for fn, src in py_aft.items():
-            st = _py_ast_stats_for_file(src)
-            if st is not None:
-                aft_st[fn] = st
-            elif fn in touched_files and src.strip() and ((fn in before_files) or min_new_starts.get(fn, 1) <= 1):
-                syn_files.append(fn)
         for fn, src in py_bef.items():
             st = _py_ast_stats_for_file(src)
             if st is not None:
                 bef_st[fn] = st
+        for fn, src in py_aft.items():
+            st = _py_ast_stats_for_file(src)
+            if st is not None:
+                aft_st[fn] = st
+            elif fn in touched_files and src.strip() and (
+                (fn in before_files and fn in bef_st)
+                or (fn not in before_files and min_new_starts.get(fn, 1) <= 1)
+            ):
+                syn_files.append(fn)
 
         if syn_files:
             syn_sorted = sorted(syn_files)
@@ -1623,14 +1905,38 @@ def extract_structured_violation_attribution(
                 f"Fix Python syntax error(s) in {', '.join(syn_sorted)} so every module parses cleanly with ast.parse.",
             )
 
+        aft_exp_info = {fn: _py_module_export_info(py_aft[fn]) for fn in aft_st}
+        bef_exp_info = {fn: _py_module_export_info(py_bef[fn]) for fn in bef_st}
+        aft_stub_info = {fn: _py_func_stub_counts(py_aft[fn]) for fn in aft_st}
+        bef_stub_info = {fn: _py_func_stub_counts(py_bef[fn]) for fn in bef_st}
+
         if has_full_ctx:
-            mod_exp = {fn.rsplit("/", 1)[-1][:-3]: st["pub_symbols"] for fn, st in aft_st.items()}
-            known_mods = {fn.rsplit("/", 1)[-1][:-3] for fn in bef_st} | set(mod_exp.keys())
+            mod_exp: dict[str, tuple[set[str], bool]] = {}
+            for fn, (exps, _imps, is_dyn) in aft_exp_info.items():
+                stem = fn.rsplit("/", 1)[-1][:-3]
+                prev_syms, prev_dyn = mod_exp.get(stem, (set(), False))
+                mod_exp[stem] = (prev_syms | exps, prev_dyn or is_dyn)
+            bef_mod_exp: dict[str, set[str]] = {}
+            for fn, (exps, _imps, _is_dyn) in bef_exp_info.items():
+                stem = fn.rsplit("/", 1)[-1][:-3]
+                bef_mod_exp[stem] = bef_mod_exp.get(stem, set()) | exps
+
             brk_imp: list[str] = []
-            for fn, st in aft_st.items():
+            for fn, (_exps, imps, _is_dyn) in aft_exp_info.items():
                 cstem = fn.rsplit("/", 1)[-1][:-3]
-                for mb, imp in st["local_imports"]:
-                    if mb in known_mods and mb != cstem and imp not in mod_exp.get(mb, set()):
+                bef_fn_imps = bef_exp_info[fn][1] if fn in bef_exp_info else set()
+                for mb, imp in imps:
+                    if mb not in mod_exp or mb == cstem:
+                        continue
+                    aft_syms, aft_dyn = mod_exp[mb]
+                    if aft_dyn or imp in aft_syms:
+                        continue
+                    is_regression = (
+                        mb not in bef_mod_exp
+                        or imp in bef_mod_exp.get(mb, set())
+                        or (mb, imp) not in bef_fn_imps
+                    )
+                    if is_regression:
                         brk_imp.append(f"{fn}:{mb}.{imp}")
             if brk_imp:
                 brk_sorted = sorted(set(brk_imp))
@@ -1663,13 +1969,25 @@ def extract_structured_violation_attribution(
         has_notimpl_py = False
         for fn in sorted(touched_files):
             if fn in aft_st:
-                fsrc = py_aft.get(fn, "")
-                fn_notimpl = "NotImplementedError" in fsrc
-                if fn_notimpl or aft_st[fn]["n_pass_stub"] > 0:
-                    if has_full_ctx or min_new_starts.get(fn, 1) <= 1:
-                        stub_files.append(fn)
-                        if fn_notimpl:
-                            has_notimpl_py = True
+                _af, aft_stubs, aft_notimpl = aft_stub_info[fn]
+                bef_funcs, bef_stubs, bef_notimpl = bef_stub_info.get(fn, (0, 0, 0))
+                is_starter_skeleton = _is_starter_skeleton(bef_funcs, bef_stubs, bef_notimpl)
+                bef_ast = bef_st.get(fn)
+                new_pass_or_silent = (
+                    (aft_st[fn]["n_pass_stub"] > (bef_ast["n_pass_stub"] if bef_ast else 0))
+                    or (aft_st[fn]["n_silent_except"] > (bef_ast["n_silent_except"] if bef_ast else 0))
+                )
+                should_flag = (aft_stubs > 0 or new_pass_or_silent) and (
+                    not has_full_ctx
+                    or aft_stubs > bef_stubs
+                    or aft_notimpl > bef_notimpl
+                    or new_pass_or_silent
+                    or (aft_stubs > 0 and is_starter_skeleton)
+                )
+                if should_flag and (has_full_ctx or min_new_starts.get(fn, 1) <= 1):
+                    stub_files.append(fn)
+                    if aft_notimpl > 0 and (not has_full_ctx or aft_notimpl > bef_notimpl or is_starter_skeleton):
+                        has_notimpl_py = True
         if stub_files:
             violated_items["py_stub_or_silent_except_files"] = stub_files
             if has_notimpl_py:
@@ -1703,13 +2021,27 @@ def extract_structured_violation_attribution(
         has_html = any(k.endswith((".html", ".htm")) for k in fe_aft)
         min_fe_start = min((min_new_starts.get(f, 1) for f in touched_files if f.endswith(_FE_EXTS)), default=1)
 
-        if (has_full_ctx or min_fe_start <= 1) and af["js_unbalanced"]:
-            _add(
-                "FE_JS_UNBALANCED",
-                "critical",
-                sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm"))),
-                "Fix unbalanced JavaScript/TypeScript braces, parentheses, or brackets so all scripts parse cleanly.",
-            )
+        js_exts_fe = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+        if has_full_ctx or min_fe_start <= 1:
+            unbal_files: list[str] = []
+            for k, src_k in fe_aft.items():
+                if k.endswith(js_exts_fe):
+                    if not _check_js_ts_balance_v37(src_k):
+                        if not has_full_ctx or k not in fe_bef or _check_js_ts_balance_v37(fe_bef[k]):
+                            unbal_files.append(k)
+                elif k.endswith((".html", ".htm")):
+                    inl = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", src_k, re.I))
+                    if inl.strip() and not _check_js_ts_balance_v37(inl):
+                        bef_inl = "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", fe_bef.get(k, ""), re.I))
+                        if not has_full_ctx or k not in fe_bef or _check_js_ts_balance_v37(bef_inl):
+                            unbal_files.append(k)
+            if unbal_files:
+                _add(
+                    "FE_JS_UNBALANCED",
+                    "critical",
+                    sorted(unbal_files),
+                    "Fix unbalanced JavaScript/TypeScript braces, parentheses, or brackets so all scripts parse cleanly.",
+                )
         if has_full_ctx:
             css_wiped = bool(bf and bf["n_css_rules"] >= 2 and af["n_css_rules"] == 0)
             if af["css_unbalanced"] or css_wiped:
@@ -1792,22 +2124,44 @@ def extract_structured_violation_attribution(
                         rem_exp,
                         f"Keep existing JS export(s) intact: {', '.join(rem_exp)}.",
                     )
-        if (has_full_ctx or min_fe_start <= 1) and _ATTR_JS_TODO_STUB_RE.search(after_js):
-            _add(
-                "FE_STUB_OR_SILENT_CATCH",
-                "high",
-                sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm"))),
-                "Remove comment TODO or not-implemented stubs and complete the implementation.",
+        if has_full_ctx or min_fe_start <= 1:
+            aft_js_stubs = len(_ATTR_JS_TODO_STUB_RE.findall(after_js))
+            bef_js_stubs = len(_ATTR_JS_TODO_STUB_RE.findall(before_js)) if has_full_ctx else 0
+            fe_stub_flag = (
+                aft_js_stubs > bef_js_stubs
+                if has_full_ctx
+                else aft_js_stubs > 0
             )
+            if fe_stub_flag:
+                _add(
+                    "FE_STUB_OR_SILENT_CATCH",
+                    "high",
+                    sorted(k for k in fe_aft if k.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm"))),
+                    "Remove comment TODO or not-implemented stubs and complete the implementation.",
+                )
 
     # 4. Spec/Contract violations (requires full pre-edit context and non-empty spec_text)
     if (spec_text or "").strip() and has_full_ctx:
         contracts = _extract_spec_contracts(spec_text)
         after_all = "\n".join(after_files.values())
-        spec_files = [f for f in contracts["files"] if f.lower() not in _FRAMEWORK_DOT_JS]
+        spec_files = [
+            f for f in contracts["files"]
+            if f.lower() not in _FRAMEWORK_DOT_JS
+            and f.lower().endswith(_SPEC_CODE_FILE_EXTS)
+            and not f.lower().endswith((".d.ts", ".min.js"))
+            and ".test." not in f.lower()
+            and ".spec." not in f.lower()
+            and not f.lower().startswith(("dist/", "build/"))
+        ]
         if "__single__" not in after_files and spec_files:
             nkeys = {k.rsplit("/", 1)[-1] for k in after_files}
-            miss_files = sorted(f for f in spec_files if f.rsplit("/", 1)[-1] not in nkeys)
+            bkeys = {k.rsplit("/", 1)[-1] for k in before_files}
+            is_partial_multidir = any("/" in k for k in before_files)
+            miss_files = sorted(
+                f for f in spec_files
+                if f.rsplit("/", 1)[-1] not in nkeys
+                and (not is_partial_multidir or f.rsplit("/", 1)[-1] in bkeys)
+            )
             if miss_files:
                 violated_items["spec_missing_files"] = miss_files
                 _add(
@@ -1928,7 +2282,20 @@ def extract_structured_violation_attribution(
                 miss_data,
                 f"Include required data-* attribute(s) from the specification: {', '.join(miss_data)}.",
             )
-        if not emitted_py_notimpl_stub and re.search(r"\bNotImplementedError\b", after_all):
+        unfulfilled_py_notimpl = False
+        if is_py and not emitted_py_notimpl_stub:
+            for fn, fsrc in after_files.items():
+                if not fn.endswith(".py"):
+                    continue
+                _af, _astub, aft_ni = _py_func_stub_counts(fsrc)
+                if aft_ni <= 0:
+                    continue
+                bef_f, bef_s, bef_ni = _py_func_stub_counts(before_files.get(fn, ""))
+                if not has_full_ctx or aft_ni > bef_ni or _is_starter_skeleton(bef_f, bef_s, bef_ni):
+                    unfulfilled_py_notimpl = True
+                    break
+        non_py_notimpl = (not is_py) and bool(re.search(r"\bNotImplementedError\b", after_all))
+        if not emitted_py_notimpl_stub and (unfulfilled_py_notimpl or non_py_notimpl):
             _add(
                 "SPEC_UNFULFILLED_STUB",
                 "critical",
