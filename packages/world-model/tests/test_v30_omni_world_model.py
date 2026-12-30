@@ -1126,6 +1126,206 @@ class TestOmniWorldJEPAV3(unittest.TestCase):
             self.assertEqual(g33._candidate_v30_ckpts(), [(v33_path, "v3.3_ast_ctx_cal")])
             self.assertEqual(g33._active_v30_checkpoint_version(), "v3.3_ast_ctx_cal")
 
+    def test_v34_delta_ast_multifile_and_fe_adapter_parity(self) -> None:
+        import math
+        import numpy as np
+        from jepa_world_model.spatial_true_jepa import CODE_DELTA_AST_DIM, extract_code_delta_ast_telemetry
+        from jepa_world_model.v30_omni_world_model import OmniWorldV3BeamPlanner
+
+        # 1. Multi-file Python bundle: deleting an exported symbol breaks sibling import
+        py_bundle = (
+            "=== FILE: models.py ===\n"
+            "class Item:\n"
+            "    def __init__(self, x):\n"
+            "        self.x = x\n"
+            "=== FILE: service.py ===\n"
+            "from models import Item\n"
+            "def make_item(x):\n"
+            "    return Item(x)\n"
+        )
+        py_del_sym_diff = (
+            "--- a/models.py\n+++ b/models.py\n@@ -1,3 +1,3 @@\n"
+            "-class Item:\n+class Record:\n     def __init__(self, x):\n         self.x = x\n"
+        )
+        v_del = extract_code_delta_ast_telemetry(py_del_sym_diff, current_code=py_bundle)
+        self.assertEqual(v_del.shape, (CODE_DELTA_AST_DIM,))
+        self.assertEqual(v_del[0], 1.0)
+        self.assertEqual(v_del[2], 1.0)
+        self.assertGreater(v_del[12], 0.0)  # removed_public_symbols_ratio
+        self.assertGreater(v_del[20], 0.0)  # broken_local_imports_ratio
+
+        # Full-file mid-file syntax error (hunk start > 1) and empty-diff on Python bundle
+        py_mid_syn_diff = (
+            "--- a/service.py\n+++ b/service.py\n@@ -2,2 +2,2 @@\n"
+            "-def make_item(x):\n+def make_item(x\n"
+            "     return Item(x)\n"
+        )
+        v_syn = extract_code_delta_ast_telemetry(py_mid_syn_diff, current_code=py_bundle)
+        self.assertEqual(v_syn[0], 1.0)
+        self.assertEqual(v_syn[3], 1.0)
+        v_noop = extract_code_delta_ast_telemetry("", current_code=py_bundle)
+        self.assertEqual(v_noop[0], 1.0)
+        self.assertEqual(v_noop[2], 1.0)
+
+        # Full-file deletion (+++ /dev/null) flags removed public symbol & broken sibling import
+        py_del_file_diff = (
+            "--- a/models.py\n+++ /dev/null\n@@ -1,3 +0,0 @@\n"
+            "-class Item:\n-    def __init__(self, x):\n-        self.x = x\n"
+        )
+        v_del_file = extract_code_delta_ast_telemetry(py_del_file_diff, current_code=py_bundle)
+        self.assertEqual(v_del_file[0], 1.0)
+        self.assertEqual(v_del_file[2], 1.0)
+        self.assertGreater(v_del_file[12], 0.0)
+        self.assertGreater(v_del_file[20], 0.0)
+
+        # Same-basename nested paths must not collide in bundle parser
+        from jepa_world_model.spatial_true_jepa import _check_js_css_balance, _parse_bundle_files
+        nested = _parse_bundle_files(
+            "=== FILE: pkg_a/utils.py ===\ndef a(): return 1\n"
+            "=== FILE: pkg_b/utils.py ===\ndef b(): return 2\n"
+        )
+        self.assertEqual(sorted(nested.keys()), ["pkg_a/utils.py", "pkg_b/utils.py"])
+
+        # JS regex literals containing delimiters/quotes must stay balanced
+        for js_src in (
+            "function f(x) { const re = /\\(/; return re.test(x); }",
+            "function f(x) { const re = /\"/; return re.test(x); }",
+            "function f(x) { const re = /'/; return re.test(x); }",
+        ):
+            self.assertTrue(_check_js_css_balance(js_src), js_src)
+
+        # 2. Multi-file FE bundle: dangling DOM id/class & unbalanced JS braces
+        fe_bundle = (
+            "=== FILE: index.html ===\n"
+            "<!doctype html><html><body><div id=\"app\"><button id=\"go\" class=\"btn\">Go</button></div></body></html>\n"
+            "=== FILE: styles.css ===\n"
+            ".btn { padding: 8px; }\n"
+            "#app { display: block; }\n"
+            "=== FILE: app.js ===\n"
+            "const btn = document.getElementById('go');\n"
+            "btn.addEventListener('click', () => { btn.classList.add('active'); });\n"
+        )
+        fe_bad_diff = (
+            "--- a/app.js\n+++ b/app.js\n@@ -1,2 +1,2 @@\n"
+            "-const btn = document.getElementById('go');\n"
+            "-btn.addEventListener('click', () => { btn.classList.add('active'); });\n"
+            "+const btn = document.getElementById('missing_id');\n"
+            "+const el = document.querySelector('.nope');\n"
+            "+btn.addEventListener('click', () => { el.textContent = 'x';\n"
+        )
+        v_fe_bad = extract_code_delta_ast_telemetry(fe_bad_diff, current_code=fe_bundle)
+        self.assertEqual(v_fe_bad[1], 1.0)
+        self.assertEqual(v_fe_bad[24], 1.0)  # fe_ast_valid
+        self.assertEqual(v_fe_bad[25], 1.0)  # js_unbalanced_delim
+        self.assertGreater(v_fe_bad[27], 0.0)  # dangling_dom_id_refs_ratio
+        self.assertGreater(v_fe_bad[28], 0.0)  # dangling_dom_class_refs_ratio
+
+        fe_good_diff = (
+            "--- a/app.js\n+++ b/app.js\n@@ -1,2 +1,2 @@\n"
+            " const btn = document.getElementById('go');\n"
+            "-btn.addEventListener('click', () => { btn.classList.add('active'); });\n"
+            "+btn.addEventListener('click', () => { btn.textContent = 'ok'; btn.classList.add('active'); });\n"
+        )
+        v_fe_good = extract_code_delta_ast_telemetry(fe_good_diff, current_code=fe_bundle)
+        self.assertEqual(v_fe_good[24], 1.0)
+        self.assertEqual(v_fe_good[25], 0.0)
+        self.assertEqual(v_fe_good[27], 0.0)
+        self.assertEqual(v_fe_good[28], 0.0)
+
+        # 3. Config validation
+        with self.assertRaises(ValueError):
+            OmniWorldJEPAV3(
+                OmniWorldV3Config(
+                    branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+                    enable_code_direct_adapter=True, enable_code_context_adapter=True,
+                    enable_code_ast_adapter=True, code_ast_dim=24, enable_code_fe_ast_adapter=True,
+                )
+            )
+
+        # 4. Zero-init parity & isolation against V3.1 base
+        torch.manual_seed(17)
+        cfg_v31 = OmniWorldV3Config(
+            branch_dim=32, shared_dim=64, n_heads=4, n_fusion_layers=1,
+            enable_term_telemetry_adapter=True, enable_code_direct_adapter=True,
+        )
+        m_v31 = OmniWorldJEPAV3(cfg_v31).eval()
+        cfg_v34 = OmniWorldV3Config(
+            **{
+                **cfg_v31.to_dict(),
+                "enable_code_context_adapter": True,
+                "enable_code_ast_adapter": True,
+                "code_ast_dim": 48,
+                "enable_code_fe_ast_adapter": True,
+            }
+        )
+        m_v34 = OmniWorldJEPAV3(cfg_v34).eval()
+        missing, unexpected = m_v34.load_state_dict(m_v31.state_dict(), strict=False)
+        self.assertTrue(all(k.startswith(("code_context_", "code_ast_", "code_fe_ast_")) for k in missing))
+        self.assertEqual(unexpected, [])
+
+        code_a = torch.randn(2, 3, 768)
+        mask = torch.tensor([[True, True, False], [True, False, False]])
+        act = torch.randn(2, 2, 768)
+        amask = torch.tensor([[True, True], [True, False]])
+        topo = torch.randn(2, 24)
+        ast_py = torch.tensor(np.stack([v_del, v_del]), dtype=torch.float32)
+        ast_fe = torch.tensor(np.stack([v_fe_bad, v_fe_bad]), dtype=torch.float32)
+
+        with torch.no_grad():
+            o0 = m_v31.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            o_py0 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            o_fe0 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_fe, event_modality="code")
+            self.assertTrue(torch.allclose(o0["event_logit"], o_py0["event_logit"], atol=1e-6))
+            self.assertTrue(torch.allclose(o0["event_logit"], o_fe0["event_logit"], atol=1e-6))
+
+            # Activate FE AST head only -> FE changes, PY stays bit-identical to o0
+            m_v34.code_fe_ast_head[-1].weight.fill_(0.08)  # type: ignore[index]
+            m_v34.code_context_logit_bias.fill_(0.35)  # type: ignore[union-attr]
+            m_v34.code_context_log_temp.fill_(math.log(1.4))  # type: ignore[union-attr]
+            o_fe1 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_fe, event_modality="code")
+            o_py1 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            self.assertGreater((o_fe1["event_logit"] - o0["event_logit"]).abs().max().item(), 1e-4)
+            self.assertAlmostEqual(float(o_fe1["event_temp"].item()), 1.4, places=5)
+            self.assertTrue(torch.equal(o_py1["event_logit"], o0["event_logit"]))
+
+            # Activate unified Python g_scale*(ev + res_direct) gate -> PY changes, FE and code=None stay isolated
+            m_v34.code_ast_gate_strength.fill_(0.8)  # type: ignore[union-attr]
+            o_py2 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            o_fe2 = m_v34.predict(code=code_a, code_hunk_mask=mask, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_fe, event_modality="code")
+            o_none0 = m_v31.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, event_modality="code")
+            o_none2 = m_v34.predict(code=None, act_code=act, act_hunk_mask=amask, topo=topo, code_ast=ast_py, event_modality="code")
+            self.assertGreater((o_py2["event_logit"] - o0["event_logit"]).abs().max().item(), 1e-4)
+            self.assertTrue(torch.equal(o_fe2["event_logit"], o_fe1["event_logit"]))
+            self.assertTrue(torch.equal(o_none2["event_logit"], o_none0["event_logit"]))
+
+            # Beam planner dispatches 48-d Delta-AST automatically
+            cands = [
+                {"name": "fe_good", "diff": fe_good_diff, "current_code": fe_bundle, "act_code": act[0], "act_hunk_mask": amask[0], "topo": topo[0]},
+                {"name": "fe_bad", "diff": fe_bad_diff, "current_code": fe_bundle, "act_code": act[1], "act_hunk_mask": amask[1], "topo": topo[1]},
+            ]
+            p34 = OmniWorldV3BeamPlanner(m_v34, device="cpu").plan_beam(
+                candidate_actions=cands, code_0=code_a[0], code_hunk_mask_0=mask[0],
+                horizon=2, beam_width=2, event_modality="code", use_l1_gate=False,
+            )
+            self.assertEqual(len(p34[0]["actions"]), 2)
+
+        # 5. Canonical tag mapping for explicit --ckpt data/code_jepa_v34_omni.pt
+        import sys
+        from pathlib import Path
+        repo_root = Path(__file__).resolve().parents[3]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from rtx4060_jepa_guard_server import RTX4060GuardBundle
+        v34_path = repo_root / "data" / "code_jepa_v34_omni.pt"
+        if v34_path.exists():
+            g34 = RTX4060GuardBundle(
+                v1_ckpt=repo_root / "data" / "missing_v1.pt",
+                v2_ckpt=None, v3_ckpt=None, v30_ckpt=v34_path,
+            )
+            self.assertEqual(g34._candidate_v30_ckpts(), [(v34_path, "v3.4_delta_ast_multifile")])
+            self.assertEqual(g34._active_v30_checkpoint_version(), "v3.4_delta_ast_multifile")
+
 
 if __name__ == "__main__":
     unittest.main()

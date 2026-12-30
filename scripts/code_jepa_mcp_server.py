@@ -41,7 +41,9 @@ def main() -> None:
         action="store_true",
         help="Lazily launch an embedded loopback Guard server inside the MCP process",
     )
-    if (REPO_ROOT / "data" / "code_jepa_v33_omni.pt").exists():
+    if (REPO_ROOT / "data" / "code_jepa_v34_omni.pt").exists():
+        default_ckpt_auto = REPO_ROOT / "data" / "code_jepa_v34_omni.pt"
+    elif (REPO_ROOT / "data" / "code_jepa_v33_omni.pt").exists():
         default_ckpt_auto = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
     elif (REPO_ROOT / "data" / "code_jepa_v32_omni.pt").exists():
         default_ckpt_auto = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"

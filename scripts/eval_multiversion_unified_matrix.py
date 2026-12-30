@@ -90,6 +90,7 @@ V30E_CKPT = REPO_ROOT / "data" / "code_jepa_v30e_omni.pt"
 V31_CKPT = REPO_ROOT / "data" / "code_jepa_v31_omni.pt"
 V32_CKPT = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
 V33_CKPT = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
+V34_CKPT = REPO_ROOT / "data" / "code_jepa_v34_omni.pt"
 
 
 def _combine_l1_noisy_or(neural: np.ndarray, l1_pen: np.ndarray) -> np.ndarray:
@@ -625,7 +626,7 @@ def main() -> None:
         )
         std_scores["s5"] = s5_quad_all4
         scores[arm_key] = std_scores
-        comb_fn = _combine_l1_noisy_or if arm_key in ("v31_omni", "v32_omni", "v33_omni") else _combine_l1
+        comb_fn = _combine_l1_noisy_or if arm_key in ("v31_omni", "v32_omni", "v33_omni", "v34_omni") else _combine_l1
         scores[arm_l1_key] = {k: comb_fn(std_scores[k], l1_map[k]) for k in suite_diffs}
 
         # Suite 6: Separate ungated (use_l1_gate=False) vs gated (use_l1_gate=True) beam planning
@@ -715,6 +716,13 @@ def main() -> None:
         print("[Matrix] Scoring V3.3 (Decoupled Python AST-24 + Context Adapter + Noisy-OR L1 + Beam Planner) ...", flush=True)
         v33_prior_stats, v33_meta = _eval_v30_family(V33_CKPT, "v33_omni", "v33_omni_l1")
 
+    has_v34 = V34_CKPT.exists()
+    v34_prior_stats: dict[str, float] | None = None
+    v34_meta: dict[str, Any] | None = None
+    if has_v34:
+        print("[Matrix] Scoring V3.4 (Multi-File Delta-AST-48 + Context Adapter + Noisy-OR L1 + Beam Planner) ...", flush=True)
+        v34_prior_stats, v34_meta = _eval_v30_family(V34_CKPT, "v34_omni", "v34_omni_l1")
+
     peak_vram_mb = round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1) if device.type == "cuda" else 0.0
 
     # ------------------------------------------------------------------
@@ -738,6 +746,7 @@ def main() -> None:
         *(["v31_omni", "v31_omni_l1"] if has_v31 else []),
         *(["v32_omni", "v32_omni_l1"] if has_v32 else []),
         *(["v33_omni", "v33_omni_l1"] if has_v33 else []),
+        *(["v34_omni", "v34_omni_l1"] if has_v34 else []),
     ]
     v3_meta_map = {
         "v30_omni": (v30_meta, False),
@@ -749,6 +758,7 @@ def main() -> None:
         **({"v31_omni": (v31_meta, False), "v31_omni_l1": (v31_meta, True)} if has_v31 and v31_meta is not None else {}),
         **({"v32_omni": (v32_meta, False), "v32_omni_l1": (v32_meta, True)} if has_v32 and v32_meta is not None else {}),
         **({"v33_omni": (v33_meta, False), "v33_omni_l1": (v33_meta, True)} if has_v33 and v33_meta is not None else {}),
+        **({"v34_omni": (v34_meta, False), "v34_omni_l1": (v34_meta, True)} if has_v34 and v34_meta is not None else {}),
     }
     matrix: list[dict[str, Any]] = []
     for arm in arm_order:
@@ -852,6 +862,7 @@ def main() -> None:
         **({"v31_code_only_state_isolated_prior": v31_prior_stats} if v31_prior_stats is not None else {}),
         **({"v32_code_only_state_isolated_prior": v32_prior_stats} if v32_prior_stats is not None else {}),
         **({"v33_code_only_state_isolated_prior": v33_prior_stats} if v33_prior_stats is not None else {}),
+        **({"v34_code_only_state_isolated_prior": v34_prior_stats} if v34_prior_stats is not None else {}),
         "reference_suite7_exec_43pairs": ref_s7,
     }
     _atomic_write_json(OUT_JSON, report)

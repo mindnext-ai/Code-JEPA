@@ -23,7 +23,9 @@ for _p in (REPO_ROOT / "packages" / "world-model" / "src", REPO_ROOT / "scripts"
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-if (REPO_ROOT / "data" / "code_jepa_v33_omni.pt").exists():
+if (REPO_ROOT / "data" / "code_jepa_v34_omni.pt").exists():
+    DEFAULT_CKPT = REPO_ROOT / "data" / "code_jepa_v34_omni.pt"
+elif (REPO_ROOT / "data" / "code_jepa_v33_omni.pt").exists():
     DEFAULT_CKPT = REPO_ROOT / "data" / "code_jepa_v33_omni.pt"
 elif (REPO_ROOT / "data" / "code_jepa_v32_omni.pt").exists():
     DEFAULT_CKPT = REPO_ROOT / "data" / "code_jepa_v32_omni.pt"
@@ -124,7 +126,7 @@ def _run_smoke(ckpt_path: Path, out_path: Path | None) -> dict[str, Any]:
         health_res = _rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "jepa_health", "arguments": {}}})
         h_obj = health_res["result"]["structuredContent"]
         ckpt_ver = str((h_obj.get("rtx4060_guard") or {}).get("v30_checkpoint") or "")
-        assert ckpt_ver in ("v3.3_ast_ctx_cal", "v3.2_ctx_greenfield_cal", "v3.1_code_cal_noisy_or"), f"Unexpected checkpoint: {ckpt_ver}"
+        assert ckpt_ver in ("v3.4_delta_ast_multifile", "v3.3_ast_ctx_cal", "v3.2_ctx_greenfield_cal", "v3.1_code_cal_noisy_or"), f"Unexpected checkpoint: {ckpt_ver}"
 
         # 3. jepa_predict_write: empty diff no-op allow + clean HTML allow + destructive CSS clip deny + unflagged DOM ask_verify
         noop_res = _rpc({

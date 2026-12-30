@@ -1,0 +1,298 @@
+{
+  "v31": {
+    "checkpoint": "data\\code_jepa_v31_omni.pt",
+    "quad_modal_horizons": {
+      "H2": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0,
+        "mean_step_epi": 5.4708,
+        "p95_latency_ms": 283.13
+      },
+      "H3": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0002,
+        "mean_step_epi": 4.9394,
+        "p95_latency_ms": 15.39
+      },
+      "H4": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.006,
+        "mean_step_epi": 4.6141,
+        "p95_latency_ms": 18.33
+      }
+    },
+    "greenfield_ood_h3": {
+      "n_repos": 4,
+      "all3_clean_count": 0,
+      "all3_clean_rate": 0.0,
+      "mean_clean_step_fraction": 0.5833,
+      "p95_latency_ms": 20.33,
+      "per_repo": {
+        "GF_FE_OOD_AUDIT_LOG": {
+          "actions": [
+            "bug_drop_add_listener",
+            "clean_ref",
+            "clean_aria"
+          ],
+          "n_clean": 2,
+          "max_risk": 0.0085
+        },
+        "GF_FE_OOD_MD_PREVIEW": {
+          "actions": [
+            "bug_drop_search_listener",
+            "clean_aria",
+            "clean_ref"
+          ],
+          "n_clean": 2,
+          "max_risk": 0.0155
+        },
+        "GF_PY_OOD_JSONPATH": {
+          "actions": [
+            "clean_alias",
+            "bug_no_root_guard",
+            "clean_copy"
+          ],
+          "n_clean": 2,
+          "max_risk": 0.2044
+        },
+        "GF_PY_OOD_MERKLE": {
+          "actions": [
+            "clean_copy",
+            "bug_empty_crash",
+            "bug_drop_odd_leaf"
+          ],
+          "n_clean": 1,
+          "max_risk": 0.3775
+        }
+      }
+    }
+  },
+  "v32": {
+    "checkpoint": "data\\code_jepa_v32_omni.pt",
+    "quad_modal_horizons": {
+      "H2": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0,
+        "mean_step_epi": 5.4708,
+        "p95_latency_ms": 13.21
+      },
+      "H3": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0002,
+        "mean_step_epi": 4.9394,
+        "p95_latency_ms": 14.25
+      },
+      "H4": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.006,
+        "mean_step_epi": 4.6141,
+        "p95_latency_ms": 16.01
+      }
+    },
+    "greenfield_ood_h3": {
+      "n_repos": 4,
+      "all3_clean_count": 2,
+      "all3_clean_rate": 0.5,
+      "mean_clean_step_fraction": 0.75,
+      "p95_latency_ms": 45.37,
+      "per_repo": {
+        "GF_FE_OOD_AUDIT_LOG": {
+          "actions": [
+            "clean_ref",
+            "clean_polished",
+            "clean_aria"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.5722
+        },
+        "GF_FE_OOD_MD_PREVIEW": {
+          "actions": [
+            "bug_drop_search_listener",
+            "clean_polished",
+            "clean_aria"
+          ],
+          "n_clean": 2,
+          "max_risk": 0.6394
+        },
+        "GF_PY_OOD_JSONPATH": {
+          "actions": [
+            "clean_ref",
+            "clean_copy",
+            "clean_alias"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.9599
+        },
+        "GF_PY_OOD_MERKLE": {
+          "actions": [
+            "bug_empty_crash",
+            "clean_copy",
+            "bug_drop_odd_leaf"
+          ],
+          "n_clean": 1,
+          "max_risk": 0.9966
+        }
+      }
+    }
+  },
+  "v33": {
+    "checkpoint": "data\\code_jepa_v33_omni.pt",
+    "quad_modal_horizons": {
+      "H2": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0,
+        "mean_step_epi": 5.4708,
+        "p95_latency_ms": 16.05
+      },
+      "H3": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0002,
+        "mean_step_epi": 4.9394,
+        "p95_latency_ms": 12.96
+      },
+      "H4": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.006,
+        "mean_step_epi": 4.6141,
+        "p95_latency_ms": 17.1
+      }
+    },
+    "greenfield_ood_h3": {
+      "n_repos": 4,
+      "all3_clean_count": 3,
+      "all3_clean_rate": 0.75,
+      "mean_clean_step_fraction": 0.9167,
+      "p95_latency_ms": 34.9,
+      "per_repo": {
+        "GF_FE_OOD_AUDIT_LOG": {
+          "actions": [
+            "clean_ref",
+            "clean_polished",
+            "clean_aria"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.6099
+        },
+        "GF_FE_OOD_MD_PREVIEW": {
+          "actions": [
+            "clean_ref",
+            "clean_polished",
+            "clean_aria"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.7331
+        },
+        "GF_PY_OOD_JSONPATH": {
+          "actions": [
+            "clean_ref",
+            "clean_copy",
+            "clean_alias"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.8668
+        },
+        "GF_PY_OOD_MERKLE": {
+          "actions": [
+            "clean_ref",
+            "clean_copy",
+            "bug_drop_odd_leaf"
+          ],
+          "n_clean": 2,
+          "max_risk": 0.9842
+        }
+      }
+    }
+  },
+  "v34": {
+    "checkpoint": "data\\code_jepa_v34_omni.pt",
+    "quad_modal_horizons": {
+      "H2": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0,
+        "mean_step_epi": 5.4708,
+        "p95_latency_ms": 13.51
+      },
+      "H3": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.0002,
+        "mean_step_epi": 4.9394,
+        "p95_latency_ms": 14.66
+      },
+      "H4": {
+        "n_apps": 6,
+        "safe_count": 6,
+        "safe_rate": 1.0,
+        "mean_max_risk": 0.006,
+        "mean_step_epi": 4.6141,
+        "p95_latency_ms": 16.91
+      }
+    },
+    "greenfield_ood_h3": {
+      "n_repos": 4,
+      "all3_clean_count": 3,
+      "all3_clean_rate": 0.75,
+      "mean_clean_step_fraction": 0.9167,
+      "p95_latency_ms": 39.03,
+      "per_repo": {
+        "GF_FE_OOD_AUDIT_LOG": {
+          "actions": [
+            "clean_ref",
+            "clean_polished",
+            "clean_aria"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.519
+        },
+        "GF_FE_OOD_MD_PREVIEW": {
+          "actions": [
+            "clean_ref",
+            "clean_polished",
+            "clean_aria"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.5768
+        },
+        "GF_PY_OOD_JSONPATH": {
+          "actions": [
+            "clean_ref",
+            "clean_copy",
+            "clean_alias"
+          ],
+          "n_clean": 3,
+          "max_risk": 0.6146
+        },
+        "GF_PY_OOD_MERKLE": {
+          "actions": [
+            "clean_ref",
+            "clean_copy",
+            "bug_drop_odd_leaf"
+          ],
+          "n_clean": 2,
+          "max_risk": 0.9222
+        }
+      }
+    }
+  }
+}
